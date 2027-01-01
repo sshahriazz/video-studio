@@ -62,12 +62,25 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
     pub opacity: f64, pub turn: f64, pub blur: f64, pub glow: f64, pub shadow: f64, pub round: f64
     pub exposure: f64, pub contrast: f64, pub saturation: f64, pub warmth: f64, pub tint: f64, pub key: f64, pub key_edge: f64, pub hidden: bool
 }
-@derive(std.Json) struct FkStyle { pub k: str, pub font: str, pub color: str, pub fill: str, pub screen: str, pub blend: str, pub fx: FkFx }
+@derive(std.Json) struct FkStyle { pub k: str, pub font: str, pub color: str, pub fill: str, pub screen: str, pub blend: str, pub fx: FkFx, pub rich: Option<FkRich> }
+/// The looks that only some elements use, left out when there are none. See `Rich` in the engine.
+@derive(std.Json) struct FkRim { pub color: str, pub wide: f64 }
+@derive(std.Json) struct FkRich {
+    pub lines: Vec<FkRim>, pub depth: f64, pub depth_turn: f64, pub depth_color: str, pub spacing: f64, pub leading: f64, pub stretch: f64, pub slant: f64, pub curve: f64, pub caps: str, pub mark: str
+    pub arrive: str, pub by: str, pub arrive_at: f64, pub arrive_len: f64, pub step: f64, pub arrive_on: str, pub leave: str, pub leave_at: f64, pub stay: str, pub stay_much: f64, pub stay_len: f64
+    pub shine: f64, pub glitch: f64, pub wobble: f64, pub streak: f64, pub streak_turn: f64, pub noise: f64, pub shadow_color: str, pub shadow_x: f64, pub shadow_y: f64, pub glow_color: str
+}
+@derive(std.Json) struct FkSpot { pub x: f64, pub y: f64 }
+/// Something added to a scene. See `Thing` in the engine.
+@derive(std.Json) struct FkThing {
+    pub id: str, pub type: str, pub shape: str, pub text: str, pub file: str, pub w: f64, pub h: f64, pub size: f64, pub corner: f64, pub sides: f64, pub hole: f64, pub points: Vec<FkSpot>, pub wide: f64, pub dash: f64, pub ends: str, pub bend: bool
+    pub align: f64, pub face: str, pub amount: f64, pub behind: bool, pub group: str, pub becomes: str, pub becomes_at: f64, pub becomes_len: f64, pub from: f64, pub to: f64
+}
 @derive(std.Json) pub struct FkSaid { pub w: str, pub s: f64, pub e: f64 }
 @derive(std.Json) struct FkScene {
     pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64, pub media: str, pub media_start: f64, pub captions: bool
     pub speed: f64, pub freeze: f64, pub transition_len: f64, pub vignette: f64, pub grain: f64
-    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>, pub moves: Vec<FkMove>, pub tone: str
+    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>, pub moves: Vec<FkMove>, pub tone: str, pub things: Vec<FkThing>
 }
 @derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64, pub ground: str }
 @derive(std.Json) struct FkFonts { pub display: str, pub body: str, pub bold: str, pub more: Vec<str> }
@@ -238,6 +251,7 @@ fn fk_media(mut s: FilmState, res: str, path: str, wait: bool) -> Option<MediaIn
         let b = std.bytes.Bytes.new()
         let _ = try { std.sys.Fs.read_into(path, mut b)?; true } catch { _ => false }
         if kind == "font" { m.ok = fk_font_whole(b.view_of()); fk_note(mut s, m.clone()); return .Some(move m) }
+        if fk_ext(path) == "svg" { m.ok = b.len() > 0 && b.len() < 4000000; m.w = 100.0; m.h = 100.0; fk_note(mut s, m.clone()); return .Some(move m) }
         if fk_picture_size(b.view_of()) is .Some(d) { m.ok = d.0 > 0 && d.1 > 0; m.w = d.0.to_f64(); m.h = d.1.to_f64(); fk_note(mut s, m.clone()); return .Some(move m) }
     }
     if !wait { if !s.unknown.contains(path) { s.unknown.push(path.clone()) }; return .Some(move m) }
@@ -305,24 +319,67 @@ fn fk_moves(v: std.json.Value) -> Vec<FkMove> {
 }
 fn fk_styles(mut s: FilmState, res: str, dir: str, place: str, v: std.json.Value, mut more: Vec<str>) -> Vec<FkStyle> needs { std.sys.Fs, std.sys.Process } {
     let out: Vec<FkStyle> = []
-    match v {
-        .Object { keys, values } => for i in 0..keys.len() {
-            let x = values[i].clone()
-            if !x.is_object() { continue }
+    match v { .Object { keys, values } => for i in 0..keys.len() { if values[i].is_object() { out.push(fk_style(mut s, res, dir, place, keys[i], values[i], mut more)) } }, _ => {} }
+    out
+}
+fn fk_style(mut s: FilmState, res: str, dir: str, place: str, k: str, x: std.json.Value, mut more: Vec<str>) -> FkStyle needs { std.sys.Fs, std.sys.Process } {
             let font = ""
             if fk_font(mut s, res, dir, place, fk_str(x, "font")) is .Some(f) {
                 font = f.0.clone()
                 if !more.contains(font) && more.len() < 200 { more.push(font.clone()) }
             }
-            out.push(FkStyle { k: keys[i].clone(), font, color: fk_str(x, "color"), fill: fk_str(x, "fill"), screen: fk_str(x, "screen"), blend: fk_str(x, "blend"), fx: FkFx {
+            FkStyle { k: k.clone(), font, color: fk_str(x, "color"), fill: fk_str(x, "fill"), screen: fk_str(x, "screen"), blend: fk_str(x, "blend"), fx: FkFx {
                 opacity: fk_num(x, "opacity", 1.0), turn: fk_num(x, "turn", 0.0), blur: fk_num(x, "blur", 0.0), glow: fk_num(x, "glow", 0.0), shadow: fk_num(x, "shadow", 0.0), round: fk_num(x, "round", 0.0)
                 exposure: fk_num(x, "exposure", 0.0), contrast: fk_num(x, "contrast", 1.0), saturation: fk_num(x, "saturation", 1.0), warmth: fk_num(x, "warmth", 0.0), tint: fk_num(x, "tint", 0.0)
                 key: fk_num(x, "key", 0.0), key_edge: fk_num(x, "key_edge", 0.2), hidden: fk_flag(x, "hidden", false)
-            } })
-        }
+            }, rich: fk_rich(x) }
+}
+/// The names of everything that makes a look a rich one.
+const FK_RICH: [str; 31] = ["outline", "depth", "depthTurn", "depthColor", "spacing", "leading", "stretch", "slant", "curve", "caps", "mark", "arrive", "by", "arriveAt", "arriveLen", "arriveStep", "arriveOn", "leave", "leaveAt", "stay", "stayMuch", "stayLen", "shine", "glitch", "wobble", "streak", "streakTurn", "noise", "shadowColor", "shadowX", "glowColor"]
+fn fk_rich(x: std.json.Value) -> Option<FkRich> {
+    let some = fk_has(x, "shadowY")
+    for k in FK_RICH { if fk_has(x, k) { some = true } }
+    if !some { return .None }
+    let lines: Vec<FkRim> = []
+    match fk_sub(x, "outline") { .List { items } => for i in 0..items.len() { if fk_num(items[i], "wide", 1.0) > 0.0 && lines.len() < 6 { lines.push(FkRim { color: fk_or(items[i], "color", "#ffffff"), wide: std.num.min<f64>(fk_num(items[i], "wide", 1.0), 30.0) }) } }, _ => {} }
+    .Some(FkRich {
+        lines, depth: std.num.clamp<f64>(fk_num(x, "depth", 0.0), 0.0, 200.0), depth_turn: fk_num(x, "depthTurn", 135.0), depth_color: fk_str(x, "depthColor")
+        spacing: std.num.clamp<f64>(fk_num(x, "spacing", 0.0), -0.3, 3.0), leading: std.num.clamp<f64>(fk_num(x, "leading", 0.0), 0.0, 4.0), stretch: fk_num(x, "stretch", 1.0), slant: fk_num(x, "slant", 0.0), curve: std.num.clamp<f64>(fk_num(x, "curve", 0.0), -350.0, 350.0), caps: fk_str(x, "caps"), mark: fk_str(x, "mark")
+        arrive: fk_str(x, "arrive"), by: fk_str(x, "by"), arrive_at: fk_num(x, "arriveAt", -1.0), arrive_len: std.num.clamp<f64>(fk_num(x, "arriveLen", 0.45), 0.02, 20.0), step: fk_num(x, "arriveStep", -1.0), arrive_on: fk_str(x, "arriveOn")
+        leave: fk_str(x, "leave"), leave_at: fk_num(x, "leaveAt", -1.0), stay: fk_str(x, "stay"), stay_much: fk_num(x, "stayMuch", 1.0), stay_len: std.num.clamp<f64>(fk_num(x, "stayLen", 2.4), 0.1, 120.0)
+        shine: fk_num(x, "shine", 0.0), glitch: fk_num(x, "glitch", 0.0), wobble: fk_num(x, "wobble", 0.0), streak: fk_num(x, "streak", 0.0), streak_turn: fk_num(x, "streakTurn", 90.0), noise: fk_num(x, "noise", 0.0)
+        shadow_color: fk_str(x, "shadowColor"), shadow_x: fk_num(x, "shadowX", 0.0), shadow_y: fk_num(x, "shadowY", -1000.0), glow_color: fk_str(x, "glowColor")
+    })
+}
+/// The kinds of things a scene can have.
+pub const THINGS: [str; 9] = ["text", "shape", "icon", "line", "picture", "drawing", "pieces", "group", ""]
+/// The most things one scene shows: the picture is put together from at most 64 layers, and two scenes can be on at once.
+pub const MOST_THINGS: u64 = 28
+fn fk_things(v: std.json.Value) -> Vec<FkThing> {
+    let out: Vec<FkThing> = []
+    match v { .List { items } => for i in 0..items.len() {
+        let x = items[i].clone()
+        let kind = fk_str(x, "type")
+        if fk_str(x, "id").is_empty() || kind.is_empty() || !THINGS.to_vec().contains(kind) || fk_flag(x, "hidden", false) || out.len() >= MOST_THINGS { continue }
+        let points: Vec<FkSpot> = []
+        match fk_sub(x, "points") { .List { items } => for j in 0..items.len() { match items[j] { .List { items } => if items.len() > 1 { points.push(FkSpot { x: items[0].as_f64() ?? 0.0, y: items[1].as_f64() ?? 0.0 }) }, _ => {} } }, _ => {} }
+        out.push(FkThing {
+            id: fk_str(x, "id"), type: kind.clone(), shape: fk_str(x, "shape"), text: fk_str(x, "text"), file: fk_str(x, "file"), w: std.num.clamp<f64>(fk_num(x, "w", if kind == "text" { 84.0 } else if kind == "icon" { 16.0 } else { 30.0 }), 0.1, 1000.0), h: std.num.clamp<f64>(fk_num(x, "h", 0.0), 0.0, 1000.0), size: std.num.clamp<f64>(fk_num(x, "size", 8.0), 0.3, 300.0)
+            corner: fk_num(x, "corner", 0.0), sides: fk_num(x, "sides", 0.0), hole: fk_num(x, "hole", 0.0), points, wide: fk_num(x, "wide", 1.0), dash: fk_num(x, "dash", 0.0), ends: fk_str(x, "ends"), bend: fk_flag(x, "bend", false)
+            align: fk_num(x, "align", 0.5), face: fk_str(x, "face"), amount: fk_num(x, "amount", 40.0), behind: fk_flag(x, "behind", false), group: fk_str(x, "group"), becomes: fk_str(x, "becomes"), becomes_at: fk_num(x, "becomesAt", 1.0), becomes_len: fk_num(x, "becomesLen", 0.6)
+            from: fk_num(x, "from", 0.0), to: fk_num(x, "to", -1.0)
+        })
+    }, _ => {} }
+    out
+}
+/// Pictures named inside a paint, as in `picture(assets/wood.jpg)`.
+fn fk_painted(v: std.json.Value, mut out: Vec<str>) {
+    match v {
+        .Object { values, .. } => for i in 0..values.len() { fk_painted(values[i], mut out) }
+        .List { items } => for i in 0..items.len() { fk_painted(items[i], mut out) }
+        .Str { value } => if value.starts_with("picture(") { let q: str = value.replace("picture(", "").replace(")", "").trim().clone(); if !q.is_empty() && !out.contains(q) { out.push(q) } }
         _ => {}
     }
-    out
 }
 fn fk_pairs(v: std.json.Value, path: str, mut out: Vec<FkPair>) {
     match v {
@@ -454,6 +511,22 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
             let lines: Vec<str> = []
             match fk_sub(sc, "items") { .List { items } => for k in 0..items.len() { lines.push(fk_word(items[k])) }, _ => {} }
             let style = fk_styles(mut s, res, dir, id, fk_sub(sc, "fx"), mut more)
+            // A thing keeps its place and its look with itself; the engine finds them by its key.
+            let place = fk_places(fk_sub(sc, "place"))
+            let added = fk_sub(sc, "objects")
+            let things = fk_things(added)
+            match added { .List { items } => for j in 0..items.len() {
+                let o = items[j].clone()
+                let k = "objects.${fk_str(o, "id")}"
+                if !o.is_object() || k == "objects." { continue }
+                style.push(fk_style(mut s, res, dir, id, k, o, mut more))
+                place.push(FkPlace { k, x: fk_num(o, "x", 0.0), y: fk_num(o, "y", 0.0), s: fk_num(o, "s", 1.0), px: 50.0, py: 50.0, aim: false })
+                fk_file(mut s, res, dir, id, fk_str(o, "file"), wait, mut files)
+            }, _ => {} }
+            let painted: Vec<str> = []
+            fk_painted(added, mut painted)
+            fk_painted(fk_sub(sc, "fx"), mut painted)
+            for q in painted { fk_file(mut s, res, dir, id, q, wait, mut files) }
             let layout = fk_or(sc, "layout", "title")
             if !fk_built_in(layout) {
                 if !s.own_code.contains("\"$layout\"") { s.missing.push("$id: the layout \"$layout\" is not in scenes.blood") }
@@ -463,7 +536,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
                 id, layout, transition: fk_or(sc, "transition", usual), start: span.start, end: span.end
                 media, media_start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), captions: fk_flag(sc, "captions", true)
                 speed: std.num.clamp<f64>(fk_num(sc, "speed", 1.0), 0.05, 20.0), freeze: fk_num(sc, "freeze", -1.0), transition_len: std.num.clamp<f64>(fk_num(sc, "transitionLen", 0.45), 0.05, 3.0)
-                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone(), shown: fk_shown(said, caps), moves: fk_moves(fk_sub(sc, "move")), tone: fk_str(sc, "tone")
+                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place, style, words: said.clone(), shown: fk_shown(said, caps), moves: fk_moves(fk_sub(sc, "move")), tone: fk_str(sc, "tone"), things
             })
             s.words.push(said)
             s.spans.push(span)

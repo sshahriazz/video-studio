@@ -34,6 +34,9 @@ pub fn no_layouts(_f: Film, _s: SceneFile, _n: Now, mut _p: Pen) -> bool { false
 /// Something on screen at one moment, for the editor: its scene and key, where it is, and what kind of thing it is.
 @derive(std.Json) pub struct Seen { pub scene: str, pub key: str, pub kind: str, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub full: bool }
 
+/// The place of an element's style in the list, without a copy of it.
+fn SceneFile.styled(s: SceneFile, key: str) -> Option<u64> { for i in 0..s.style.len() { if s.style[i].k == key { return .Some(i) } }; .None }
+fn SceneFile.rich(s: SceneFile, key: str) -> Rich { if s.styled(key) is .Some(i) { if s.style[i].rich is .Some(r) { return r.clone() } }; Rich {} }
 fn SceneFile.fx(s: SceneFile, key: str) -> Option<Style> { for x in s.style { if x.k == key { return .Some(x.clone()) } }; .None }
 fn SceneFile.placed(s: SceneFile, key: str) -> Option<Place> { for x in s.place { if x.k == key { return .Some(x.clone()) } }; .None }
 /// What an element's movement adds `t` seconds into the scene.
@@ -85,10 +88,35 @@ fn Film.lead(f: Film) -> f32 { if !f.file.loops || f.file.scenes.len() == 0 || f
 fn Reel.write(r: Reel, shot: Shot) -> Pen {
     let p = Pen { all: [], block: 0, joined: false, within: -1, now: shot.now }
     let s = r.film.file.scenes[shot.scene]
-    for x in s.style { if slot_of(r.film.file.fonts, x.font) is .Some(n) { p.fonts.push((x.k.clone(), n)) } }
+    for x in s.style { if slot_of(r.film.file.fonts, x.font) is .Some(n) { p.fonts.push((x.k.clone(), n)) }; if x.rich is .Some(q) { p.letters.push((x.k.clone(), q.letters())) } }
     let own = r.own
     if !own(r.film, s, shot.now, mut p) { let _ = built_in(r.film, s, shot.now, mut p) }
+    if s.things.len() > 0 { r.film.add_things(s, shot.now, mut p) }
     p
+}
+/// The scene's own things: those behind go between the scenery and the layout's words, the others lie on top.
+fn Film.add_things(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    p.joined = false; p.within = -1
+    let low = false
+    for g in s.things { if g.behind { low = true } }
+    if low {
+        let at = 0u64
+        for i in 0..p.all.len() { if p.all[i].back { at = i + 1 } }
+        let q = Pen { all: [], block: 0, joined: false, within: -1, now: p.now, fonts: p.fonts.clone(), letters: p.letters.clone() }
+        things(f, s, n, mut q, true)
+        let more = q.all.len()
+        let old = std.mem.replace(mut p.all, [])
+        let i = 0u64
+        for e in move old {
+            if i == at { let put_ = std.mem.replace(mut q.all, []); for x in move put_ { if x.within >= 0 { x.within += at.to_i64() }; p.all.push(move x) } }
+            if e.within >= at.to_i64() { e.within += more.to_i64() }
+            p.all.push(move e)
+            i += 1
+        }
+        if i == at { let put_ = std.mem.replace(mut q.all, []); for x in move put_ { if x.within >= 0 { x.within += at.to_i64() }; p.all.push(move x) } }
+        for x in q.strange { p.strange.push(x.clone()) }
+    }
+    things(f, s, n, mut p, false)
 }
 /// Words that a layout writes itself are in no field of the film file, so each scene is laid out at a few moments to find them.
 /// Without this their letters would be drawn one by one, and one that no other text has would be missing.
@@ -110,6 +138,14 @@ fn Film.pose(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot) -> Pose {
     if !e.key.is_empty() { for o in p.all { if o.key == e.key { r = union(r, o.rect) } } }
     let (cx, cy) = (r.x + r.w * 0.5, r.y + r.h * 0.5)
     let m = e.motion
+    let (live, long): (bool, f32) = (if s.styled(e.key) is .Some(i) { s.style[i].rich is .Some(_) } else { false }, std.num.min<f32>(r.h, 24.0 * f.u))
+    if live {
+        let rich = s.rich(e.key)
+        let split = e.what is What.Words { .. } && rich.by != "all"
+        // Its own way in takes the place of the layout's.
+        let own = f.live(s, shot.now, rich, long, split)
+        m = if rich.arrive.is_empty() { both(m, own) } else { own }
+    }
     let out = about(e.rect.x + e.rect.w * 0.5, e.rect.y + e.rect.h * 0.5, m.scale, m.turn, m.dx, m.dy, m.alpha)
     if s.placed(e.key) is .Some(at) {
         let k = at.s.to_f32()
@@ -204,13 +240,17 @@ fn Film.px(f: Film, pt: f32) -> f32 { pt * 1080.0 / f.h }
 fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, frame: u64) {
     let e = p.all[i]
     let pose = f.pose(s, p, i, shot)
-    if pose.a <= 0.004 { return }
+    if pose.a <= 0.004 || (e.what is What.Mesh { .. } && e.rect.w <= 0.0) { return }
     let st_of = s.fx(e.key) ?? Style { k: "" }
+    let rich = s.rich(e.key)
+    let has = if s.styled(e.key) is .Some(i) { s.style[i].rich is .Some(_) } else { false }
+    let fancy = has || st_of.color.contains("(") || st_of.color == "none"
+    let own_blur = if has { f.live(s, shot.now, rich, std.num.min<f32>(e.rect.h, 24.0 * f.u), e.what is What.Words { .. } && rich.by != "all").blur } else { 0.0 }
     let x = e.look.with(st_of.fx)
     let mask = if shot.wipe < 1.0 { (1i32 << 2) } else { 0i32 }
     let to = bloodshot.gpu.LayerTransform {
         tx: pose.x, ty: pose.y, sx: pose.s, sy: pose.s, rotate_deg: pose.r * 57.29578, opacity: pose.a, matte_route: mask
-        blur_px: f.px(e.motion.blur + x.blur.to_f32() * f.u), blend: blend_of(if st_of.blend.is_empty() { e.blend } else { st_of.blend })
+        blur_px: f.px(own_blur + e.motion.blur + x.blur.to_f32() * f.u), blend: blend_of(if st_of.blend.is_empty() { e.blend } else { st_of.blend })
     }
     // What lies under words and panels: a soft shadow of the same shape.
     let (soft, under): (f32, ui.Color) = match e.what {
@@ -226,13 +266,34 @@ fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodsh
             let (y0, y1, r) = (e.rect.y + e.rect.h * a.0, e.rect.y + e.rect.h * b.0, e.rect.x + e.rect.w)
             st.fill_quad_gradient([pt(e.rect.x, y0), pt(r, y0), pt(r, y1), pt(e.rect.x, y1)], [a.1, a.1, b.1, b.1])
         }
-        What.Panel { fill, radius, .. } => round_rect(mut st, e.rect, if x.round > 0.0 { x.round.to_f32() * f.u } else { radius }, colour(st_of.fill, fill))
+        What.Panel { fill, radius, .. } => {
+            let round = if x.round > 0.0 { x.round.to_f32() * f.u } else { radius }
+            if !fancy && !st_of.fill.contains("(") { round_rect(mut st, e.rect, round, f.shade(st_of.fill) ?? fill) }
+            else { let tiles = moved(fan(box_line(e.rect.w, e.rect.h, round).view_of(), 0.0, 0.0).view_of(), e.rect.x + e.rect.w * 0.5, e.rect.y + e.rect.h * 0.5); f.dress(mut st, [Glyphs { alpha: 1.0, kind: 0u8, tiles }], rich, [f.paint_of(st_of.fill, fill)], e.rect, shot.now) }
+        }
         What.Sign { star, ink } => sign(mut st, e.rect, star, if star { colour(st_of.color, ink) } else { ink })
         What.Words { puts, scale, style, now, u } => {
-            if style.fill.a > 0.0 { round_rect(mut st, e.rect, if x.round > 0.0 { x.round.to_f32() * f.u } else { style.radius }, colour(st_of.fill, style.fill)) }
-            words(f, mut st, puts.view_of(), scale, style, now, u, colour(st_of.color, style.ink), false)
+            if style.fill.a > 0.0 { round_rect(mut st, e.rect, if x.round > 0.0 { x.round.to_f32() * f.u } else { style.radius }, f.shade(st_of.fill) ?? style.fill) }
+            if style.fill.a > 0.0 && st_of.fill.contains("(") { let round = if x.round > 0.0 { x.round.to_f32() * f.u } else { style.radius }; lay(mut st, moved(fan(box_line(e.rect.w, e.rect.h, round).view_of(), 0.0, 0.0).view_of(), e.rect.x + e.rect.w * 0.5, e.rect.y + e.rect.h * 0.5).view_of(), f.paint_of(st_of.fill, style.fill), e.rect, f.u) }
+            if fancy {
+                let ink = f.paint_of(st_of.color, style.ink)
+                let g = f.glyph_tiles(mut st, s, shot.now, e.rect, puts.view_of(), scale, style, now, rich)
+                f.dress(mut st, g.view_of(), rich, [ink, f.paint_of(rich.mark, f.accent), Paint.Flat(style.lit_ink)], e.rect, shot.now)
+            } else { words(f, mut st, puts.view_of(), scale, style, now, u, f.shade(st_of.color) ?? style.ink, false) }
         }
-        What.Art { parts, ink } => art(mut st, e.rect, parts.view_of(), colour(st_of.color, ink))
+        What.Art { parts, ink } => art(mut st, e.rect, parts.view_of(), f.shade(st_of.color) ?? ink)
+        What.Mesh { bits, ink } => {
+            // A drawing of several colours keeps them until it is given one.
+            let many = st_of.color.is_empty() || st_of.color.contains(",") && !st_of.color.contains("(")
+            if many && !has { for b in bits { flat(mut st, b.tiles.view_of(), b.ink ?? ink) } }
+            else {
+                let all: Vec<Glyphs> = []
+                for b in bits { all.push(Glyphs { alpha: 1.0, kind: if many { all.len().to_u8() } else { 0u8 }, tiles: b.tiles.clone() }) }
+                let inks: Vec<Paint> = []
+                if many { for b in bits { inks.push(Paint.Flat(b.ink ?? ink)) } } else { inks.push(f.paint_of(st_of.color, ink)) }
+                if all.len() > 0 { f.dress(mut st, all.view_of(), rich, inks.view_of(), e.rect, shot.now) }
+            }
+        }
         What.Picture { file, at, ax: ax0, ay: ay0, cut, .. } => {
             let info = f.file.files[file]
             let (iw, ih) = (std.num.max<f32>(info.w.to_f32(), 1.0), std.num.max<f32>(info.h.to_f32(), 1.0))
@@ -257,11 +318,47 @@ fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodsh
         st.layer_effect(bloodshot.gpu.LayerEffect.grade(bloodshot.gpu.LayerGrade { stops: x.exposure.to_f32(), contrast: x.contrast.to_f32(), saturation: x.saturation.to_f32(), tint: x.tint.to_f32(), kelvin: 6500.0 + w * (if w > 0.0 { 3500.0 } else { 2700.0 }) }))
     }
     if x.round > 0.0 && e.what is What.Picture { .. } { st.layer_effect(bloodshot.gpu.LayerEffect.frame(bloodshot.gpu.LayerFrame { rect_px: ui.Rect.new(e.rect.x, e.rect.y, e.rect.w, e.rect.h), radius_px: x.round.to_f32() * f.u })) }
-    if x.glow > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.glow(if e.what is What.Picture { .. } { bloodshot.gpu.Glow { threshold: 0.6, knee: 0.3, intensity: x.glow.to_f32() * 1.2, radius_px: 6.0 * f.u } } else { bloodshot.gpu.Glow { threshold: 0.1, knee: 0.1, intensity: x.glow.to_f32() * 6.0, radius_px: 9.0 * f.u } })) }
+    if x.glow > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.glow(if e.what is What.Picture { .. } { bloodshot.gpu.Glow { threshold: 0.6, knee: 0.3, intensity: x.glow.to_f32() * 1.2, radius_px: 6.0 * f.u } } else { bloodshot.gpu.Glow { threshold: 0.1, knee: 0.1, intensity: x.glow.to_f32() * 6.0, radius_px: 9.0 * f.u, tint: f.shade(rich.glow_color) ?? ui.Color.from_rgb(0xffffffu32, 1.0) } })) }
+    if rich.wobble > 0.0 { let k = rich.wobble.to_f32() * f.u * 1.6; st.layer_effect(bloodshot.gpu.LayerEffect.turbulent_displace(bloodshot.gpu.NoiseField { scale_x_px: 9.0 * f.u, scale_y_px: 9.0 * f.u, evolution: std.f32.floor(shot.now.film * 8.0) * 0.7, octaves: 2u32 }, k, k, .Transparent)) }
+    if rich.streak > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.directional_blur(bloodshot.gpu.DirectionalBlur { length_px: std.num.min<f32>(rich.streak.to_f32() * f.u, 160.0), angle_deg: rich.streak_turn.to_f32() - 90.0, edge: .Transparent })) }
+    if rich.noise > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.film_grain(bloodshot.gpu.FilmGrain { luma: rich.noise.to_f32() * 0.16, size_px: std.num.max<f32>(f.u / 7.0, 0.5) }, 1u64)) }
     let drop = soft + x.shadow.to_f32() * 6.0 * f.u
-    if drop > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.drop_shadow(bloodshot.gpu.DropShadow { radius_px: drop, dy_px: drop * 0.3, tint: if soft > 0.0 { under } else { ui.Color.srgb(0u8, 0u8, 0u8, 0.5) } })) }
+    if drop > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.drop_shadow(bloodshot.gpu.DropShadow { radius_px: drop, dx_px: rich.shadow_x.to_f32() * f.u, dy_px: if rich.shadow_y > -999.0 { rich.shadow_y.to_f32() * f.u } else { drop * 0.3 }, tint: if !rich.shadow_color.is_empty() { f.shade(rich.shadow_color) ?? under } else if soft > 0.0 { under } else { ui.Color.srgb(0u8, 0u8, 0u8, 0.5) } })) }
     let grain = std.num.max<f32>(s.grain.to_f32(), p.grain)
     if grain > 0.0 && p.grainy(i) { st.layer_effect(bloodshot.gpu.LayerEffect.film_grain(bloodshot.gpu.FilmGrain { luma: grain * 0.06, size_px: std.num.max<f32>(f.u / 10.8, 0.5) }, frame)) }
+    st.layer_end(v)
+    // A picture or dots inside the shape: the shape is drawn once more as a mask, and the filling through it.
+    let (cover, tiles): (Paint, Vec<Tile>) = match e.what {
+        What.Words { puts, scale, style, now, .. } => if st_of.color.contains("picture(") || st_of.color.contains("dots(") { let all: Vec<Tile> = []; for g in f.glyph_tiles(mut st, s, shot.now, e.rect, puts.view_of(), scale, style, now, rich) { if g.kind == 0u8 { for t in g.tiles { all.push(t) } } }; (f.paint_of(st_of.color, style.ink), move all) } else { (Paint.None, []) }
+        What.Mesh { bits, ink } => if st_of.color.contains("picture(") || st_of.color.contains("dots(") { let all: Vec<Tile> = []; for b in bits { for t in b.tiles { all.push(t) } }; (f.paint_of(st_of.color, ink), move all) } else { (Paint.None, []) }
+        What.Panel { fill, radius, .. } => if st_of.fill.contains("picture(") || st_of.fill.contains("dots(") { (f.paint_of(st_of.fill, fill), moved(fan(box_line(e.rect.w, e.rect.h, if x.round > 0.0 { x.round.to_f32() * f.u } else { radius }).view_of(), 0.0, 0.0).view_of(), e.rect.x + e.rect.w * 0.5, e.rect.y + e.rect.h * 0.5)) } else { (Paint.None, []) }
+        _ => (Paint.None, [])
+    }
+    if tiles.len() == 0 { return }
+    // Every mask of a picture needs a number of its own; 1 is the scene's wipe.
+    let mask_no = st.layers.len().to_i32() + 2i32
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { matte_route: 0i32 - mask_no, opacity: 1.0, ..to })
+    flat(mut st, (if shot.wipe < 1.0 { wiped(tiles.view_of(), pose, f.w * shot.wipe) } else { move tiles }).view_of(), ui.Color.srgb(255u8, 255u8, 255u8, 1.0))
+    st.layer_end(v)
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { matte_route: mask_no << 2, ..to })
+    match cover {
+        Paint.Photo { file } => {
+            let info = f.file.files[file]
+            let (iw, ih) = (std.num.max<f32>(info.w.to_f32(), 1.0), std.num.max<f32>(info.h.to_f32(), 1.0))
+            let k = std.num.max<f32>(e.rect.w / iw, e.rect.h / ih)
+            let box_ = ui.Rect.new(e.rect.x + (e.rect.w - iw * k) * 0.5, e.rect.y + (e.rect.h - ih * k) * 0.5, iw * k, ih * k)
+            if info.video { let long = std.num.max<f64>(info.dur, 0.05); let t = shot.now.t.to_f64(); st.video_clipped(f.plates[f.slots[file].to_u64()], ((t - std.f64.floor(t / long) * long) * 1000000000.0).to_u64(), box_, box_, 1.0, false) }
+            else if f.slots[file] > 0u32 { st.image(f.slots[file], box_, 1.0) }
+        }
+        Paint.Dots { size, dot: c, .. } => {
+            let step = size * f.u
+            let all: Vec<Tile> = []
+            let (cols, rows) = (std.num.min<f32>(e.rect.w / step, 90.0).to_u64() + 2, std.num.min<f32>(e.rect.h / step * 2.0, 180.0).to_u64() + 2)
+            for y in 0..rows { for x in 0..cols { add_disc(mut all, e.rect.x + (x.to_f32() + (if y % 2 == 0 { 0.0 } else { 0.5 })) * step, e.rect.y + y.to_f32() * step * 0.5, step * 0.21, 10) } }
+            flat(mut st, all.view_of(), c)
+        }
+        _ => {}
+    }
     st.layer_end(v)
 }
 /// Grain belongs to the scenery: its pictures, or the plain ground when it has none.
@@ -392,6 +489,6 @@ fn out_add(mut out: Vec<Seen>, scene: str, e: Element, pose: Pose) {
             return
         }
     }
-    let (kind, full) = match e.what { What.Picture { full, .. } => ("picture", full), What.Words { .. } => ("text", false), _ => ("panel", false) }
+    let (kind, full) = match e.what { What.Picture { full, .. } => ("picture", full), What.Words { .. } => ("text", false), What.Mesh { .. } => ("shape", false), _ => ("panel", false) }
     out.push(Seen { scene: scene.clone(), key: e.key.clone(), kind, x: b.x.to_f64(), y: b.y.to_f64(), w: b.w.to_f64(), h: b.h.to_f64(), full })
 }

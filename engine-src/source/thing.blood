@@ -1,0 +1,436 @@
+/// What the person puts on a scene besides its layout: texts, shapes, icons, lines, drawings, pictures and showers of
+/// small pieces. And the richer looks that these and every other element can have: gradients, outlines, depth, letters that
+/// arrive one by one.
+namespace bloodshot.studio
+
+/// One line round a shape, `wide` in percent of the frame's short side.
+@derive(std.Json) pub struct Rim { pub color: str = "#ffffff", pub wide: f64 = 1.0 }
+/// The part of a look that only some elements use. Every default leaves the element as it was designed.
+@derive(std.Json) pub struct Rich {
+    /// From the shape outwards.
+    pub lines: Vec<Rim> = []
+    /// How far the shape is pushed back, in which direction (0 is up, 90 right), and the colour of its sides.
+    pub depth: f64 = 0.0, pub depth_turn: f64 = 135.0, pub depth_color: str = ""
+    pub spacing: f64 = 0.0, pub leading: f64 = 0.0, pub stretch: f64 = 1.0, pub slant: f64 = 0.0, pub curve: f64 = 0.0
+    /// `upper` or `lower`, and the colour of words between *stars*.
+    pub caps: str = "", pub mark: str = ""
+    /// How it arrives and leaves, by `letters`, `words` or `all`, when, how long one piece takes and the wait between two.
+    pub arrive: str = "", pub by: str = "", pub arrive_at: f64 = -1.0, pub arrive_len: f64 = 0.45, pub step: f64 = -1.0, pub arrive_on: str = ""
+    pub leave: str = "", pub leave_at: f64 = -1.0
+    /// What it keeps doing, how much, and how long one round takes.
+    pub stay: str = "", pub stay_much: f64 = 1.0, pub stay_len: f64 = 2.4
+    pub shine: f64 = 0.0, pub glitch: f64 = 0.0, pub wobble: f64 = 0.0, pub streak: f64 = 0.0, pub streak_turn: f64 = 90.0, pub noise: f64 = 0.0
+    pub shadow_color: str = "", pub shadow_x: f64 = 0.0, pub shadow_y: f64 = -1000.0, pub glow_color: str = ""
+}
+@derive(std.Json, Copy) pub struct Spot { pub x: f64, pub y: f64 }
+/// Something the person or Claude added to a scene. Sizes are in percent of the frame's short side, so a circle stays a
+/// circle in every format. Where it is, is in the scene's `place`, counted from the middle of the frame.
+@derive(std.Json) pub struct Thing {
+    pub id: str, pub type: str, pub shape: str = "", pub text: str = "", pub file: str = ""
+    pub w: f64 = 30.0, pub h: f64 = 0.0, pub size: f64 = 8.0, pub corner: f64 = 0.0, pub sides: f64 = 0.0, pub hole: f64 = 0.0
+    pub points: Vec<Spot> = [], pub wide: f64 = 1.0, pub dash: f64 = 0.0, pub ends: str = "", pub bend: bool = false
+    pub align: f64 = 0.5, pub face: str = "", pub amount: f64 = 40.0, pub behind: bool = false, pub group: str = ""
+    /// The shape it turns into, when, and how long that takes.
+    pub becomes: str = "", pub becomes_at: f64 = 1.0, pub becomes_len: f64 = 0.6
+    /// The seconds of the scene between which it is there. `to` below zero is until the end.
+    pub from: f64 = 0.0, pub to: f64 = -1.0
+}
+/// An SVG file as triangles, in a box of 1 by 1, and its width for a height of 1.
+pub struct Drawing { name: str, wide: f32, bits: Vec<Bit> }
+
+/// What changes where the letters of a text stand, known before its words are set.
+@derive(Copy) struct Letters { spacing: f32 = 0.0, leading: f32 = 0.0, stretch: f32 = 1.0, curve: f32 = 0.0, caps: u8 = 0u8, mark: bool = false }
+fn Rich.letters(r: Rich) -> Letters { Letters { spacing: r.spacing.to_f32(), leading: r.leading.to_f32(), stretch: std.num.clamp<f32>(r.stretch.to_f32(), 0.2, 4.0), curve: r.curve.to_f32(), caps: if r.caps == "upper" { 1u8 } else if r.caps == "lower" { 2u8 } else { 0u8 }, mark: !r.mark.is_empty() } }
+
+// ---------- drawings from files
+
+fn read_drawing(name: str, text: str) -> Option<Drawing> {
+    let doc = try { bloodshot.parse_svg(text)? } catch { _ => return .None }
+    let b = doc.view_box
+    if b.width <= 0.0 || b.height <= 0.0 { return .None }
+    let bits: Vec<Bit> = []
+    let count: u64 = 0
+    let near = std.num.max<f64>(b.width, b.height) / 900.0
+    for p in doc.paths {
+        if p.fill is .Some(ink) {
+            let m = try { p.triangulate(near)? } catch { _ => continue }
+            let tiles: Vec<Tile> = []
+            for i in 0..m.indices.len() / 3 {
+                let (q, r, s) = (m.vertices[m.indices[i * 3].to_u64()], m.vertices[m.indices[i * 3 + 1].to_u64()], m.vertices[m.indices[i * 3 + 2].to_u64()])
+                let (x0, y0, w, h) = (b.min_x.to_f32(), b.min_y.to_f32(), b.width.to_f32(), b.height.to_f32())
+                tiles.push(Tile { ax: (q.x - x0) / w, ay: (q.y - y0) / h, bx: (r.x - x0) / w, by: (r.y - y0) / h, cx: (s.x - x0) / w, cy: (s.y - y0) / h })
+            }
+            joined(mut tiles)
+            count += tiles.len()
+            bits.push(Bit { ink: .Some(ink), tiles })
+        }
+        if p.stroke is .Some(ink) {
+            let tiles: Vec<Tile> = []
+            for c in try { p.flatten(near)? } catch { _ => continue } {
+                // Widths stay even only when both sides have one scale, so lines are made in the drawing's own units.
+                let pts: Vec<(f32, f32)> = []
+                for q in c.points { pts.push((q.x - b.min_x.to_f32(), q.y - b.min_y.to_f32())) }
+                if c.closed && pts.len() > 1 { pts.push(pts[0]) }
+                let k = std.f64.sqrt((p.transform.a * p.transform.d - p.transform.b * p.transform.c).abs())
+                let (w, h) = (b.width.to_f32(), b.height.to_f32())
+                for t in line_tiles(pts.view_of(), (p.stroke_width * k).to_f32(), 1.0, 0.0) { tiles.push(Tile { ax: t.ax / w, ay: t.ay / h, bx: t.bx / w, by: t.by / h, cx: t.cx / w, cy: t.cy / h, inner: t.inner }) }
+            }
+            count += tiles.len()
+            bits.push(Bit { ink: .Some(ink), tiles })
+        }
+        if count > 60000 { break }
+    }
+    if count == 0 { .None } else { .Some(Drawing { name: name.clone(), wide: (b.width / b.height).to_f32(), bits }) }
+}
+/// Marks the edges that two tiles share.
+fn joined(mut tiles: Vec<Tile>) {
+    let seen = Map.new<u64, u64>()
+    for turn in 0..2u64 {
+        for t in mut tiles {
+            for e in 0..3u64 {
+                let (ax, ay, bx, by) = if e == 0 { (t.ax, t.ay, t.bx, t.by) } else if e == 1 { (t.bx, t.by, t.cx, t.cy) } else { (t.cx, t.cy, t.ax, t.ay) }
+                let (p, q) = (spot_key(ax, ay), spot_key(bx, by))
+                let key = (if p < q { p.wrapping_mul(0x9E3779B97F4A7C15u64) ^ q } else { q.wrapping_mul(0x9E3779B97F4A7C15u64) ^ p })
+                let n = if seen.get_view(key) is .Some(x) { x + 0 } else { 0 }
+                if turn == 0 { seen.insert(key, n + 1) } else if n > 1 { t.inner = t.inner | (if e == 0 { EDGE_A } else if e == 1 { EDGE_B } else { EDGE_C }) }
+            }
+        }
+    }
+}
+fn spot_key(x: f32, y: f32) -> u64 { (((x + 4.0) * 1048576.0).to_u64() << 32) | ((y + 4.0) * 1048576.0).to_u64() }
+
+// ---------- coming, going and staying in motion
+
+/// A number from 0 to 1 that is always the same for `i`.
+fn chance(i: u64, salt: u64) -> f32 {
+    let x = (i.wrapping_add(1).wrapping_mul(0x9E3779B97F4A7C15u64)) ^ (salt.wrapping_add(7).wrapping_mul(0xBF58476D1CE4E5B9u64))
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58476D1CE4E5B9u64)
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D049BB133111EBu64)
+    ((x ^ (x >> 31)) >> 40).to_f32() / 16777216.0
+}
+/// Falls, and bounces three times on the ground.
+fn bounce(x: f32) -> f32 {
+    let k: f32 = 7.5625
+    if x < 0.3636 { k * x * x } else if x < 0.7272 { let t = x - 0.5454; k * t * t + 0.75 } else if x < 0.909 { let t = x - 0.818; k * t * t + 0.9375 } else { let t = x - 0.9545; k * t * t + 0.984375 }
+}
+/// Where a piece of height `h` is when the share `x` of its way in has passed. 1 is at rest.
+fn arrival(kind: str, x: f32, h: f32, i: u64) -> Motion {
+    if x >= 1.0 { return Motion {} }
+    if x <= 0.0 { return Motion { alpha: 0.0 } }
+    let (e, a) = (settle(x), clamp01(x * 4.0))
+    match kind {
+        "rise" => Motion { dy: (1.0 - e) * h, alpha: a }
+        "fall" => Motion { dy: (e - 1.0) * h, alpha: a }
+        "left" => Motion { dx: (e - 1.0) * h * 2.0, alpha: a }
+        "right" => Motion { dx: (1.0 - e) * h * 2.0, alpha: a }
+        "pop" => Motion { scale: std.num.max<f32>(e, 0.01), alpha: a }
+        "zoom" => Motion { scale: mix(2.6, 1.0, slow(x)), alpha: a }
+        "spin" => Motion { scale: std.num.max<f32>(slow(x), 0.01), turn: (1.0 - slow(x)) * -200.0, alpha: a }
+        "swing" => Motion { turn: (1.0 - e) * -28.0, dy: (1.0 - e) * h * 0.4, alpha: a }
+        "bounce" => Motion { dy: (bounce(x) - 1.0) * h * 3.0, alpha: clamp01(x * 8.0) }
+        "blur" => Motion { blur: (1.0 - slow(x)) * h * 0.3, scale: mix(1.15, 1.0, slow(x)), alpha: slow(x) }
+        "scatter" => Motion { dx: (1.0 - slow(x)) * (chance(i, 3) - 0.5) * h * 7.0, dy: (1.0 - slow(x)) * (chance(i, 4) - 0.5) * h * 7.0, turn: (1.0 - slow(x)) * (chance(i, 5) - 0.5) * 240.0, alpha: a }
+        "type" | "draw" | "none" => Motion {}
+        _ => Motion { alpha: clamp01(x) }
+    }
+}
+/// Small movements that go on for as long as the element is there.
+fn staying(f: Film, n: Now, r: Rich, h: f32, i: f32) -> Motion {
+    if r.stay.is_empty() { return Motion {} }
+    let much = r.stay_much.to_f32()
+    let q = (f.turn(n, std.num.max<f32>(r.stay_len.to_f32(), 0.1)) - i) * 6.2831855
+    let w = std.f32.sin(q)
+    match r.stay {
+        "float" => Motion { dy: w * h * 0.1 * much }
+        "wave" => Motion { dy: w * h * 0.16 * much }
+        "pulse" => Motion { scale: 1.0 + 0.05 * much * w }
+        "beat" => Motion { scale: 1.0 + 0.09 * much * std.num.max<f32>(w, 0.0) * std.num.max<f32>(w, 0.0) }
+        "swing" => Motion { turn: 5.0 * much * w }
+        "wiggle" => Motion { turn: 3.0 * much * std.f32.sin(q * 3.0), dx: h * 0.02 * much * std.f32.sin(q * 5.0) }
+        "spin" => Motion { turn: q * 57.29578 }
+        "blink" => Motion { alpha: if w > -0.35 { 1.0 } else { 0.15 } }
+        _ => Motion {}
+    }
+}
+/// The second an element begins to arrive.
+fn SceneFile.arrives(s: SceneFile, r: Rich, other: f32) -> f32 {
+    if !r.arrive_on.is_empty() { if s.word(r.arrive_on) is .Some(t) { return std.num.max<f32>(t - 0.08, 0.0) } }
+    if r.arrive_at >= 0.0 { r.arrive_at.to_f32() } else { other }
+}
+/// The way out as a share that is left: 1 until it goes.
+fn leaving(r: Rich, n: Now) -> f32 {
+    if r.leave.is_empty() { return 1.0 }
+    let len = std.num.max<f32>(r.arrive_len.to_f32(), 0.05)
+    1.0 - clamp01((n.t - (if r.leave_at >= 0.0 { r.leave_at.to_f32() } else { n.dur - len })) / len)
+}
+/// How the whole element moves: in, on and out. Letters that come one by one are not in here.
+fn Film.live(f: Film, s: SceneFile, n: Now, r: Rich, h: f32, split: bool) -> Motion {
+    let m = Motion {}
+    if !r.arrive.is_empty() && !split { m = arrival(r.arrive, clamp01((n.t - s.arrives(r, 0.0)) / std.num.max<f32>(r.arrive_len.to_f32(), 0.01)), h, 0) }
+    let out = leaving(r, n)
+    if out < 1.0 { m = both(m, arrival(r.leave, out, h, 0)) }
+    if !(split && r.stay == "wave") { m = both(m, staying(f, n, r, h, 0.0)) }
+    m
+}
+fn both(a: Motion, b: Motion) -> Motion { Motion { dx: a.dx + b.dx, dy: a.dy + b.dy, scale: a.scale * b.scale, turn: a.turn + b.turn, alpha: a.alpha * b.alpha, blur: a.blur + b.blur } }
+
+// ---------- letters as shapes
+
+/// Letters that are equally clear and equally coloured. `kind` is 0, or 1 for a marked word and 2 for the one being said.
+struct Glyphs { alpha: f32, kind: u8, tiles: Vec<Tile> }
+fn add_glyph(mut out: Vec<Glyphs>, alpha: f32, kind: u8) -> u64 {
+    for i in 0..out.len() { if out[i].alpha == alpha && out[i].kind == kind { return i } }
+    out.push(Glyphs { alpha, kind, tiles: [] })
+    out.len() - 1
+}
+/// From a letter's own points to the frame.
+@derive(Copy) struct Turned { half: f32, pivot: f32, spread: f32, lean: f32, tall: f32, big: f32, cr: f32, sr: f32, x: f32, y: f32 }
+fn Turned.point(g: Turned, px: f32, py: f32) -> (f32, f32) {
+    let b = py * g.tall
+    let (ax, ay) = (((px - g.half) * g.spread - g.lean * b) * g.big, (b - g.pivot) * g.big)
+    (g.x + g.cr * ax - g.sr * ay, g.y + g.pivot + g.sr * ax + g.cr * ay)
+}
+/// The words of a text as tiles, each letter where its look and the moment put it. Emoji are drawn at once.
+fn Film.glyph_tiles(f: Film, mut st: bloodshot.Stage, s: SceneFile, n: Now, box_: ui.Rect, puts: [Put], scale: f32, style: Text, now: f32, r: Rich) -> Vec<Glyphs> {
+    let out: Vec<Glyphs> = []
+    let size = SHAPED_PT * scale
+    let letters = r.letters()
+    let whole = r.by == "all"
+    let own = !r.arrive.is_empty() && !whole
+    let by_word = r.by != "letters"
+    let wave = r.stay == "wave"
+    let start = s.arrives(r, if own { std.num.max<f32>(style.from, 0.0) } else { style.from })
+    let len = std.num.max<f32>(r.arrive_len.to_f32(), 0.01)
+    let gap = if r.step >= 0.0 { r.step.to_f32() } else if by_word { std.num.max<f32>(style.step, 0.07) } else { 0.032 }
+    let at: u64 = 0
+    let bent = letters.curve != 0.0
+    // All of a bent line's width spans the angle, so the middle line is the one that keeps its length.
+    let round = if bent { std.num.max<f32>(box_.w - 2.0 * style.pad_x, 1.0) / (letters.curve * 0.017453292) } else { 0.0 }
+    let (mx, my) = (box_.x + box_.w * 0.5, box_.y + box_.h * 0.5)
+    for q in puts {
+        let count = if q.pic > 0u32 { 1 } else { f.lettering.lines[q.line].line.len() }
+        for i in 0..count {
+            let g = at
+            at += 1
+            let m = Motion {}
+            if own { m = arrival(r.arrive, clamp01((n.t - start - gap * (if by_word { q.n } else { g }).to_f32()) / len), size, g) }
+            else if style.from >= 0.0 && r.arrive.is_empty() { let x = clamp01((now - style.from - style.step * q.n.to_f32()) / 0.5); let e = settle(x); m = Motion { dy: (1.0 - e) * 6.0 * f.u, scale: mix(0.94, 1.0, e), alpha: clamp01(x * 4.0) } }
+            if wave { m = both(m, staying(f, n, r, size, g.to_f32() * 0.09)) }
+            if m.alpha <= 0.003 { continue }
+            let word = f.lettering.lines[q.line]
+            let spread = scale * letters.stretch
+            let (x, y) = if q.pic > 0u32 { (q.x, q.y) } else { (q.x + word.shift * spread + (word.line.cluster_mid_x(i) - word.line.width_pt * 0.5) * spread + (i.to_f32() - (count - 1).to_f32() * 0.5) * letters.spacing * size, q.y) }
+            let turn = m.turn * 0.017453292
+            if bent { let a = (x - mx) / round; let far_ = round + my - y; x = mx + far_ * std.f32.sin(a); y = my + round - far_ * std.f32.cos(a); turn += a }
+            x += m.dx; y += m.dy
+            if q.pic > 0u32 { let side = size * 1.06 * m.scale; st.image(q.pic, ui.Rect.new(x - side * 0.5, y - size * 0.36 - side * 0.5, side, side), m.alpha); continue }
+            let k = add_glyph(mut out, m.alpha, if q.mark { 1u8 } else if style.lit >= 0 && q.n.to_i64() == style.lit { 2u8 } else { 0u8 })
+            let half = word.line.layout.clusters[i].advance * 0.5
+            let (cr, sr) = (std.f32.cos(turn), std.f32.sin(turn))
+            let lean = std.f32.tan(std.num.clamp<f32>(r.slant.to_f32(), -60.0, 60.0) * 0.017453292)
+            // Letters turn and grow round the middle of a capital.
+            let pivot = -0.36 * size
+            let go = Turned { half, pivot, spread, lean, tall: scale, big: m.scale, cr, sr, x, y }
+            for t in word.line.layout.cluster_triangles(i) { let (a, b, c) = (go.point(t.ax, t.ay), go.point(t.bx, t.by), go.point(t.cx, t.cy)); out[k].tiles.push(Tile { ax: a.0, ay: a.1, bx: b.0, by: b.1, cx: c.0, cy: c.1, inner: t.flags & (EDGE_A | EDGE_B | EDGE_C) }) }
+        }
+    }
+    out
+}
+
+// ---------- dressing a shape
+
+/// Draws shapes with everything a rich look asks for, from the back to the front.
+/// `inks` are the paints of ordinary, marked and lit pieces, and `b` is the box that gradients run over.
+fn Film.dress(f: Film, mut st: bloodshot.Stage, all: [Glyphs], r: Rich, inks: [Paint], b: ui.Rect, n: Now) {
+    let u = f.u
+    if r.depth > 0.0 {
+        let a = r.depth_turn.to_f32() * 0.017453292
+        let (dx, dy) = (std.f32.sin(a) * r.depth.to_f32() * u, 0.0 - std.f32.cos(a) * r.depth.to_f32() * u)
+        let base = f.shade(r.depth_color) ?? ui.Color.mix_srgb(inks[0].one(f.accent), hex("#000000"), 0.45)
+        let wide: f32 = 0.0
+        for x in r.lines { wide += x.wide.to_f32() * u }
+        for g in all {
+            // The outline goes back with the shape.
+            if wide > 0.0 { let edge = thick(g.tiles.view_of(), wide); let steps = std.num.clamp<f32>(r.depth.to_f32() * u / wide, 1.0, 8.0).to_u64() + 1; for i in 0..steps { let k = 1.0 - i.to_f32() / steps.to_f32(); flat(mut st, moved(edge.view_of(), dx * k, dy * k).view_of(), faded(base, g.alpha)) } }
+            let parts = sides(g.tiles.view_of(), dx, dy)
+            for k in 0..4u64 { flat(mut st, parts[k].view_of(), faded(ui.Color.mix_srgb(base, hex("#000000"), if wide > 0.0 { 0.0 } else { k.to_f32() * 0.1 }), g.alpha)) }
+        }
+    }
+    let wide: f32 = 0.0
+    for x in r.lines { wide += x.wide.to_f32() * u }
+    let i = r.lines.len()
+    while i > 0 {
+        i -= 1
+        let paint = f.paint_of(r.lines[i].color, f.ink)
+        if wide > 0.0 { for g in all { let edge = thick(g.tiles.view_of(), wide); if g.alpha < 1.0 { flat(mut st, edge.view_of(), faded(paint.one(f.ink), g.alpha)) } else { lay(mut st, edge.view_of(), paint, grown(b, wide), u) } } }
+        wide -= r.lines[i].wide.to_f32() * u
+    }
+    if r.glitch > 0.0 {
+        // Jumps to another place several times a second, and rests in between.
+        let beat = (n.t * 9.0).to_u64()
+        let k = r.glitch.to_f32() * u * (if chance(beat, 11) > 0.45 { 0.5 + 2.2 * chance(beat, 12) } else { 0.5 })
+        for g in all { flat(mut st, moved(g.tiles.view_of(), 0.0 - k, k * 0.25).view_of(), faded(hex("#00e5ff"), g.alpha * 0.85)); flat(mut st, moved(g.tiles.view_of(), k, 0.0 - k * 0.25).view_of(), faded(hex("#ff2b6a"), g.alpha * 0.85)) }
+    }
+    for g in all {
+        let ink = inks[std.num.min<u64>(g.kind.to_u64(), inks.len - 1)]
+        if g.alpha >= 1.0 { lay(mut st, g.tiles.view_of(), ink, b, u) } else { flat(mut st, g.tiles.view_of(), faded(ink.one(f.ink), g.alpha)) }
+    }
+    if r.shine > 0.0 {
+        let p = f.turn(n, 3.2) * 2.6 - 0.6
+        let c = ui.Color { a: clamp01(r.shine.to_f32()) * 0.85, ..hex("#ffffff") }
+        let none = ui.Color { a: 0.0, ..c }
+        let light = Paint.Bands { angle: 112.0, every: 0.0, stops: [(p - 0.13, none), (p, c), (p + 0.13, none)] }
+        for g in all { if g.alpha >= 1.0 { lay(mut st, g.tiles.view_of(), light, b, u) } }
+    }
+}
+fn faded(c: ui.Color, k: f32) -> ui.Color { ui.Color { a: c.a * k, ..c } }
+fn grown(r: ui.Rect, by: f32) -> ui.Rect { ui.Rect.new(r.x - by, r.y - by, r.w + 2.0 * by, r.h + 2.0 * by) }
+fn into(tiles: [Tile], r: ui.Rect) -> Vec<Tile> { let out: Vec<Tile> = []; for t in tiles { out.push(Tile { ax: r.x + t.ax * r.w, ay: r.y + t.ay * r.h, bx: r.x + t.bx * r.w, by: r.y + t.by * r.h, cx: r.x + t.cx * r.w, cy: r.y + t.cy * r.h, inner: t.inner }) }; out }
+
+// ---------- what is put on a scene
+
+/// Adds the scene's own things to the pen: those that stand `behind` the layout's words, or the others.
+fn things(f: Film, s: SceneFile, n: Now, mut p: Pen, behind: bool) {
+    let u = f.u
+    let groups: Vec<(str, u64, u64)> = []
+    for g in s.things { if g.type == "group" { p.add("objects.${g.id}", ui.Rect.zero(), Motion {}, What.Mesh { bits: [], ink: f.ink }, false); groups.push((g.id.clone(), p.all.len() - 1, 0)) } }
+    let first = p.all.len()
+    for g in s.things {
+        if g.type == "group" || g.behind != behind { continue }
+        if n.t - n.lead < g.from.to_f32() || (g.to >= 0.0 && n.t - n.lead >= g.to.to_f32()) { continue }
+        let key = "objects.${g.id}"
+        p.within = -1
+        for q in groups { if q.0 == g.group { p.within = q.1.to_i64() } }
+        let (w, h) = (g.w.to_f32() * u, (if g.h > 0.0 { g.h } else { g.w }).to_f32() * u)
+        let r = ui.Rect.new((f.w - w) * 0.5, (f.h - h) * 0.5, w, h)
+        let rich = s.rich(key)
+        match g.type {
+            "text" => {
+                let size = g.size.to_f32() * u
+                let face = if g.face == "body" { Face.Body } else if g.face == "bold" { Face.Bold } else { Face.Display }
+                let backed = if s.styled(key) is .Some(i) { !s.style[i].fill.is_empty() } else { false }
+                let look = Text { size, face, ink: f.ink, align: g.align.to_f32(), valign: 0.5, leading: 1.06, fill: if backed { f.accent } else { ui.Color.clear() }, pad_x: if backed { size * 0.42 } else { 0.0 }, pad_y: if backed { size * 0.2 } else { 0.0 }, radius: if backed { size * 0.28 } else { 0.0 } }
+                let _ = p.text(f, key, g.text, ui.Rect.new((f.w - w) * 0.5, f.h * 0.5 - 500.0 * u, w, 1000.0 * u), look, Motion {})
+            }
+            "picture" => {
+                let fit = if g.h > 0.0 { r } else { let c = f.contain(g.file, w, f.h * 4.0); ui.Rect.new((f.w - c.w) * 0.5, (f.h - c.h) * 0.5, c.w, c.h) }
+                p.picture(f, key, g.file, fit, std.num.max<f32>(n.t - g.from.to_f32(), 0.0), Motion {})
+                let e = p.all.len()
+                if e > 0 && p.all[e - 1].key == key { p.all[e - 1].back = false; p.all[e - 1].within = p.within }
+            }
+            "drawing" => p.drawing(f, key, g.file, if g.h > 0.0 { r } else { ui.Rect.new((f.w - w) * 0.5, f.h * 0.5, w, 0.0) }, Motion {})
+            "icon" => {
+                let tiles: Vec<Tile> = []
+                for x in icon(g.shape) { let pts: Vec<(f32, f32)> = []; for q in x.pts { pts.push((r.x + q.0 * r.w, r.y + q.1 * r.h)) }; for t in line_tiles(pts.view_of(), x.wide * r.w * g.wide.to_f32(), drawn(s, rich, n), 0.0) { tiles.push(t) } }
+                p.add(key, r, Motion {}, What.Mesh { bits: [Bit { tiles }], ink: f.accent }, false)
+            }
+            "line" => {
+                let pts: Vec<(f32, f32)> = []
+                let (x0, y0, x1, y1): (f32, f32, f32, f32) = (1000000.0, 1000000.0, -1000000.0, -1000000.0)
+                for q in g.points { let (x, y) = (f.w * (0.5 + q.x.to_f32() / 100.0), f.h * (0.5 + q.y.to_f32() / 100.0)); pts.push((x, y)); x0 = std.num.min<f32>(x0, x); y0 = std.num.min<f32>(y0, y); x1 = std.num.max<f32>(x1, x); y1 = std.num.max<f32>(y1, y) }
+                if pts.len() < 2 { continue }
+                let wide = std.num.max<f32>(g.wide.to_f32() * u, 0.5)
+                if g.bend { pts = bend(pts) }
+                let k = drawn(s, rich, n)
+                let tiles = line_tiles(pts.view_of(), wide, k, g.dash.to_f32() * u)
+                if g.ends == "arrow" || g.ends == "both" { tip_tiles(mut tiles, pts, wide, k, false) }
+                if g.ends == "both" { tip_tiles(mut tiles, pts, wide, k, true) }
+                if g.ends == "dots" { add_disc(mut tiles, pts[0].0, pts[0].1, wide * 1.6, 24); if k >= 1.0 { add_disc(mut tiles, pts[pts.len() - 1].0, pts[pts.len() - 1].1, wide * 1.6, 24) } }
+                p.add(key, ui.Rect.new(x0 - wide, y0 - wide, x1 - x0 + 2.0 * wide, y1 - y0 + 2.0 * wide), Motion {}, What.Mesh { bits: [Bit { tiles }], ink: f.accent }, false)
+            }
+            "pieces" => {
+                let all = if s.styled(key) is .Some(i) { f.paint_of(s.style[i].color, f.accent) } else { Paint.Many { c: [f.accent, f.ink] } }
+                let c: Vec<ui.Color> = match all { Paint.Many { c } => c.clone(), other => [other.one(f.accent)] }
+                let area = if g.h > 0.0 { r } else { f.frame() }
+                p.add(key, area, Motion {}, What.Mesh { bits: pieces(f, n, g, area, c, s.arrives(rich, 0.0)), ink: f.accent }, false)
+            }
+            _ => {
+                let sides = std.num.max<f64>(g.sides, 0.0).to_u64()
+                let name = if g.shape.is_empty() { "box" } else { g.shape.clone() }
+                let k = if g.becomes.is_empty() { 0.0 } else { smooth((n.t - g.becomes_at.to_f32()) / std.num.max<f32>(g.becomes_len.to_f32(), 0.01)) }
+                let tiles = if k > 0.0 { morph(shape_line(name, w, h, g.corner.to_f32() * u, sides), shape_line(g.becomes, w, h, g.corner.to_f32() * u, sides), k) } else { shape_tiles(name, w, h, g.corner.to_f32() * u, sides, g.hole.to_f32()) }
+                p.add(key, r, Motion {}, What.Mesh { bits: [Bit { tiles: moved(tiles.view_of(), f.w * 0.5, f.h * 0.5) }], ink: f.accent }, false)
+            }
+        }
+        p.within = -1
+    }
+    for q in groups {
+        let (x, y, r, l): (f32, f32, f32, f32) = (1000000.0, 1000000.0, -1000000.0, -1000000.0)
+        // Where its members really are, with what they were moved by.
+        for i in first..p.all.len() { if p.all[i].within == q.1.to_i64() { let e = f.still(s, p, i).bounds(p.all[i].rect); x = std.num.min<f32>(x, e.x); y = std.num.min<f32>(y, e.y); r = std.num.max<f32>(r, e.x + e.w); l = std.num.max<f32>(l, e.y + e.h) } }
+        if r > x { p.all[q.1].rect = ui.Rect.new(x, y, r - x, l - y) }
+    }
+}
+/// Where the person put an element, without any movement.
+fn Film.still(f: Film, s: SceneFile, p: Pen, i: u64) -> Pose {
+    let r = p.all[i].rect
+    if s.placed(p.all[i].key) is .Some(at) { about(r.x + r.w * 0.5, r.y + r.h * 0.5, at.s.to_f32(), 0.0, f.w * at.x.to_f32() / 100.0, f.h * at.y.to_f32() / 100.0, 1.0) } else { Pose {} }
+}
+/// How much of a line is drawn when it arrives by being drawn.
+fn drawn(s: SceneFile, r: Rich, n: Now) -> f32 { if r.arrive == "draw" { smooth((n.t - s.arrives(r, 0.0)) / std.num.max<f32>(r.arrive_len.to_f32(), 0.01)) } else { 1.0 } }
+fn tip_tiles(mut out: Vec<Tile>, pts: Vec<(f32, f32)>, wide: f32, k: f32, start: bool) {
+    if k < 0.9 { return }
+    let n = pts.len()
+    let end = if start { pts[0] } else { pts[n - 1] }
+    // The direction of the last stretch that is long enough to have one.
+    let back = end
+    for i in 0..n { let q = if start { pts[i] } else { pts[n - 1 - i] }; back = q; if far(pt(q.0, q.1), pt(end.0, end.1)) > wide * 2.0 { break } }
+    let a = std.f32.atan2(end.1 - back.1, end.0 - back.0)
+    for d in [2.55f32, -2.55] { let long = wide * 4.0; add_bar(mut out, end.0, end.1, end.0 + long * std.f32.cos(a + d), end.1 + long * std.f32.sin(a + d), wide * 0.5); add_disc(mut out, end.0 + long * std.f32.cos(a + d), end.1 + long * std.f32.sin(a + d), wide * 0.5, 12) }
+}
+pub fn Pen.drawing(mut p: Pen, f: Film, key: str, file: str, rect: ui.Rect, motion: Motion) {
+    for d in f.drawings {
+        if d.name != file { continue }
+        let r = if rect.h > 0.0 { rect } else { let h = rect.w / std.num.max<f32>(d.wide, 0.01); ui.Rect.new(rect.x, rect.y - h * 0.5, rect.w, h) }
+        let bits: Vec<Bit> = []
+        for b in d.bits { bits.push(Bit { ink: b.ink, tiles: into(b.tiles.view_of(), r) }) }
+        p.add(key, r, motion, What.Mesh { bits, ink: f.ink }, false)
+        return
+    }
+}
+/// A shower of small pieces. Where each one is depends only on its number and the moment.
+fn pieces(f: Film, n: Now, g: Thing, area: ui.Rect, inks: Vec<ui.Color>, start: f32) -> Vec<Bit> {
+    let out: Vec<Bit> = []
+    for c in inks { out.push(Bit { ink: .Some(c), tiles: [] }) }
+    let count = std.num.clamp<f64>(g.amount, 1.0, 400.0).to_u64()
+    let size = g.size.to_f32() * 0.35 * f.u
+    let t = n.t - start
+    if t < 0.0 { return out }
+    for i in 0..count {
+        let (a, b, c, d) = (chance(i, 1), chance(i, 2), chance(i, 3), chance(i, 4))
+        let big = size * (0.5 + c)
+        let (x, y, turn, sx, sy): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, big, big)
+        match g.shape {
+            "burst" => {
+                // Thrown out from the middle, then falling.
+                let k = 1.0 - std.f32.exp(0.0 - t * 3.2)
+                let (r, q) = ((0.25 + 0.75 * b) * std.num.max<f32>(area.w, area.h) * 0.62 * k, a * 6.2831855)
+                x = area.x + area.w * 0.5 + r * std.f32.cos(q); y = area.y + area.h * 0.5 + r * std.f32.sin(q) + t * t * 9.0 * f.u
+                turn = d * 6.0 + t * (d - 0.5) * 12.0; sy = big * (0.25 + 0.75 * std.f32.cos(t * (3.0 + 5.0 * b)).abs())
+                let gone = 1.0 - clamp01((t - 1.1 - b * 0.9) / 0.5)
+                if gone <= 0.0 { continue }
+                sx = sx * gone; sy = sy * gone
+            }
+            "sparkles" | "twinkle" => {
+                let q = f.turn(n, 2.6) + b
+                q = q - std.f32.floor(q)
+                let s = std.f32.sin(q * 3.1415927)
+                x = area.x + area.w * a; y = area.y + area.h * d; sx = big * 1.6 * s * s; sy = sx
+            }
+            "bubbles" | "hearts" | "up" => { let q = f.turn(n, 7.0) + b; q = q - std.f32.floor(q); x = area.x + area.w * (a + 0.03 * std.f32.sin(q * 12.0 + d * 6.0)); y = area.y + area.h * (1.08 - 1.16 * q); let s = clamp01(q * 6.0) * clamp01((1.0 - q) * 6.0); sx = big * s; sy = sx }
+            _ => {
+                let fast: f32 = if g.shape == "snow" { 9.0 } else if g.shape == "rain" { 1.2 } else { 4.5 }
+                let q = f.turn(n, fast) + b
+                q = q - std.f32.floor(q)
+                x = area.x + area.w * (a + (if g.shape == "rain" { 0.0 } else { 0.04 * std.f32.sin(q * 9.0 + d * 6.0) })); y = area.y + area.h * (q * 1.16 - 0.08)
+                if g.shape == "rain" { sx = big * 0.12; sy = big * 3.0 } else if g.shape != "snow" { turn = d * 6.0 + q * 9.0 * (d - 0.5); sy = big * (0.2 + 0.8 * std.f32.cos(q * 20.0 * (0.5 + d) + a * 6.0).abs()) }
+            }
+        }
+        let k = i % out.len()
+        if g.shape == "snow" || g.shape == "bubbles" { add_disc(mut out[k].tiles, x, y, sx * 0.5, 14); continue }
+        let (cr, sr) = (std.f32.cos(turn), std.f32.sin(turn))
+        let base = match g.shape { "sparkles" | "twinkle" => shape_tiles("sparkle", sx, sy, 0.0, 4, 0.0), "hearts" => shape_tiles("heart", sx * 1.4, sy * 1.4, 0.0, 0, 0.0), _ => if i % 3 == 0 { shape_tiles("circle", sx * 0.8, sy * 0.8, 0.0, 0, 0.0) } else { shape_tiles("box", sx * 1.2, sy * 0.7, 0.0, 0, 0.0) } }
+        for q in base { out[k].tiles.push(Tile { ax: x + q.ax * cr - q.ay * sr, ay: y + q.ax * sr + q.ay * cr, bx: x + q.bx * cr - q.by * sr, by: y + q.bx * sr + q.by * cr, cx: x + q.cx * cr - q.cy * sr, cy: y + q.cx * sr + q.cy * cr, inner: q.inner }) }
+    }
+    out
+}

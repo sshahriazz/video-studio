@@ -17,7 +17,7 @@ namespace bloodshot.studio
     /// Green screen: how much of the screen colour to take out. 0 is off.
     pub key: f64 = 0.0, pub key_edge: f64 = 0.2, pub hidden: bool = false
 }
-@derive(std.Json) pub struct Style { pub k: str, pub font: str = "", pub color: str = "", pub fill: str = "", pub screen: str = "", pub blend: str = "", pub fx: Fx = Fx {} }
+@derive(std.Json) pub struct Style { pub k: str, pub font: str = "", pub color: str = "", pub fill: str = "", pub screen: str = "", pub blend: str = "", pub fx: Fx = Fx {}, pub rich: Option<Rich> = .None }
 /// An element that moves, grows, turns or fades over time. `at` counts from the start of the scene. The rest comes on top
 /// of the element's usual place and look, and the points are in order.
 @derive(std.Json, Copy) pub struct Point { pub at: f64, pub x: f64 = 0.0, pub y: f64 = 0.0, pub s: f64 = 1.0, pub turn: f64 = 0.0, pub opacity: f64 = 1.0, pub even: bool = false }
@@ -35,6 +35,8 @@ namespace bloodshot.studio
     pub shown: Vec<Said> = [], pub moves: Vec<Move> = []
     /// Which brand colours the scene stands on: `accent`, `ink`, or nothing for the brand's ground.
     pub tone: str = ""
+    /// What the person added to the scene, from the back to the front.
+    pub things: Vec<Thing> = []
 }
 @derive(std.Json) pub struct Brand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str = "", pub tracking: f64 = 0.0
     /// What moves slowly behind the words where there is no picture: a name from `Pen.scenery`, or nothing.
@@ -176,6 +178,7 @@ pub struct Film {
     chunks: Vec<Chunk>
     plates: Vec<bloodshot.VideoPlate>
     slots: Vec<u32>
+    drawings: Vec<Drawing>
 }
 struct Chunk { scene: u64, words: Vec<Said> }
 
@@ -267,7 +270,7 @@ pub fn Now.enter(n: Now, f: Film, at: f32, from: From) -> Motion {
     pub lit: i64 = -1, pub lit_ink: ui.Color = ui.Color.clear()
 }
 /// One word, or a picture `pic` for an emoji: the middle of its baseline.
-@derive(Copy) struct Put { line: u64, pic: u32, x: f32, y: f32, n: u64, half: f32 = 0.0 }
+@derive(Copy) struct Put { line: u64, pic: u32, x: f32, y: f32, n: u64, half: f32 = 0.0, mark: bool = false }
 enum What {
     Words { puts: Vec<Put>, scale: f32, style: Text, now: f32, u: f32 }
     /// `cut` is the share of its width that shows, from and to.
@@ -277,12 +280,13 @@ enum What {
     Shade { stops: Vec<(f32, ui.Color)> }
     Sign { star: bool, ink: ui.Color }
     Art { parts: Vec<Part>, ink: ui.Color }
+    Mesh { bits: Vec<Bit>, ink: ui.Color }
 }
 /// `back` is scenery that stays still while the rest breathes. `within` is the panel this sits on, or -1.
 struct Element { key: str, rect: ui.Rect, motion: Motion, what: What, back: bool, block: u64, within: i64, look: Fx = Fx {}, blend: str = "" }
 /// What a layout draws with. `grain` and `vignette`, from 0 to 1, are the least this scene gets; the person can add more.
 /// `strange` collects words that were not prepared for drawing, with their font.
-pub struct Pen { all: Vec<Element>, block: u64, joined: bool, within: i64, now: Now, fonts: Vec<(str, u8)> = [], strange: Vec<(u8, str)> = [], pub grain: f32 = 0.0, pub vignette: f32 = 0.0 }
+pub struct Pen { all: Vec<Element>, block: u64, joined: bool, within: i64, now: Now, fonts: Vec<(str, u8)> = [], letters: Vec<(str, Letters)> = [], strange: Vec<(u8, str)> = [], pub grain: f32 = 0.0, pub vignette: f32 = 0.0 }
 /// Grade, blur or blend the last thing drawn. The person's own changes come on top.
 pub fn Pen.look(mut p: Pen, look: Fx) { let n = p.all.len(); if n > 0 { p.all[n - 1].look = look } }
 pub fn Pen.blend(mut p: Pen, mode: str) { let n = p.all.len(); if n > 0 { p.all[n - 1].blend = mode.clone() } }
@@ -307,6 +311,7 @@ fn Pen.add(mut p: Pen, key: str, rect: ui.Rect, motion: Motion, move what: What,
 
 /// A picture or video from the project that covers `rect`. `at` is the second of the video to show.
 pub fn Pen.picture(mut p: Pen, f: Film, key: str, file: str, rect: ui.Rect, at: f32, motion: Motion) {
+    if file.ends_with(".svg") { p.drawing(f, key, file, rect, motion); return }
     let .Some(i) = f.info(file) else { return }
     let full = rect.w > f.w * 0.98 && rect.h > f.h * 0.98
     p.add(key, rect, motion, What.Picture { file: i, at, full, ax: 0.5, ay: 0.5, cut: (0.0, 1.0) }, full)
@@ -366,16 +371,30 @@ fn set_lines(widths: [f32], breaks: [bool], space: f32, max: f32) -> Set {
 /// Returns the space they take.
 pub fn Pen.text(mut p: Pen, f: Film, key: str, text: str, rect: ui.Rect, style: Text, motion: Motion) -> ui.Rect {
     let slot = p.slot(key, style.face)
+    let own = Letters {}
+    for x in p.letters { if x.0 == key { own = x.1 } }
+    let style = if own.leading > 0.0 { Text { leading: own.leading, ..style } } else { style }
     let words: Vec<str> = []
     let breaks: Vec<bool> = []
-    for l in text.split("\n") {
+    let marks: Vec<bool> = []
+    let marked = false
+    for l in (if own.caps == 1u8 { std.text.upper(text) } else if own.caps == 2u8 { std.text.lower(text) } else { text.clone() }).split("\n") {
         let start = true
-        for w in l.split(" ") { if !w.trim().is_empty() { words.push(w.trim()); breaks.push(start && words.len() > 1); start = false } }
+        for x in l.split(" ") {
+            let w: str = x.trim().clone()
+            if w.is_empty() { continue }
+            let (from, to) = (own.mark && !marked && w.len() > 1 && w.starts_with("*"), false)
+            if from { w = w[1..w.len()].clone(); marked = true }
+            if marked && std.text.contains(w, "*") { let q = w.split("*"); w = ""; for y in q { w.push(y) }; to = true }
+            if w.is_empty() { marked = false; continue }
+            words.push(w); breaks.push(start && words.len() > 1); marks.push(marked); start = false
+            if to { marked = false }
+        }
     }
     if words.len() == 0 { return ui.Rect.new(rect.x, rect.y, 0.0, 0.0) }
     let ems: Vec<f32> = []
-    for w in words { ems.push(f.lettering.width(slot, w)); if !f.lettering.at.contains(word_key(slot, w)) { p.strange.push((slot, w.clone())) } }
-    let space = if style.face == Face.Display { 0.22 } else { 0.26 }
+    for w in words { ems.push(f.lettering.width(slot, w) * own.stretch + own.spacing * (f.lettering.count(slot, w) - 1.0)); if !f.lettering.at.contains(word_key(slot, w)) { p.strange.push((slot, w.clone())) } }
+    let space = (if style.face == Face.Display { 0.22 } else { 0.26 }) * own.stretch + own.spacing
     let room = std.num.max<f32>(rect.w - 2.0 * style.pad_x, 1.0)
     let size = style.size
     let set = set_lines(ems.view_of(), breaks.view_of(), space, room / size)
@@ -396,7 +415,10 @@ pub fn Pen.text(mut p: Pen, f: Film, key: str, text: str, rect: ui.Rect, style: 
         set = set_lines(ems.view_of(), breaks.view_of(), space, hi * 1.0001)
     }
     let (wide, high) = (set.widest * size, set.lines.len().to_f32() * style.leading * size)
-    let (bw, bh) = (wide + 2.0 * style.pad_x, high + 2.0 * style.pad_y)
+    // A bent line is as much higher as its ends hang down, or rise.
+    let arch = own.curve.abs() * 0.017453292
+    let hang = if arch > 0.01 { wide / arch * (1.0 - std.f32.cos(std.num.min<f32>(arch * 0.5, 3.1415927))) } else { 0.0 }
+    let (bw, bh) = (wide + 2.0 * style.pad_x, high + hang + 2.0 * style.pad_y)
     let x = rect.x + (rect.w - bw) * style.align
     let y = if rect.h > 0.0 { rect.y + (rect.h - bh) * style.valign } else { rect.y }
     let scale = size / SHAPED_PT
@@ -405,11 +427,12 @@ pub fn Pen.text(mut p: Pen, f: Film, key: str, text: str, rect: ui.Rect, style: 
     for k in 0..set.lines.len() {
         let (a, b, w) = set.lines[k]
         let at = x + style.pad_x + (wide - w * size) * style.align
-        let base = y + style.pad_y + style.leading * size * (k.to_f32() + 0.5) + 0.35 * size
+        let base = y + style.pad_y + (if own.curve < 0.0 { hang } else { 0.0 }) + style.leading * size * (k.to_f32() + 0.5) + 0.35 * size
         if rtl { at += w * size }
         for i in a..b {
             let cx = if rtl { at - ems[i] * size } else { at }
             for g in f.lettering.glyphs(slot, words[i]) { puts.push(Put { line: g.0, pic: g.1, x: cx + g.2 * size * 0.5, y: base, n: i, half: g.2 * size * 0.5 }); cx += g.2 * size }
+            if marks[i] || own.stretch != 1.0 || own.spacing != 0.0 { let k = puts.len(); let took = f.lettering.glyphs(slot, words[i]).len(); let (from, wide_) = (if rtl { at - ems[i] * size } else { at }, ems[i] * size); for j in (k - took)..k { puts[j].mark = marks[i]; if took == 1 { puts[j].x = from + wide_ * 0.5; puts[j].half = wide_ * 0.5 } } }
             at += (ems[i] + space) * (if rtl { 0.0 - size } else { size })
         }
     }
@@ -426,6 +449,12 @@ pub fn Pen.retext(mut p: Pen, f: Film, text: str, style: Text, at: ui.Rect) {
     let _ = p.text(f, p.all[old].key.clone(), text, ui.Rect.new(at.x - at.w * 2.0 * style.align, at.y, at.w * 3.0, 0.0), Text { size, max_h: 0.0, ..style }, motion)
     let Element { what, .. } = try { p.all.pop()? } catch { _ => return }
     p.all[old].what = move what
+}
+/// How many letters a word has.
+fn Type.count(t: Type, slot: u8, w: str) -> f32 {
+    let n: u64 = 0
+    for g in t.glyphs(slot, w) { n += if g.1 > 0u32 { 1 } else { t.lines[g.0].line.len() } }
+    std.num.max<u64>(n, 1).to_f32()
 }
 fn Element.scale(e: Element) -> f32 { match e.what { What.Words { scale, .. } => scale, _ => 1.0 } }
 /// The width of a line of text at size 1.
@@ -516,6 +545,10 @@ fn Pen.shrink(mut p: Pen, i: u64, k: f32, cx: f32, cy: f32) {
             What.Words { puts, scale: scale * k, style: Text { radius: style.radius * k, shadow: style.shadow * k, glow: style.glow * k, ..style }, now, u }
         }
         What.Panel { fill, radius, shadow } => What.Panel { fill, radius: radius * k, shadow: shadow * k }
+        What.Mesh { bits, ink } => {
+            for b in mut bits { for t in mut b.tiles { t.ax = cx + (t.ax - cx) * k; t.ay = cy + (t.ay - cy) * k; t.bx = cx + (t.bx - cx) * k; t.by = cy + (t.by - cy) * k; t.cx = cx + (t.cx - cx) * k; t.cy = cy + (t.cy - cy) * k } }
+            What.Mesh { bits, ink }
+        }
         other => other
     }
 }
@@ -526,6 +559,13 @@ pub fn Pen.shift(mut p: Pen, i: u64, dx: f32, dy: f32) {
         if move old is What.Words { puts, scale, style, now, u } {
             for q in mut puts { q.x += dx; q.y += dy }
             p.all[i].what = What.Words { puts, scale, style, now, u }
+        }
+    }
+    if p.all[i].what is What.Mesh { .. } {
+        let old = std.mem.replace(mut p.all[i].what, What.Shade { stops: [] })
+        if move old is What.Mesh { bits, ink } {
+            for b in mut bits { b.tiles = moved(b.tiles.view_of(), dx, dy) }
+            p.all[i].what = What.Mesh { bits, ink }
         }
     }
 }
