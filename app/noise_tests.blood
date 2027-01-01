@@ -1,0 +1,21 @@
+namespace studio
+
+test "takes of a made sound are found by their name" {
+    let all: Vec<str> = ["sounds/door-1.wav", "sounds/whoosh-1.wav", "sounds/whoosh-2.wav", "sounds/whoosh-slow-1.wav"]
+    assert noise_takes(all, "sounds/whoosh-2.wav").len() == 2
+    assert noise_takes(all, "assets/whoosh-2.wav").is_empty() && noise_takes(all, "sounds/whoosh.wav").is_empty() && noise_takes(all, "sounds/-1.wav").is_empty()
+}
+test "a sound is named after its first words" {
+    assert noise_name("Coffee pours into a cup") == "coffee-pours-into"
+    assert noise_name("Ka-ching!") == "kaching"
+    assert noise_name("বৃষ্টি") == "sound"
+}
+test "a sound is added after the ones a scene has" {
+    let d = Doc { root: std.json.Value.parse("{\"scenes\":[{\"id\":\"a\",\"sounds\":[{\"file\":\"x.wav\",\"at\":1}]}]}")? }
+    assert add_sound(mut d, "a", "sounds/pop-1.wav", 0.5, 1) == 1
+    assert d.count("scenes/a/sounds") == 2 && d.text("scenes/a/sounds/1/file") == "sounds/pop-1.wav"
+}
+test "no two sounds share an id, and each has words" {
+    let seen: Vec<str> = []
+    for x in noises() { assert x.words.len() > 10 && x.seconds >= 1.0 && !seen.contains(x.id); seen.push(x.id.clone()) }
+}

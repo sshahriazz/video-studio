@@ -594,6 +594,8 @@ const HELP: str = "Commands, all run in this folder:
   ./studio voice SCENE --take N       use an earlier take of an Expressive line
   ./studio music MOOD | \"WORDS\" [--takes N]   compose music as long as the video, three takes by default
   ./studio music --take N             use another take
+  ./studio sound NAME | \"WORDS\" [--seconds N] [--takes N] [--scene SCENE --at SECONDS]
+                                      make a sound effect, and put it in a scene
   ./studio stills [SECONDS ...] [--format 16:9] [--with SCENE]
                                       pictures side by side in .studio/sheet.jpg
   ./studio layouts                    build the scene layouts in scenes.blood
@@ -650,6 +652,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "check" => code = check_command(res, dir, args)?
             "voice" => voice_command(res, dir, args)?
             "music" => music_command(res, dir, args)?
+            "sound" => noise_command(res, dir, args)?
             "brand" => brand_command(dir, args)?
             "object" => object_command(res, dir, args)?
             "set" => set_command(res, dir, args)?

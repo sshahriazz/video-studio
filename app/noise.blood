@@ -1,0 +1,164 @@
+/// Sound effects made from a few words, by the composer that also makes the music. They are kept in the project as
+/// `sounds/NAME-N.wav`: files with the same name are takes of one sound.
+namespace studio
+
+/// A sound that is often needed, with the words that make it.
+struct Noise { id: str, name: str, words: str, seconds: f64 }
+fn noises() -> Vec<Noise> { [
+    Noise { id: "whoosh", name: "Whoosh", words: "Fast airy whoosh, one swoosh passing by", seconds: 1.5 }
+    Noise { id: "pop", name: "Pop", words: "Single short bubble pop, clean interface sound", seconds: 1.0 }
+    Noise { id: "click", name: "Click", words: "Single crisp mouse click, close microphone", seconds: 1.0 }
+    Noise { id: "ding", name: "Bell", words: "Single bright bell ding, notification, clean tail", seconds: 2.0 }
+    Noise { id: "sparkle", name: "Sparkle", words: "Magic sparkle, shimmering chimes going up", seconds: 2.5 }
+    Noise { id: "impact", name: "Impact", words: "Deep cinematic impact boom with a long tail, trailer hit", seconds: 4.0 }
+    Noise { id: "riser", name: "Riser", words: "Tension riser sweeping upwards, builds and stops", seconds: 3.0 }
+    Noise { id: "register", name: "Cash register", words: "Cash register opens with a bell, ka-ching", seconds: 2.0 }
+    Noise { id: "camera", name: "Camera", words: "Single camera shutter click, close microphone", seconds: 1.0 }
+    Noise { id: "typing", name: "Typing", words: "Typing on a mechanical keyboard, close microphone", seconds: 3.0 }
+    Noise { id: "applause", name: "Applause", words: "Small crowd cheers and applauds", seconds: 4.0 }
+    Noise { id: "rain", name: "Rain", words: "Gentle rain on a window, ambience", seconds: 8.0 }
+] }
+
+/// `sounds/whoosh-3.wav` is take 3 of `sounds/whoosh`. Nothing for a file that was not made here.
+fn noise_of(file: str) -> Option<(str, u64)> {
+    if !file.starts_with("sounds/") || !file.ends_with(".wav") { return .None }
+    let stem = file[0..file.len() - 4]
+    let at = stem.len()
+    while at > 0 && stem.byte(at - 1) >= 48u8 && stem.byte(at - 1) <= 57u8 { at -= 1 }
+    let n = std.num.parse_u64(stem[at..stem.len()].clone()) ?? 0
+    if n == 0 || at < 9 || stem.byte(at - 1) != 45u8 { return .None }
+    .Some((stem[0..at - 1].clone(), n))
+}
+/// The made sounds of a project, the takes of one sound beside each other in the order they were made.
+fn noises_of(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<(str, u64)> = []
+    for e in try { std.sys.Fs.list("$dir/sounds")? } catch { _ => [] } {
+        let Some((stem, n)) = noise_of("sounds/${e.name}") else { continue }
+        let at = all.len()
+        while at > 0 && (stem < all[at - 1].0 || stem == all[at - 1].0 && n < all[at - 1].1) { at -= 1 }
+        let _ = try { all.insert(at, (stem, n))?; true } catch { _ => false }
+    }
+    let out: Vec<str> = []
+    for x in all { out.push("${x.0}-${x.1}.wav") }
+    out
+}
+/// The takes of the sound that `file` is one of.
+fn noise_takes(all: Vec<str>, file: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if noise_of(file) is .Some(me) { for f in all { if noise_of(f) is .Some(x) { if x.0 == me.0 { out.push(f.clone()) } } } }
+    out
+}
+/// A name for the files: the first three words, in letters and digits.
+fn noise_name(words: str) -> str {
+    let (out, n): (str, u64) = ("", 0)
+    for w in std.text.ascii_lower_str(words).split(" ") {
+        let clean = ""
+        for i in 0..w.len() { let b = w.byte(i); if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) { clean.push(w[i..i + 1]) } }
+        if clean.is_empty() || n == 3 { continue }
+        if n > 0 { out.push("-") }
+        out.push(clean)
+        n += 1
+    }
+    if out.is_empty() { "sound" } else { out }
+}
+
+/// `./studio sound NAME`, `sound "what it should sound like"`, with `--scene ID --at SECONDS` to put it in the video.
+pub fn noise_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let (about, scene, takes, seconds, at, i): (str, str, u64, f64, f64, u64) = ("", "", 3, 0.0, 0.0, 0)
+    while i < args.len() {
+        let a = args[i].clone()
+        if a.starts_with("--") {
+            let b = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+            let n = std.num.parse_f64(b) ?? -1.0
+            if a != "--scene" && n < 0.0 { fail Trouble { why: if a == "--takes" || a == "--seconds" || a == "--at" { "$a needs a number, such as $a 2." } else { "sound knows --scene, --at, --seconds and --takes, not $a." } } }
+            match a { "--scene" => scene = b, "--takes" => takes = std.num.clamp<u64>(n.to_u64(), 1, 6), "--seconds" => seconds = std.num.clamp<f64>(n, 0.5, 30.0), _ => at = n }
+            i += 2
+            continue
+        }
+        if !about.is_empty() { about.push(" ") }
+        about.push(a)
+        i += 1
+    }
+    about = about.trim()
+    let name = noise_name(about)
+    for x in noises() { if x.id == std.text.ascii_lower_str(about) || x.words == about { about = x.words.clone(); name = x.id.clone(); if seconds == 0.0 { seconds = x.seconds } } }
+    if seconds == 0.0 { seconds = 2.0 }
+    if about.len() < 3 {
+        let all = ""
+        for x in noises() { if !all.is_empty() { all.push(", ") }; all.push(x.id) }
+        fail Trouble { why: "Say what it should sound like: one of $all, or words such as \"coffee pours into a cup, close microphone\"." }
+    }
+    if !composer_there() { fail no_composer("Making a sound") }
+    let d = load_doc(dir)?
+    if !scene.is_empty() && !d.all_scenes().contains(scene) { fail Trouble { why: "There is no scene called $scene.", code: "no_such_scene" } }
+    let last: u64 = 0
+    for f in noises_of(dir) { if noise_of(f) is .Some(x) { if x.0 == "sounds/$name" { last = std.num.max<u64>(last, x.1) } } }
+    let files: Vec<str> = []
+    for k in 0..takes { files.push("sounds/$name-${last + k + 1}.wav") }
+    let o = compose_order(about, seconds)
+    o.push("effect", std.json.Value.Bool { value: true }); o.push("loop", std.json.Value.Bool { value: false }); o.push("voice", std.json.Value.Bool { value: false })
+    run_composer(res, dir, "sounds", move o, files)?
+    if scene.is_empty() {
+        let said = ""
+        for f in files { if !said.is_empty() { said.push(", ") }; said.push(f) }
+        tell_part(1.0, "Made $said")
+        return
+    }
+    // The project may have changed while the sound was made, so it is read again just before it is written.
+    let now = load_doc(dir)?
+    if !now.all_scenes().contains(scene) { fail Trouble { why: "The scene $scene is gone. The sound is in ${files[0]}." } }
+    add_sound(mut now, scene, files[0], at, 1)
+    save_doc(dir, now)?
+    tell_part(1.0, if takes == 1 { "Made ${files[0]} and put it in $scene" } else { "Made $takes takes and put the first, ${files[0]}, in $scene" })
+}
+/// Puts a sound at a moment of a scene, after the ones it has. Gives its number.
+fn add_sound(mut d: Doc, scene: str, file: str, at: f64, now: u64) -> u64 {
+    let o = std.json.object()
+    o.push("file", json_text(file)); o.push("at", std.json.Value.from_f64(fk_ms(std.num.max<f64>(at, 0.0)))); o.push("volume", std.json.Value.from_f64(0.7))
+    let n = d.count("scenes/$scene/sounds")
+    let list: Vec<std.json.Value> = []
+    for i in 0..n { list.push(d.get("scenes/$scene/sounds/$i")) }
+    list.push(o.finish())
+    d.set("scenes/$scene/sounds", json_list(list), now)
+    d.group = ""
+    n
+}
+
+/// In the Effects part: a field for the words, and the sounds that are often needed.
+fn view_noise(a: App, mut v: ui.View<Msg>) {
+    let w = a.side_w()
+    small(a.look, mut v, "how", "Make a sound for where the playhead is")
+    let (at, all): (str, Vec<(str, str)>) = ("", [])
+    for x in noises() { all.push((x.id.clone(), x.name.clone())); if x.words == a.songs.say { at = x.id.clone() } }
+    chips(a.look, mut v, "noises", all, at, w, "music.noise")
+    let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
+    v.field("say", "What the sound is", a.songs.say, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("music.say", s) })
+    if a.job("sound") is .Some(j) { if a.busy("sound") {
+        v.row("busy", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            small(a.look, mut v, "t", if j.line.is_empty() { "Starting" } else { j.line })
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(a.look, mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}"))
+        }
+        ui.kit.progress_bar(mut v, "bar", std.num.max<f64>(how_far(a, j).0, 0.0).to_f32(), w, a.look.theme)
+        return
+    } }
+    if a.songs.ready {
+        v.row("long", ui.Box { align: .End, gap: 8.0 }) { mut v =>
+            choice_of(a.look, mut v, "l", "Length in seconds", ["1", "2", "4", "8", "15"], ["1", "2", "4", "8", "15"], fixed(near_length(a.songs.long), 0), "", "music.long", "", std.num.min<f32>(w - 110.0, 190.0))
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            ui.kit.button(mut v, "b", "Make it", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.songs.say.trim().len() < 3 }, a.look.theme, act("music.make", ""))
+        }
+    } else { wrapped(a.look, mut v, "need", "This needs the composer. Download it in the Music part above.", w, true) }
+}
+/// The length on offer that is nearest to a sound's own.
+fn near_length(x: f64) -> f64 { if x < 1.4 { 1.0 } else if x < 3.0 { 2.0 } else if x < 6.0 { 4.0 } else if x < 12.0 { 8.0 } else { 15.0 } }
+/// The takes of a sound in the video, to hear each where it is.
+fn view_noise_takes(a: App, mut v: ui.View<Msg>, path: str) {
+    let now = a.doc.text("$path/file")
+    let takes = noise_takes(a.songs.noises, now)
+    if takes.len() < 2 { return }
+    v.row("takes", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+        small(a.look, mut v, "l", "Take")
+        for i in takes.len() - std.num.min<u64>(takes.len(), 7)..takes.len() { take_button(a, mut v, "t$i", "${i + 1}", takes[i] == now, act("music.try", "$path|${takes[i]}")) }
+    }
+}

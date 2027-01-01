@@ -21,9 +21,10 @@ fn moods() -> Vec<Mood> { [
 
 /// One piece: what it was made from, and for how long a video.
 @derive(std.Json, Eq) pub struct Song { pub n: u64 = 0, pub about: str = "", pub seconds: f64 = 0.0, pub round: bool = false }
-/// The pieces of the open project, and what they were looked up for. `cue` starts the video once the new music is mixed,
-/// and `ready` is whether the composer is on this Mac.
-pub struct Songs { all: Vec<Song> = [], of: str = "", cue: bool = false, ready: bool = false }
+/// The pieces of the open project, and what they were looked up for. `cue` is the moment to play from once the new sound
+/// is mixed, and `ready` is whether the composer is on this Mac. `say` and `long` are the sound effect to make next, and
+/// `noises` the ones that were made.
+pub struct Songs { all: Vec<Song> = [], of: str = "", cue: f64 = -1.0, ready: bool = false, noises: Vec<str> = [], say: str = "", long: f64 = 2.0 }
 const SONGS_KEPT: u64 = 12
 /// The composer writes six minutes at most. A longer video hears the piece again.
 const SONG_MOST: f64 = 360.0
@@ -111,8 +112,7 @@ fn use_song(dir: str, n: u64) needs { std.sys.Fs } fails { Trouble } {
 }
 fn save_doc(dir: str, d: Doc) needs { std.sys.Fs } fails { Trouble } { try { std.sys.Fs.write_atomic("$dir/project.json", std.bytes.of_str(home_pretty(d.root)).view_of())? } catch { _ => fail Trouble { why: "The music could not be saved in this project." } } }
 fn compose_music(res: str, dir: str, about: str, takes: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
-    if !composer_there() { fail Trouble { why: "Composing needs one more part, a download of 5.2 GB. Press Install beside Music in System, or run ./studio install music. $COMPOSER_TERMS", code: "no_composer" } }
-    let root = engines_dir()
+    if !composer_there() { fail no_composer("Composing") }
     let d = load_doc(dir)?
     let film = make_film(res, dir, d)
     if film.spans.is_empty() { fail Trouble { why: "Add a scene first. The music is made as long as the video." } }
@@ -121,18 +121,14 @@ fn compose_music(res: str, dir: str, about: str, takes: u64) needs { ui.WindowHo
     let song = Song { about: about.clone(), seconds: fk_ms(std.num.clamp<f64>(film.dur, 2.0, SONG_MOST)), round: d.flag("loop", false) && film.dur < SONG_MOST }
     let last: u64 = 0
     for s in songs_of(dir) { last = std.num.max<u64>(last, s.n) }
-    let _ = try { std.sys.Fs.make_dir_all("$dir/music")?; true } catch { _ => false }
-    let files: Vec<std.json.Value> = []
-    for i in 0..takes { files.push(json_text("$dir/music/new-${i + 1}.wav")) }
-    let o = std.json.object()
-    o.push("models", json_text("$root/models/music")); o.push("prompt", json_text(about)); o.push("seconds", std.json.Value.from_f64(song.seconds))
-    o.push("loop", std.json.Value.Bool { value: song.round }); o.push("voice", std.json.Value.Bool { value: voice }); o.push("seed", std.json.Value.from_u64((std.sys.Clock.wall().ns / 1000000).to_u64() % 1000000000)); o.push("out", json_list(files))
-    try { run_tool("$root/music/bin/python", ["-u", "$res/music/music.py", "make", o.finish().encode()], root, tool_env(res, ["PYTHONDONTWRITEBYTECODE=1"]), .Parts)? }
-    catch { e => { for i in 0..takes { sound_remove("$dir/music/new-${i + 1}.wav") }; fail Trouble { why: "The music could not be composed. ${e.why}" } } }
+    let o = compose_order(about, song.seconds)
+    o.push("loop", std.json.Value.Bool { value: song.round }); o.push("voice", std.json.Value.Bool { value: voice })
+    let files: Vec<str> = []
+    for i in 0..takes { files.push("music/${last + i + 1}.wav") }
+    run_composer(res, dir, "music", move o, files)?
     for i in 0..takes {
         let n = last + i + 1
         try {
-            std.sys.Fs.rename("$dir/music/new-${i + 1}.wav", "$dir/music/$n.wav")?
             std.sys.Fs.write_atomic("$dir/music/$n.json", std.bytes.of_str(std.json.encode(Song { n, ..song.clone() })).view_of())?
         } catch { _ => fail Trouble { why: "The music could not be saved in this project." } }
     }
@@ -145,6 +141,26 @@ fn compose_music(res: str, dir: str, about: str, takes: u64) needs { ui.WindowHo
     if all.len() > SONGS_KEPT { for i in 0..all.len() - SONGS_KEPT { for e in ["json", "wav"] { sound_remove("$dir/music/${all[i].n}.$e") } } }
     tell_file("music/${last + 1}.wav")
     tell_part(1.0, if takes == 1 { "Composed the music" } else { "Composed $takes takes, numbers ${last + 1} to ${last + takes}. Number ${last + 1} is in the video" })
+}
+
+fn no_composer(what: str) -> Trouble { Trouble { why: "$what needs one more part, a download of 5.2 GB. Press Install beside Music and effects in System, or run ./studio install music. $COMPOSER_TERMS", code: "no_composer" } }
+/// What the composer is asked for, without what only music or only a sound needs.
+fn compose_order(about: str, seconds: f64) -> std.json.ObjectBuilder needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let o = std.json.object()
+    o.push("models", json_text("${engines_dir()}/models/music")); o.push("prompt", json_text(about)); o.push("seconds", std.json.Value.from_f64(seconds))
+    o.push("seed", std.json.Value.from_u64((std.sys.Clock.wall().ns / 1000000).to_u64() % 1000000000))
+    move o
+}
+/// Makes one file for each name in `files`, which are in the project. They appear there when all are finished.
+fn run_composer(res: str, dir: str, folder: str, move o: std.json.ObjectBuilder, files: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let root = engines_dir()
+    let _ = try { std.sys.Fs.make_dir_all("$dir/$folder")?; true } catch { _ => false }
+    let out: Vec<std.json.Value> = []
+    for i in 0..files.len() { out.push(json_text("$dir/$folder/new-${i + 1}.wav")) }
+    o.push("out", json_list(out))
+    try { run_tool("$root/music/bin/python", ["-u", "$res/music/music.py", "make", o.finish().encode()], root, tool_env(res, ["PYTHONDONTWRITEBYTECODE=1"]), .Parts)? }
+    catch { e => { for i in 0..files.len() { sound_remove("$dir/$folder/new-${i + 1}.wav") }; fail Trouble { why: "It could not be made. ${e.why}" } } }
+    for i in 0..files.len() { try { std.sys.Fs.rename("$dir/$folder/new-${i + 1}.wav", "$dir/${files[i]}")? } catch { _ => fail Trouble { why: "It could not be saved in this project." } } }
 }
 
 /// The composer: its programs, then the model, which it packs to half the size.
@@ -167,19 +183,19 @@ fn install_composer(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sy
 /// Sees pieces that were composed, also by Claude in the terminal, and starts the video when a chosen one is ready to hear.
 pub fn tick_music(mut a: App) needs { std.sys.Fs, std.sys.Env } {
     if a.dir.is_empty() { return }
-    if a.songs.cue && a.sound.want == a.sound.have && a.sound.mixing == 0 && a.sound.copying == 0 { a.songs.cue = false; a.t = 0.0; a.playing = true; a.dirty = true }
+    if a.songs.cue >= 0.0 && a.sound.want == a.sound.have && a.sound.mixing == 0 && a.sound.copying == 0 { a.t = a.songs.cue; a.songs.cue = -1.0; a.playing = true; a.dirty = true }
     if a.tab != 4 { return }
     let ready = composer_there()
-    let of = "$ready|${a.dir}|${if fk_stat("${a.dir}/music") is .Some(s) { s.1 } else { 0 }}"
+    let of = "$ready|${a.dir}|${if fk_stat("${a.dir}/music") is .Some(s) { s.1 } else { 0 }}|${if fk_stat("${a.dir}/sounds") is .Some(s) { s.1 } else { 0 }}"
     if of == a.songs.of { return }
     a.songs.of = of
     a.songs.all = songs_of(a.dir)
+    a.songs.noises = noises_of(a.dir)
     a.songs.ready = ready
     a.dirty = true
 }
 /// Under the music's file: how it should sound, and the pieces to choose from.
 fn view_music(a: App, mut v: ui.View<Msg>) {
-    let k = a.look.clone()
     let w = a.side_w()
     let about = a.doc.text("music/about")
     let (at, all): (str, Vec<(str, str)>) = ("", [])
@@ -215,10 +231,7 @@ fn view_music(a: App, mut v: ui.View<Msg>) {
         small(a.look, mut v, "l", "Take")
         let first = takes.len() - std.num.min<u64>(takes.len(), 7)
         for i in first..takes.len() {
-            let on = takes[i].n == used
-            let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 5.0, pad: ui.Insets.all(0.0) })
-            v.button_box("t${takes[i].n}", "${i + 1}", .Fixed { pt: 26.0 }, .Fixed { pt: 24.0 }, st, act("music.take", "${takes[i].n}"))
-            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "Use take ${i + 1} and play the video with it")
+            take_button(a, mut v, "t${takes[i].n}", "${i + 1}", takes[i].n == used, act("music.take", "${takes[i].n}"))
         }
     }
     for s in a.songs.all { if s.n == used {
@@ -226,7 +239,16 @@ fn view_music(a: App, mut v: ui.View<Msg>) {
         if !odd.is_empty() { wrapped(a.look, mut v, "odd", "$odd Compose again to fit it.", w, true) }
     } }
 }
+/// A small button with the number of a take.
+fn take_button(a: App, mut v: ui.View<Msg>, key: str, n: str, on: bool, move msg: Msg) {
+    let k = a.look.clone()
+    let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 5.0, pad: ui.Insets.all(0.0) })
+    v.button_box(key, n, .Fixed { pt: 26.0 }, .Fixed { pt: 24.0 }, st, move msg)
+    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "Use take $n and play it in the video")
+}
 /// `music.mood|ID` fills in a description, `music.compose`, `music.take|N` uses a piece and plays the video with it.
+/// `music.noise|ID`, `music.say|WORDS` and `music.long|SECONDS` choose a sound effect, `music.make` makes it, and
+/// `music.try|PATH|FILE` uses another take of the one at PATH.
 pub fn do_music(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     match what {
         "mood" => for m in moods() { if m.id == arg { a.doc.set("music/about", json_text(m.words), a.now); a.doc.group = "" } }
@@ -236,7 +258,26 @@ pub fn do_music(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, 
             a.doc.set("music/file", json_text("music/$arg.wav"), a.now)
             a.doc.group = ""
             a.playing = false
-            a.songs.cue = true
+            a.songs.cue = 0.0
+        }
+        "noise" => for x in noises() { if x.id == arg { a.songs.say = x.words.clone(); a.songs.long = x.seconds } }
+        "say" => a.songs.say = arg.clone()
+        "long" => a.songs.long = std.num.parse_f64(arg) ?? 2.0
+        "make" => {
+            let Some(s) = scene_now(a) else { a.warn("Add a scene first."); return true }
+            let args: Vec<str> = ["sound", a.songs.say.trim(), "--scene", s.id.clone(), "--at", fixed(std.num.max<f64>(a.t - s.start, 0.0), 2)]
+            for x in noises() { if x.words != a.songs.say || near_length(x.seconds) != near_length(a.songs.long) { continue }; args.push("--seconds"); args.push(fixed(x.seconds, 1)) }
+            if args.len() == 6 { args.push("--seconds"); args.push(fixed(a.songs.long, 1)) }
+            a.playing = false
+            a.start_job("sound", "Making a sound", args)
+        }
+        "try" => {
+            let parts = arg.split("|")
+            if parts.len() != 2 || !is_there("${a.dir}/${parts[1]}") { a.warn("That take is no longer there."); a.songs.of = ""; return true }
+            a.doc.set("${parts[0]}/file", json_text(parts[1]), a.now)
+            a.doc.group = ""
+            a.playing = false
+            for s in a.film.spans { if parts[0].starts_with("scenes/${s.id}/") { a.songs.cue = std.num.max<f64>(s.start + a.doc.num("${parts[0]}/at", 0.0) - 0.5, 0.0) } }
         }
         "licence" => { let _ = try { ui.desktop.open_url("https://stability.ai/community-license")?; true } catch { _ => false } }
         _ => return false

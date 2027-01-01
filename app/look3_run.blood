@@ -468,7 +468,7 @@ fn l3_live(res: str, dir: str, name: str) needs { std.sys.Fs, std.sys.Env, std.s
     }
 }
 /// What needs the memory that an open shot holds, or nothing.
-fn l3_rival() -> str needs { std.sys.Fs, std.sys.Env } { match heavy_now() { "export" => "an export", "clip" | "clip-check" => "the drawing of a 3D clip", "layouts" => "the build of the layouts", "voice-expressive" => "the voice recording", "music" => "composing music", _ => "" } }
+fn l3_rival() -> str needs { std.sys.Fs, std.sys.Env } { match heavy_now() { "export" => "an export", "clip" | "clip-check" => "the drawing of a 3D clip", "layouts" => "the build of the layouts", "voice-expressive" => "the voice recording", "music" | "sound" => "composing", _ => "" } }
 /// Waits, with nothing open, until no big work goes on. False when the editor wants no more.
 fn l3_rest(dir: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     loop {

@@ -58,7 +58,7 @@ The person sees each scene you change before and after, and can put it back. So 
 - `media`: image or video in `assets/`. For video, `mediaStart` skips seconds, and `mediaSound: true` keeps its sound at `mediaVolume` (0 to 1).
 - `voiceFile`: a recording the person supplied, used instead of the generated voice.
 - `speed` runs the scene's video slower or faster (1 is normal), and `freeze` holds it on one second of the file.
-- `sounds`: optional effects, `[{ "file": "assets/pop.wav", "at": 0.5, "volume": 0.7 }]`, timed from the scene start. `from`, `to` cut the file, `fadeIn`, `fadeOut` are seconds.
+- `sounds`: optional [effects](#sound-effects), `[{ "file": "sounds/pop-1.wav", "at": 0.5, "volume": 0.7 }]`, timed from the scene start. `from`, `to` cut the file, `fadeIn`, `fadeOut` are seconds.
 - `music`: `volume` (0 to 1.5), `from` skips seconds, `fadeIn`, `fadeOut`, and `duck`, how many dB it drops while the voice speaks. The finished mix is set to `mix/loudness` (-14 LUFS suits social apps). `voiceVolume`, `voiceFadeIn` and `voiceFadeOut` on a scene are for its voice line.
 - `transition`: `cut`, `fade`, `slide`, `rise`, `zoom` or `wipe`. Set it for the whole video or on one scene. `transitionLen` is its length in seconds (0.45).
 - `vignette` and `grain` on a scene, 0 to 1: darker corners and film grain.
@@ -82,6 +82,15 @@ The person sees each scene you change before and after, and can put it back. So 
 - You cannot hear it. Never say that a take sounds good: say what you asked for, and that the person can choose a take in the Sound tab.
 - `./studio check` says when the video became longer or shorter than its music. Compose again then, or leave it when the person already chose a take, and tell them.
 - If the composer is not installed, tell the person what the command said. They accept its licence and download it with a button in the Sound tab. Do not install it for them.
+
+### Sound effects
+
+`./studio sound "DESCRIPTION" --scene SCENE --at SECONDS` makes three takes of an effect with the same composer and puts the first in the scene's `sounds`, at that many seconds after the scene starts. Without `--scene` it only makes the files and names them. `--seconds` is the length, 2 by default and up to 30.
+
+- Ready ones: `whoosh`, `pop`, `click`, `ding`, `sparkle`, `impact`, `riser`, `register`, `camera`, `typing`, `applause`, `rain`. For others say what makes the sound, on what, and how near: "coffee pours into a cup, close microphone".
+- Use few, and only where something happens in the picture: a whoosh on a fast change of scene, a pop when a sticker lands, a register with the price, a riser that ends where the offer appears. More than one or two in a scene is noise. Under a voice set their `volume` to 0.3 to 0.5.
+- An effect starts at once, so give the moment of the movement. A riser has to begin its own length before the moment it leads to.
+- The files are `sounds/NAME-1.wav`, `-2`, `-3`. To use another take, change the number in `file`. You cannot hear them either, so leave the choice to the person.
 
 ### Formats and versions
 
@@ -303,6 +312,7 @@ Do not run Bloodshot directly or install anything; the app manages it.
 | `./studio check` | problems to fix before an export. `--quick` only reads `project.json`, in a moment. `--formats 9:16,16:9` and `--versions all` look at those videos too |
 | `./studio voice [SCENE ...]` | record the lines that changed. `voice SCENE --again` makes another take of an Expressive line and keeps the ones before; `voice SCENE --take 1` goes back to one. `./studio status` says which take is used |
 | `./studio music MOOD` or `"DESCRIPTION"` | compose three takes as long as the video, and use the first. `--takes 1` makes one, `--take 2` uses another, and without words it uses `music/about` |
+| `./studio sound NAME` or `"DESCRIPTION"` | make three takes of a sound effect, and with `--scene SCENE --at SECONDS` put the first in the video. `--seconds 4`, `--takes 1` |
 | `./studio stills [SECONDS ...]` | pictures side by side in `.studio/sheet.jpg`. `--format 16:9` and `--with SCENE` show another format or version |
 | `./studio layouts` | build `scenes.blood` |
 | `./studio import FILE ...` | copy files into `assets/` |

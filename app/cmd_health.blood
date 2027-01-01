@@ -73,7 +73,7 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     if whole { more.act = "remove" } else if more.size > 1000000 { more.state = "broken"; more.note = "The download is not complete."; more.act = "repair" } else { more.state = "optional"; more.act = "install" }
     c.needs_of.push(more)
 
-    let song = Need { id: "music", name: "Music", why: "Composes music for your video on this Mac. Powered by Stability AI. $COMPOSER_TERMS", expect: 5300000000, size: disk_size(below(root, ["models/music", "music"])) }
+    let song = Need { id: "music", name: "Music and effects", why: "Composes music and makes sound effects on this Mac. Powered by Stability AI. $COMPOSER_TERMS", expect: 5300000000, size: disk_size(below(root, ["models/music", "music"])) }
     if composer_there() { song.act = "remove" } else if song.size > 400000000 { song.state = "broken"; song.note = "The download is not complete. It goes on where it stopped."; song.act = "repair" } else { song.state = "optional"; song.act = "install" }
     c.needs_of.push(song)
 

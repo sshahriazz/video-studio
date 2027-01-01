@@ -161,10 +161,22 @@ A mistake in the changed file, such as a number in quotes, is shown at the foot 
 - **Show code** opens the file the element comes from and says which line.
 - **Show hidden** brings back everything hidden in this scene. It appears only when something is hidden.
 - **Add object** opens the list of things you can [put on the picture](#9-objects-and-looks).
+- **9:16, 4:5, 1:1 and 16:9**, above the picture, show the same video in each format. See [One video in every format](#one-video-in-every-format).
 - **Phone guides** shows what TikTok, Reels and Shorts cover with their own buttons. **Hide phone guides** takes them away.
 - **100%** shows the picture at full size, and scrolling moves it. **Fit** goes back.
 
 If your Mac cannot keep up while playing, the preview gets less sharp until you pause, and says so. During a heavy export the preview pauses to free memory.
+
+### One video in every format
+
+You make a video once. Press another format above the picture, and the layouts arrange themselves for it: words, pictures, voice and looks are the same.
+
+- **What you move or size there stays in that format.** So you can move a title in 16:9 and leave it where it is in 9:16. A note in the left panel, such as “In 16:9”, says so.
+- **Looks only here too** keeps colours, fonts and effects to this format as well. Without it they change in all of them.
+- Words, voice, timing and order are always shared.
+- **[Export](#14-export)** makes all formats in one go.
+
+Ask Claude Code to look at the other formats: it can see them and correct what is cropped badly.
 
 ## 6. The timeline
 
@@ -240,6 +252,15 @@ Pick a scene in the timeline and open the **Scene** tab.
 - **More:** **Dark edges**, **Film grain**, **Captions in this scene**, **Captions in the whole video** and **The video runs round for ever**, which lets the end run into the start without a seam, for a loop.
 
 With several scenes picked, this tab changes all of them: **How they come in**, how long that takes, and **Captions in these scenes**.
+
+### Versions
+
+Try several openings, or several endings, of the same video. Under **Versions of this scene**:
+
+- **Add a version** makes another scene that can take this one's place. Give it other words, another picture or another layout. The rest of the video stays the same. A scene can have up to twelve.
+- **1**, **2** and so on show each version in the video.
+- **Use this one in the video** makes the shown one the usual one.
+- **[Export](#14-export)** makes a video with each version, so you can see which one people watch longest.
 
 Captions are the spoken words, timed from the recording. Their look and their words are under [Captions](#captions).
 
@@ -415,13 +436,36 @@ Everything is mixed on your Mac. The **Sound** tab shows the finished sound and 
 - **Tracks:** **Voice**, **Music**, **Video sound** and **Effects**. Each has a volume, a button to mute it (**M**) and one to hear only that track (**S**).
 - **Music:**
   - **Play this file** picks the music, or **No music**.
-  - **Compose upbeat** and **Compose calm** make new music as long as your video.
+  - **Composed for this video** is the music made here. See [Composing music](#composing-music).
   - **Add a sound file** brings in your own.
   - **Quieter while someone speaks** lowers the music under the voice.
   - **Start at**, **Fade in** and **Fade out**.
 - **Voice volume in each scene:** how loud each line is, and which lines are not recorded yet.
-- **Effects:** choose a sound to put where the playhead is, then set its volume, start and fades. **Take out this effect** removes it.
+- **Effects:** [make a sound](#making-a-sound-effect) or take a file of yours, and put it where the playhead is. Then set its volume, start and fades. **Take out this effect** removes it.
 - **Loudness:** **Finished loudness** is -14 LUFS unless you change it, which suits TikTok, Reels and YouTube.
+
+### Composing music
+
+Your Mac composes instrumental music for the video, as long as the video is. It ends when the video ends, and for a [loop](#7-scenes) it runs round without a seam.
+
+1. In **Music**, press a mood, such as **Warm** or **Luxury**. It fills in **What it sounds like**. Change the words as you like, or write your own: the style, the instruments, the feeling and the speed in BPM.
+2. Press **Compose three takes**. On an M3 Pro three takes for a 30 second video take about 20 seconds.
+3. Press **1**, **2** or **3** beside **Take** to hear the video with each. **Three more takes** makes others from the same words. The last twelve are kept, and **Undo** goes back to the one before.
+
+When there is a voice, the music leaves room for it. When the video becomes longer or shorter, the panel says that the music no longer fits. Compose again then.
+
+The first time, the panel asks for the composer, a download of 5.2 GB that takes 3.3 GB on the disk. It is Stable Audio 3, powered by Stability AI. It is free for people and companies that earn less than 1 million US dollars a year, and companies register once at [stability.ai/community-license](https://stability.ai/community-license). What you make with it is yours. **Read the licence** opens the terms, and **Accept and download** starts.
+
+### Making a sound effect
+
+The same composer makes effects. In **Effects**, go to the moment where you want one, press a ready one such as **Whoosh** or **Impact**, or say what it is: “Coffee pours into a cup”. Choose the **Length in seconds** and press **Make it**. It is put at the playhead, and **Take** lets you hear three of them in the video.
+
+<!-- auto:moods -->
+- **Moods:** Warm `warm`, Upbeat `upbeat`, Energetic `energetic`, Luxury `luxury`, Cinematic `cinematic`, Business `corporate`, Tech `tech`, Playful `playful`, Lo-fi `lofi`, Calm `calm`, Trap `trap`, Festive `festive`.
+- **Ready effects:** Whoosh `whoosh`, Pop `pop`, Click `click`, Bell `ding`, Sparkle `sparkle`, Impact `impact`, Riser `riser`, Cash register `register`, Camera `camera`, Typing `typing`, Applause `applause`, Rain `rain`.
+<!-- /auto -->
+
+### The voice
 
 **Choosing a voice:** the **Voice** part of this tab is for the whole video.
 
@@ -480,14 +524,17 @@ Press **Export**. Finished videos go to the `exports` folder of your video, or t
 |---|---|
 | File name | Your own |
 | Save in | **Choose folder** takes any folder on this Mac or on another disk. The app remembers it for this video. **Use its own** goes back to the video's `exports` folder |
+| Formats | One or more of 9:16, 4:5, 1:1 and 16:9. Each becomes a video of its own |
+| Versions | When a scene has [versions](#versions): which ones to make a video with |
 | Size | 720p, 1080p, 1440p or 4K |
 | Frames a second | 24, 30 or 60 |
-| Format | H.264 plays everywhere. HEVC makes smaller files. ProRes 422 HQ is for more editing and makes very large files |
+| File type | H.264 plays everywhere. HEVC makes smaller files. ProRes 422 HQ is for more editing and makes very large files |
 | Quality | Small file, High or Best. Not for ProRes |
 | Motion blur, takes longer | On or off. Not for ProRes |
 | Show in Finder when done | On or off |
 
-- The window shows about how big the file will be and how much space is free.
+- The window shows how many videos it makes, about how big they are together and how much space is free. The files are named after the format and the version, such as `Summer sale 16x9 Hook 2.mp4`.
+- **If an export is interrupted,** because the app or the Mac stopped, **Continue export** appears at the bottom of the window. It goes on where it was: finished videos stay, and of a half finished one only the missing parts are made. **Forget it** clears it away.
 - **Record voice first** appears when lines are missing or out of date (**Recording voice** while it runs).
 - **Worth a look before you export** lists what a viewer would have trouble with: words that are hard to read, run off the picture, lie over each other or under the buttons of phone apps, and more than 2.5 seconds without sound. **Show** takes you there. You can export all the same.
 - When the chosen folder is not there, because its disk is not connected, the app says so before it starts. If the disk goes away during the export, the video is saved in its own `exports` folder.
@@ -514,8 +561,9 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 |---|---|---|
 | Claude Code | Writes and changes your video. It runs in the terminal with your own Claude account. |  |
 | Picture and video engine | Draws every frame, mixes the sound and writes the finished file. It comes inside the app. |  |
-| Voice | Speaks your lines and composes music on this Mac. Nothing you write is sent to a voice service. | 1.5 GB |
+| Voice | Speaks your lines on this Mac. Nothing you write is sent to a voice service. | 1.5 GB |
 | Expressive voice | Performs English lines with more emotion. Only needed when you choose the Expressive delivery. | 3.6 GB |
+| Music and effects | Composes music and makes sound effects on this Mac. Powered by Stability AI. Stable Audio 3 is free for people and companies that earn less than 1 million US dollars a year. Companies register once at stability.ai/community-license. What you make with it is yours. | 5.3 GB |
 | Apple Command Line Tools | Bloodshot needs them to build 3D shots and your own scene layouts. Free, from Apple, and shared with other apps. |  |
 | Bloodshot 3D | Builds 3D shots such as products, glass and liquid, and scene layouts made for one video. | 1.3 GB |
 | 3D shaders | Bloodshot prepares these for this Mac's graphics chip. Without them the first 3D shot takes minutes longer. | 8 MB |
@@ -525,7 +573,7 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 - **Install**, **Repair** and **Update** put a part right.
 - **Update ready** beside Bloodshot 3D means that a new version of the app needs a newer one. Press **Update** before you make a 3D shot or a layout of your own. It takes a few minutes.
 - **Appearance** makes the app light or dark. **Same as this Mac** follows macOS, also when it changes during the day. Your videos look the same in both.
-- **Remove** frees the space of the Expressive voice, and **Keep** changes your mind.
+- **Remove** frees the space of the Expressive voice or the composer, and **Keep** changes your mind. Music and effects you made stay.
 - **Sign in** starts Claude Code in the terminal so you can sign in. **How to install** opens its guide.
 - **Check again** looks at everything once more (**Checking** while it does).
 - **Show folder** opens the folder with the installed parts. Deleting it removes them all.
@@ -569,17 +617,23 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 <!-- auto:commands -->
 ```text
 ./studio status                     the video, its scenes, and what is ready on this Mac
-./studio check [--quick]            problems to fix before an export; --quick reads only project.json
+./studio check [--quick] [--formats LIST] [--versions LIST]
+                                    problems to fix before an export; --quick reads only project.json
 ./studio voice [SCENE ...] [--again]  record voice lines that changed
 ./studio voice SCENE --take N       use an earlier take of an Expressive line
-./studio music upbeat|calm          compose music as long as the video
-./studio stills [SECONDS ...]       pictures side by side in .studio/sheet.jpg
+./studio music MOOD | \"WORDS\" [--takes N]   compose music as long as the video, three takes by default
+./studio music --take N             use another take
+./studio sound NAME | \"WORDS\" [--seconds N] [--takes N] [--scene SCENE --at SECONDS]
+                                    make a sound effect, and put it in a scene
+./studio stills [SECONDS ...] [--format 16:9] [--with SCENE]
+                                    pictures side by side in .studio/sheet.jpg
 ./studio layouts                    build the scene layouts in scenes.blood
 ./studio import FILE ...            copy files into assets/
 ./studio brand [save|use|remove NAME]  brands kept for every video
 ./studio object add SCENE text|shape|icon|line|picture|pieces FIELD=VALUE ...
 ./studio object [list SCENE] [set SCENE ID FIELD=VALUE ...] [remove SCENE ID] [order SCENE ID front|back|up|down]
-./studio set SCENE KEY FIELD=VALUE ...   the place and look of any element; an empty value takes it out
+./studio set SCENE KEY FIELD=VALUE ... [--format 16:9]
+                                    the place and look of any element; an empty value takes it out
 ./studio look [list] [use|save NAME SCENE KEY] [remove NAME]  ready looks, such as neon or chrome
 ./studio template [list] [show ID]  templates, and the facts each asks for
 ./studio template use ID [\"Fact=words\" ...] [--replace]   put a template in this video
@@ -593,6 +647,9 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
                 [--quality small|high|best] [--name NAME] [--blur]
                 [--to FOLDER]           save there and not in the chosen folder
+                [--formats 9:16,16:9]   a video in each format, or all
+                [--versions hook,hook-2]  a video with each of these scenes, or all
+./studio export --continue          go on with an export that was stopped; --forget gives it up
 status, check, voice, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
 What project.json may hold is in .studio/project.schema.json.
 ```
@@ -617,6 +674,7 @@ Every video is a folder in `~/Movies/Video Studio`, or wherever you put it. You 
 | `scenes.blood` | Layouts made for this video |
 | `assets/` | Your pictures, videos, sound and fonts |
 | `voice/` | The recorded lines |
+| `music/`, `sounds/` | Music and effects made here, with all their takes |
 | `clips/` | The scripts of 3D shots |
 | `exports/` | Finished videos, unless you chose another folder |
 | `brief.md`, `AGENTS.md`, `CLAUDE.md`, `studio` | What Claude Code reads and uses |
@@ -626,7 +684,7 @@ You and Claude Code can change `project.json` at the same time. When both change
 
 ## 20. Safety and limits
 
-- **Your files stay on your Mac.** Voice, music, pictures and exports are made there. Claude Code sends what it reads to Anthropic, under your own account.
+- **Your files stay on your Mac.** Voice, music, effects, pictures and exports are made there. Claude Code sends what it reads to Anthropic, under your own account.
 - **Memory:** a job that needs more than 4 GB is stopped with a message, and the app closes itself if it ever grows far beyond its normal size. Saved changes are safe.
 - **Disk:** the app refuses downloads and exports that do not fit.
 - **Only Claude Code** works with the app for now.

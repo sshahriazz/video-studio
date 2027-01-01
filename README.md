@@ -10,6 +10,8 @@ A Mac app for making short promo videos from a brief. You write what you want an
 - **20 scene layouts**, from big words and price stickers to phones, charts, maps and steps.
 - **Text, shapes, icons, lines, pictures and confetti** on top of every scene, with gradients, patterns, outlines, depth, glow, curved lettering and 17 font families.
 - **18 ready looks**, such as neon, chrome and comic, and your own.
+- **Music and sound effects composed on your Mac** from a mood or your own words, as long as the video, in three takes to choose from.
+- **One video in four formats**, and several openings to try, exported together.
 - **Everything works by hand and with Claude Code**, with the same settings and the same undo.
 
 Voice, music, 3D and the finished video are all made on your Mac.
@@ -18,7 +20,7 @@ Voice, music, 3D and the finished video are all made on your Mac.
 - **Every feature and how to use it:** [FEATURES.md](FEATURES.md)
 - **Building and changing the app:** [For developers](#for-developers)
 
-It is an early version, tested only on one Mac: an M3 Pro with 18 GB of memory.
+It is an early version, tested on two Macs: an M1 with 8 GB of memory and an M3 Pro with 18 GB.
 
 ## For users
 
@@ -27,8 +29,8 @@ It is an early version, tested only on one Mac: an M3 Pro with 18 GB of memory.
 | | Minimum | Better |
 |---|---|---|
 | Mac | Apple silicon (M1 or later). Intel Macs do not work | M3 Pro or later |
-| Memory | 8 GB, not tested. Large jobs run one at a time | 16 GB or more for 4K, 3D and the Expressive voice |
-| Free space | 5 GB | 15 GB, with 3D, the Expressive voice and your videos |
+| Memory | 8 GB. Large jobs run one at a time | 16 GB or more for 4K, 3D and the Expressive voice |
+| Free space | 5 GB | 20 GB, with music, 3D, the Expressive voice and your videos |
 | Screen | 1180 by 700 points | 1440 by 900 or larger |
 | macOS | 26 | The newest version |
 | Internet | For the first setup and for Claude Code | |
@@ -38,7 +40,7 @@ You also need:
 - **[Claude Code](https://code.claude.com/docs/en/setup)** and your own Claude account. It writes the scenes. Without it you can still edit by hand.
 - **Apple's Command Line Tools**, free, only for 3D shots and for layouts made for one video. To install them, run `xcode-select --install` in Terminal.
 
-The app downloads the rest when you ask for it in its **System** window: the voice (about 1.5 GB), 3D (about 1.8 GB) and the Expressive voice (about 3.6 GB, optional).
+The app downloads the rest when you ask for it in its **System** window: the voice (about 1.5 GB), music and effects (5.2 GB to download, 3.3 GB on the disk), 3D (about 1.8 GB) and the Expressive voice (about 3.6 GB). Only the voice is needed for most videos.
 
 ### Install
 
@@ -76,7 +78,8 @@ shasum -a 256 ~/Downloads/Video-Studio-*.zip
 3. In **Brief**, write who the video is for, what they should do and what it must say. Press **Add files** for your pictures and logo.
 4. Press **Write it with Claude** and watch the scenes appear, or fill up.
 5. Click anything in the picture to change it, or press **Ask Claude** and say what you want.
-6. Press **Export**. The finished video is in the `exports` folder of your video, or in the folder you choose there.
+6. In **Sound**, pick a mood under **Music** and press **Compose three takes**. The app asks for the composer the first time.
+7. Press **Export**. The finished video is in the `exports` folder of your video, or in the folder you choose there.
 
 [FEATURES.md](FEATURES.md) explains the rest.
 
@@ -84,7 +87,7 @@ shasum -a 256 ~/Downloads/Video-Studio-*.zip
 
 | Problem | What to do |
 |---|---|
-| "Video Studio" cannot be opened, or is damaged | Run the command in step 3 of Install |
+| "Video Studio" cannot be opened, or is damaged | Follow step 4 of Install |
 | A part is missing or broken | Press **System**, then **Install** or **Repair** |
 | The picture shows an error | Press **Ask Claude to fix it** |
 | An export is stopped for memory | Choose a smaller size, and close other large apps |
@@ -106,13 +109,13 @@ Reading the code is welcome. Copying, changing, building or reusing it needs wri
 |---|---|
 | The app, `app/` | The window, the editing and the `./studio` commands, written in [Blood](https://github.com/anomalyco/blood) |
 | The film engine, `engine-src/` | Draws every frame and mixes the sound. It is our source and patches on top of [Bloodshot](https://github.com/anomalyco/bloodshot) |
-| `files/` | What ships inside the app: fonts, templates and their moving pictures, ready looks, the voice program in Python, the guide for Claude Code |
+| `files/` | What ships inside the app: fonts, templates and their moving pictures, ready looks, the voice and music programs in Python, the guide for Claude Code |
 | `files-src/` | The small program that plays sound, in C |
 | `tools/` | The templates, the ffmpeg build, the trial of a packed app, the move to a newer Bloodshot, and the script behind FEATURES.md |
 
 A video is a folder, and its `project.json` holds everything. The window, Claude Code and the commands all change that one file. Long work runs as a job: the app starts itself again with a command, so a button and the terminal run the same code. The preview and the export use the same engine, so what you see is what you get.
 
-`app/` has one file for each part of the window: `home` (videos), `templates`, `stage` (picture), `line` (timeline), `side` (left panel), `thing` and `dress` (objects and how they look), `paint` (gradients and patterns), `styles` (ready looks), `layouts`, `sound`, `look3` (3D editor), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
+`app/` has one file for each part of the window: `home` (videos), `templates`, `stage` (picture), `line` (timeline), `side` (left panel), `thing` and `dress` (objects and how they look), `paint` (gradients and patterns), `styles` (ready looks), `layouts`, `versions` (formats and versions), `sound`, `music`, `noise` (sound effects), `look3` (3D editor), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
 
 ### Build it
 
@@ -209,6 +212,7 @@ Video Studio is not open source. You may use the app we publish, free of charge,
 
 - The fonts in `files/fonts` are under the SIL Open Font License, except Permanent Marker, which is under the Apache License 2.0.
 - Bloodshot is under the MIT License. The patches here contain parts of its code.
+- Music and sound effects: Powered by Stability AI. The app downloads Stable Audio 3, which is under the [Stability AI Community License](https://stability.ai/community-license), and its text reader T5Gemma, which is under the Gemma terms. Both are free to use below 1 million US dollars of yearly revenue; companies register with Stability AI. The model definitions in `files/music/sa3` are under the MIT License.
 - The texts of the licences are in `files/licenses`.
 - The pictures in the templates are in the public domain (CC0). `tools/templates/pictures/CREDITS.md` names where each one comes from.
 - The app contains ffmpeg with x264, under the GNU GPL version 2 or later, as a separate program. Its source and build script are beside every download. zimg and dav1d are part of it.

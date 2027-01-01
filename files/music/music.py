@@ -1,8 +1,9 @@
-"""Composes music from a description, on this Mac, with Stable Audio 3.
+"""Composes music and makes sound effects from a description, on this Mac, with Stable Audio 3.
 
 `music.py get DIR` downloads the model into DIR, checks it and packs it smaller. `music.py make JSON` writes one WAV for
-each file in `out`. The JSON also says `models`, `prompt`, `seconds`, `loop`, `voice` and `seed`. Both print `part 0.4 words`
-while they work. One part of the model is in memory at a time, and the program ends when the music is written."""
+each file in `out`. The JSON also says `models`, `prompt`, `seconds`, `loop`, `voice`, `seed` and, for a sound effect,
+`effect`. Both print `part 0.4 words` while they work. One part of the model is in memory at a time, and the program ends
+when the music is written."""
 import gc, hashlib, json, math, os, re, subprocess, sys, time, wave
 
 import numpy as np
@@ -250,6 +251,23 @@ def finish(x, seconds, loop, voice):
     return x
 
 
+def bare(x):
+    """A sound effect without the silence round it, so that it is heard at the moment where it is put. A short one may be
+    louder than music, and only its sharpest peaks are held back."""
+    hop = RATE // 100
+    level = np.sqrt((x[:, :x.shape[-1] // hop * hop] ** 2).mean(0).reshape(-1, hop).mean(1))
+    heard = np.flatnonzero(level > level.max() / 200)
+    if not len(heard) or level.max() < 1e-5:
+        return x
+    a, b = max(0, int(heard[0]) - 1) * hop, min(x.shape[-1], (int(heard[-1]) + 3) * hop)
+    x = x[:, a:b].astype(np.float64)
+    n = x.shape[-1]
+    i, o = min(n // 4, 88), min(n // 3, int(.06 * RATE))
+    x[:, :i] *= np.linspace(0, 1, i)
+    x[:, n - o:] *= np.cos(np.linspace(0, np.pi / 2, o)) ** 2
+    return hold(x * min(10 ** ((-14 - loudness(x)) / 20), 2 * PEAK / np.abs(x).max()), PEAK, False)
+
+
 def best_start(x, want):
     """Which part of a longer piece to take: the one that rings out as the film ends, and that begins on a strong beat."""
     hop, spare = RATE // 10, x.shape[-1] - want
@@ -294,6 +312,8 @@ def write(path, x):
 def wording(m):
     """The description with what every piece needs. The tempo of a loop is moved a little, so that it holds whole bars."""
     words = m["prompt"].strip().rstrip(".,")
+    if m.get("effect"):
+        return words + ", sound effect"
     beat = re.search(r"(\d{2,3})\s*bpm", words, re.I)
     if m["loop"] and beat:
         bars = max(1, round(m["seconds"] * int(beat[1]) / 240))
@@ -312,7 +332,8 @@ def make(m):
     mx.set_cache_limit(256 << 20)
     weights = mx.load(f"{models}/composer.safetensors")
     # Somewhat longer than the film, because the piece ends where it likes. The best part of it is taken.
-    extra = 0 if loop else 6
+    effect = m.get("effect", False)
+    extra = 0 if loop or effect else 6
     steps = max(8, round(seconds * RATE / HOP)) if loop else math.ceil((seconds + extra) * RATE / HOP)
     cross, length = describe(models, wording(m), min(seconds + 60, 380) if loop else seconds + extra, weights)
     let_go()
@@ -328,7 +349,8 @@ def make(m):
     made = []
     for i, x in enumerate(ideas):
         say(.62 + .38 * i / n, f"Finishing {i + 1} of {n}" if n > 1 else "Finishing")
-        made.append(finish(play(player, x, loop), seconds, loop, m["voice"]))
+        y = play(player, x, loop)
+        made.append(bare(y) if effect else finish(y, seconds, loop, m["voice"]))
     made = sorted(made, key=gap)[:len(out)] if loop else made
     for file, x in zip(out, made):
         write(file, x)

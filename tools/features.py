@@ -111,6 +111,12 @@ def fonts():
     return ", ".join(re.findall(r'BuiltFont \{ name: "([^"]+)"', read("film.blood"))) + "."
 
 
+def moods():
+    """The moods of the music and the ready sound effects, with the names that the commands use."""
+    named = lambda kind, file: ", ".join(f"{n} `{i}`" for i, n in re.findall(rf'{kind} \{{ id: "([^"]+)", name: "([^"]+)"', read(file)))
+    return f"- **Moods:** {named('Mood', 'music.blood')}.\n- **Ready effects:** {named('Noise', 'noise.blood')}."
+
+
 def keys():
     return table(("Keys", "What they do"), re.findall(r'KeyRow \{ keys: "([^"]+)", what: "([^"]+)" \}', read("keys.blood")))
 
@@ -120,7 +126,8 @@ def parts():
     for m in re.finditer(r'Need \{ id: "(\w+)", name: "([^"]+)", why: "([^"]+)"(.*)', read("cmd_health.blood")):
         size = re.search(r"expect: (\d+)", m.group(4))
         n = int(size.group(1)) if size else 0
-        rows.append((m.group(2), m.group(3), "" if not n else f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"))
+        why = m.group(3).replace("$COMPOSER_TERMS", re.search(r'COMPOSER_TERMS: str = "([^"]+)"', read("music.blood")).group(1))
+        rows.append((m.group(2), why, "" if not n else f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"))
     return table(("Part", "What it is for", "Space"), rows)
 
 
@@ -152,7 +159,7 @@ def main():
         return 0
     text = FEATURES.read_text()
     auto = re.compile(r"(<!-- auto:(\w+) -->\n).*?(<!-- /auto -->)", re.S)
-    blocks = {"commands": commands(), "templates": templates(), "layouts": layouts(), "parts": parts(), "keys": keys(), "things": things(), "looks": looks(), "fonts": fonts()}
+    blocks = {"commands": commands(), "templates": templates(), "layouts": layouts(), "parts": parts(), "keys": keys(), "things": things(), "looks": looks(), "fonts": fonts(), "moods": moods()}
     missing = undescribed(auto.sub("", text) + "".join(blocks.values()))
     blocks["missing"] = "Nothing. Every control in the app is described above."
     if missing:

@@ -139,6 +139,7 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
 }
 fn sound_effects(a: App, mut v: ui.View<Msg>) {
     let w = a.side_w()
+    view_noise(a, mut v)
     for s in a.film.spans { for n in 0..a.doc.count("scenes/${s.id}/sounds") {
         let path = "scenes/${s.id}/sounds/$n"
         let now = a.doc.num("$path/volume", 0.7)
@@ -149,6 +150,7 @@ fn sound_effects(a: App, mut v: ui.View<Msg>) {
                 plain(a.look, mut v, "v", sound_percent(now))
                 side_small_button(a.look, mut v, "x", "Take out this effect", "xmark", act("doc.drop", path))
             }
+            view_noise_takes(a, mut v, path)
             sound_fader(a, mut v, "$path/volume", "Effect volume", 0.7, w)
             num_row(a, mut v, "$path/at", "Starts after, in ${line_name(s.id)}", 0.0, std.num.max<f64>(s.end - s.start, 0.1), 0.05, 0.0, " s")
             if a.line.sel == "${s.id}/$n" {
@@ -158,8 +160,8 @@ fn sound_effects(a: App, mut v: ui.View<Msg>) {
         }
     } }
     let files = sound_files(a)
-    if files.is_empty() { wrapped(a.look, mut v, "none", "Add a sound file first. Then put it where the playhead is.", w, false); return }
-    small(a.look, mut v, "how", "Put a sound where the playhead is")
+    if files.is_empty() { return }
+    small(a.look, mut v, "own", "Put a file of yours at the playhead")
     for i in 0..files.len() { v.row_ix(i, ui.Box { align: .Center, gap: 6.0 }) { mut v =>
         plain(a.look, mut v, "n", files[i].name)
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
@@ -167,21 +169,18 @@ fn sound_effects(a: App, mut v: ui.View<Msg>) {
     } }
 }
 
+/// The scene under the playhead.
+fn scene_now(a: App) -> Option<Span> {
+    let at: Option<Span> = .None
+    for s in a.film.spans { if a.t >= s.start && (a.t < s.end || at is .None) { at = .Some(s.clone()) } }
+    at
+}
 /// `sound.effect|FILE` (put at the playhead), `sound.again` (mix once more).
 pub fn do_sound(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     match what {
         "effect" => {
-            let at: Option<Span> = .None
-            for s in a.film.spans { if a.t >= s.start && (a.t < s.end || at is .None) { at = .Some(s.clone()) } }
-            let Some(s) = at else { a.warn("Add a scene first."); return true }
-            let o = std.json.object()
-            o.push("file", json_text(arg)); o.push("at", std.json.Value.from_f64(fk_ms(std.num.max<f64>(a.t - s.start, 0.0)))); o.push("volume", std.json.Value.from_f64(0.7))
-            let n = a.doc.count("scenes/${s.id}/sounds")
-            let list: Vec<std.json.Value> = []
-            for i in 0..n { list.push(a.doc.get("scenes/${s.id}/sounds/$i")) }
-            list.push(o.finish())
-            a.doc.set("scenes/${s.id}/sounds", json_list(list), a.now)
-            a.doc.group = ""
+            let Some(s) = scene_now(a) else { a.warn("Add a scene first."); return true }
+            let n = add_sound(mut a.doc, s.id, arg, a.t - s.start, a.now)
             a.line.sel = "${s.id}/$n"
             a.say("Added ${line_leaf(arg)} to ${line_name(s.id)}. Drag it on the timeline to move it.")
         }

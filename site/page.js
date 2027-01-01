@@ -152,18 +152,23 @@ addEventListener('scroll', () => { if (touched || calm) return; const b = orbit.
 
 /* ---- Close-ups ---- */
 const VOICES = [['af_heart', 'Heart'], ['af_bella', 'Bella'], ['am_michael', 'Michael'], ['am_fenrir', 'Fenrir'], ['bf_emma', 'Emma, British'], ['bm_george', 'George, British'], ['hf_alpha', 'Alpha, Hindi'], ['ef_dora', 'Dora, Spanish'], ['ff_siwis', 'Siwis, French'], ['if_sara', 'Sara, Italian'], ['pf_dora', 'Dora, Portuguese']]
-$('#voices').innerHTML = VOICES.map(v => `<button data-v="${v[0]}"><i><b></b></i>${v[1]}</button>`).join('')
+const chips = (id, dir, all) => { $(id).innerHTML = all.map(v => `<button data-v="${dir}/${v[0]}"><i><b></b></i>${v[1]}</button>`).join('') }
+chips('#voices', 'voice', VOICES)
+chips('#tunes', 'music', [['warm', 'Warm'], ['upbeat', 'Upbeat'], ['luxury', 'Luxury'], ['cinematic', 'Cinematic'], ['tech', 'Tech'], ['lofi', 'Lo-fi']])
+chips('#noises', 'sound', [['whoosh', 'Whoosh'], ['pop', 'Pop'], ['impact', 'Impact'], ['register', 'Cash register'], ['camera', 'Camera'], ['sparkle', 'Sparkle']])
 const say = new Audio()
-function hush() { say.pause(); $$('#voices .on').forEach(x => x.classList.remove('on')) }
+function hush() { say.pause(); $$('.chips .on').forEach(x => x.classList.remove('on')) }
 say.onended = hush
-$$('#voices button').forEach(b => b.onclick = () => { const on = b.classList.contains('on'); hush(); if (on) return; quiet(); say.src = `media/voice/${b.dataset.v}.m4a`; say.play().then(() => b.classList.add('on')).catch(hush) })
+$$('.chips button').forEach(b => b.onclick = () => { const on = b.classList.contains('on'); hush(); if (on) return; quiet(); say.src = `media/${b.dataset.v}.m4a`; say.play().then(() => b.classList.add('on')).catch(hush) })
 
 const caps = $('#caps'); caps.innerHTML = 'Every word lights up right on time'.split(' ').map(w => `<span>${w}</span>`).join(' ')
 let word = 0; const visible = new Set(), vis = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)))
-const ratioBox = $('#ratio'), RATIOS = [['9:16', 84, 150], ['4:5', 116, 145], ['1:1', 134, 134], ['16:9', 200, 112]]; let ri = 0
-const setRatio = () => { const r = RATIOS[ri++ % 4]; ratioBox.textContent = r[0]; ratioBox.style.setProperty('--w', r[1]); ratioBox.style.setProperty('--h', r[2]) }
-setRatio(); [caps, ratioBox].forEach(x => vis.observe(x))
-if (!calm) { setInterval(() => { if (visible.has(caps)) { const s = $$('span', caps); s.forEach((x, i) => x.classList.toggle('on', i === word % (s.length + 1))); word++ } }, 360); setInterval(() => visible.has(ratioBox) && setRatio(), 1700) }
+const fits = $('.fits'); let fit = 0
+const nextScene = () => fits.style.setProperty('--s', ++fit % 4)
+;[caps, fits].forEach(x => vis.observe(x))
+const HOOKS = ['Paying too much?', '$1,500 a year on coffee', 'Your office brew is ruining it']
+$$('#tries button').forEach((b, i) => b.onclick = () => { const h = $('#hooks'); h.textContent = HOOKS[i]; h.classList.remove('go-in'); void h.offsetWidth; h.classList.add('go-in'); $$('#tries button').forEach(x => x.setAttribute('aria-pressed', x === b)) })
+if (!calm) { setInterval(() => { if (visible.has(caps)) { const s = $$('span', caps); s.forEach((x, i) => x.classList.toggle('on', i === word % (s.length + 1))); word++ } }, 360); setInterval(() => visible.has(fits) && nextScene(), 1900) }
 
 $('.bars').innerHTML = Array.from({ length: 34 }, (_, i) => `<i style="--h:${(22 + 70 * Math.abs(Math.sin(i * .71) * Math.cos(i * .29 + 1))).toFixed(0)}"></i>`).join('')
 $('#duck .mini').onclick = e => { const on = $('#duck').classList.toggle('ducked'); $('span', e.currentTarget).textContent = on ? 'Nobody speaks' : 'Someone speaks' }
