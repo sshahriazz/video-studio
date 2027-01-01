@@ -37,6 +37,10 @@ pub struct Side {
     edit: str = "", caret: u64 = 0, anchor: u64 = 0, marked: str = ""
     /// The document while "before" is shown; empty otherwise. `kept_rev` is the revision that shows it.
     kept: str = "", kept_rev: u64 = 0, kept_dirty: bool = false
+    /// The takes of the picked scene's line, the one in use, and what they were looked up for.
+    takes: Vec<Take> = [], take: u64 = 0, takes_of: str = ""
+    /// The look that was copied from an element: its settings as JSON, and its name.
+    look: str = "", look_from: str = ""
 }
 
 // ---------- small helpers
@@ -566,6 +570,7 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
     }
     let layout = a.doc.text(a.of_scene("layout"))
     side_box(a, mut v, a.of_scene("say"), "What the voice says", "Leave empty for a scene without a voice.", 2)
+    view_line_voice(a, mut v)
     let layouts: Vec<SideChoice> = [
         SideChoice { value: "title", name: "Title", note: "Big words, with or without a picture" }, SideChoice { value: "media", name: "Full picture", note: "A picture or video with words on it" }
         SideChoice { value: "list", name: "List", note: "Points that appear as they are said" }, SideChoice { value: "quote", name: "Quote", note: "What a customer said, with stars" }
@@ -693,6 +698,10 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
         v.on_drag(|ev: ui.DragEvent| -> Option<Msg> { match ev.kind { .Start => .Some(act("side.before", "on")), .Move => .None, _ => .Some(act("side.before", "off")) } })
         push_button(a.look, mut v, "reset", "Reset all", .Ghost, act("side.reset", ""))
     }
+    v.row("looks", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        push_button(a.look, mut v, "copy", "Copy look", .Secondary, act("side.copylook", ""))
+        ui.kit.button(mut v, "paste", "Paste look", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.side.look.is_empty() }, a.look.theme, act("side.pastelook", ""))
+    }
     let words = a.key.starts_with("text.")
     if words { side_box(a, mut v, a.of_scene("text/${a.key[5..a.key.len()]}"), if a.key == "text.stars" { "How many, up to 5" } else { "Words" }, "", 1) }
     if !full {
@@ -750,6 +759,35 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
         }
         side_more(a, mut v, "look-more")
     }
+}
+/// What belongs to the look of anything, of a picture and of words. Where it is, how it is turned and whether it is hidden do not.
+const SIDE_LOOK: [str; 7] = ["opacity", "round", "shadow", "glow", "blur", "blend", "fill"]
+const SIDE_GRADE: [str; 8] = ["exposure", "contrast", "saturation", "warmth", "tint", "key", "screen", "key_edge"]
+const SIDE_INK: [str; 2] = ["color", "font"]
+fn side_look_of(fx: std.json.Value) -> str {
+    let o = std.json.object()
+    for list in [SIDE_LOOK.to_vec(), SIDE_GRADE.to_vec(), SIDE_INK.to_vec()] { for f in list { if fx.get_view(f) is .Some(x) { o.push(f, x.to_owned()) } } }
+    o.finish().encode()
+}
+/// The settings of a look that the picked element can have, as its panel shows them.
+fn App.side_looks(a: App) -> Vec<str> {
+    let (kind, full) = (a.side_kind(), a.side_full())
+    let backed = kind != "picture" && a.side_backed()
+    let out: Vec<str> = ["opacity", "glow", "blur"]
+    if !full { out.push("shadow"); out.push("blend") }
+    if backed || (kind == "picture" && !full) { out.push("round") }
+    if backed { out.push("fill") }
+    if kind == "text" || a.key == "text.stars" { out.push("color") }
+    if kind == "text" { out.push("font") }
+    if kind == "picture" { for f in SIDE_GRADE.to_vec() { out.push(f.clone()) } }
+    out
+}
+/// The element's own settings `fx` with `look` in the place of everything in `can`.
+fn side_put_look(fx: std.json.Value, look: str, can: Vec<str>) -> std.json.Value {
+    let o = std.json.object()
+    match fx { .Object { keys, values } => { for i in 0..keys.len() { if !side_has(can, keys[i]) { o.push(keys[i], values[i]) } } }, _ => {} }
+    match (try { std.json.Value.parse(look)? } catch { _ => std.json.Value.Null }) { .Object { keys, values } => { for i in 0..keys.len() { if side_has(can, keys[i]) { o.push(keys[i], values[i]) } } }, _ => {} }
+    o.finish()
 }
 fn side_more(a: App, mut v: ui.View<Msg>, name: str) { v.row("$name-row", ui.Box {}) { mut v => push_button(a.look, mut v, "b", if side_has(a.side.folds, name) { "Less" } else { "More" }, .Ghost, act("side.fold", name)) } }
 
@@ -1145,6 +1183,16 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
         }
         "reset" => { side_before(mut a, false); side_drop_all(mut a.doc, [a.of_key(""), a.side_place("")], a.now); true }
         "before" => { side_before(mut a, arg == "on"); true }
+        "hear" | "take" => { do_voice(mut a, what, arg); true }
+        "copylook" => { if a.key.is_empty() { a.say("Pick something in the picture first."); return true }; side_before(mut a, false); a.side.look = side_look_of(a.doc.get(a.of_key(""))); a.side.look_from = side_name(a.key); a.say("Copied the look of ${a.side.look_from}. Pick something else and paste it there."); true }
+        "pastelook" => {
+            if a.key.is_empty() || a.side.look.is_empty() { a.say(if a.key.is_empty() { "Pick something in the picture first." } else { "Copy the look of something first." }); return true }
+            side_before(mut a, false)
+            a.doc.set(a.of_key(""), side_put_look(a.doc.get(a.of_key("")), a.side.look, a.side_looks()), a.now)
+            a.doc.group = ""
+            a.say("${side_name(a.key)} now looks like ${a.side.look_from}")
+            true
+        }
         "focus" => { if a.side.edit != arg { a.side.edit = arg.clone(); a.side.caret = a.doc.text(arg).len(); a.side.anchor = a.side.caret; a.side.marked = "" }; true }
         "blur" => { if a.side.edit == arg { a.side.edit = ""; a.side.marked = ""; a.side.opened = false }; true }
         // `opened` is true while the mouse button is down in a text box.

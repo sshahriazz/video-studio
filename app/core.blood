@@ -146,6 +146,8 @@ pub struct App {
     /// One line at the foot of the window, and whether it is bad news.
     note: str = "", bad: bool = false
     todo: Vec<Msg> = []
+    /// The list of keys is open.
+    keys: bool = false
     /// Draw again even when nothing else changed.
     dirty: bool = true
     look: Look = look(false)

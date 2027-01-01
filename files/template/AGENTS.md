@@ -187,7 +187,7 @@ Do not run Bloodshot directly or install anything; the app manages it.
 |---|---|
 | `./studio status` | the video, its scenes and what is ready on this Mac |
 | `./studio check` | problems to fix before an export |
-| `./studio voice [SCENE ...]` | record the lines that changed |
+| `./studio voice [SCENE ...]` | record the lines that changed. `voice SCENE --again` makes another take of an Expressive line and keeps the ones before; `voice SCENE --take 1` goes back to one. `./studio status` says which take is used |
 | `./studio music upbeat` or `calm` | compose music as long as the video |
 | `./studio stills [SECONDS ...]` | pictures side by side in `.studio/sheet.jpg` |
 | `./studio layouts` | build `scenes.blood` |

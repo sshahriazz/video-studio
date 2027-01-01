@@ -19,7 +19,7 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # Functions that put a control with a name on the screen. Their capitalised texts are the names people see.
 CONTROLS = ("push_button|ui.kit.button|ui.kit.icon_button|ui.kit.checkbox|num_row|side_flag|side_switch|side_pick|side_section"
             "|side_colour|side_font_pick|side_small_button|sound_strip|choice|SideChoice|side_box"
-            "|l3_slide|line_icon|home_start|sound_toggle|sg_button").replace(".", r"\.")
+            "|pick_row|l3_slide|line_icon|home_start|sound_toggle|sg_button").replace(".", r"\.")
 CALL = re.compile(rf"(?<![\w.])(?:{CONTROLS})\b\s*[({{]")
 # Lists that the panels turn into controls.
 LISTS = re.compile(r"(?:const (?:SIDE_TABS|L3_KINDS)\b[^=]*= |for m in )(?=\[)")
@@ -92,6 +92,10 @@ def layouts():
     return table(("Layout", "What it shows", "Name in `project.json`"), [(n, w, f"`{v}`") for v, n, w in rows])
 
 
+def keys():
+    return table(("Keys", "What they do"), re.findall(r'KeyRow \{ keys: "([^"]+)", what: "([^"]+)" \}', read("keys.blood")))
+
+
 def parts():
     rows = []
     for m in re.finditer(r'Need \{ id: "(\w+)", name: "([^"]+)", why: "([^"]+)"(.*)', read("cmd_health.blood")):
@@ -128,7 +132,7 @@ def main():
         return 0
     text = FEATURES.read_text()
     auto = re.compile(r"(<!-- auto:(\w+) -->\n).*?(<!-- /auto -->)", re.S)
-    blocks = {"commands": commands(), "templates": templates(), "layouts": layouts(), "parts": parts()}
+    blocks = {"commands": commands(), "templates": templates(), "layouts": layouts(), "parts": parts(), "keys": keys()}
     missing = undescribed(auto.sub("", text) + "".join(blocks.values()))
     blocks["missing"] = "Nothing. Every control in the app is described above."
     if missing:

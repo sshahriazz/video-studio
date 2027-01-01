@@ -75,7 +75,9 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
     pub captions: bool, pub caption_place: Vec<FkPlace>, pub caption_style: Vec<FkStyle>, pub files: Vec<FkFile>, pub scenes: Vec<FkScene>
 }
 /// A voice recording's own file, `voice/ID.json`.
-@derive(std.Json) struct FkVoice { pub key: str = "", pub text: str = "", pub dur: f64 = 0.0, pub words: Vec<FkSaid> = [] }
+@derive(std.Json) struct FkVoice { pub key: str = "", pub text: str = "", pub dur: f64 = 0.0, pub words: Vec<FkSaid> = []
+    /// Its number among the takes of the line, 0 when there is only this one.
+    pub take: u64 = 0 }
 
 // ---------- reading the document without copying it
 

@@ -17,6 +17,14 @@ fn draw(a: App, mut v: ui.View<Msg>) {
         v.col("app", ui.Box.fill()) { mut v =>
             v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true }, act("doc.undo", ""))
             v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, act("doc.redo", ""))
+            if !a.in_term && !a.covered() {
+                for m in [ui.Mods {}, ui.Mods { shift: true }] { v.key(.Char { ch: '?' }, m, act("app.keys", "")) }
+                if !a.key.is_empty() {
+                    v.key(.Char { ch: 'c' }, ui.Mods { cmd: true, opt: true }, act("side.copylook", ""))
+                    v.key(.Char { ch: 'v' }, ui.Mods { cmd: true, opt: true }, act("side.pastelook", ""))
+                }
+            }
+            v.key(.Char { ch: '/' }, ui.Mods { cmd: true }, act("app.keys", ""))
             v.key(.Char { ch: 101u32 }, ui.Mods { cmd: true }, act("jobs.export", ""))
             v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 8.0, pad: ui.Insets { left: 88.0, right: 14.0, top: 0.0, bottom: 0.0 } }) { mut v =>
                 push_button(a.look, mut v, "back", "Videos", .Ghost, act("home.close", ""))
@@ -24,6 +32,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
                 v.spacer("s", .Fill, .Fixed { pt: 1.0 })
                 push_button(a.look, mut v, "undo", "Undo", .Ghost, act("doc.undo", ""))
                 push_button(a.look, mut v, "redo", "Redo", .Ghost, act("doc.redo", ""))
+                push_button(a.look, mut v, "keys", "Shortcuts", .Ghost, act("app.keys", ""))
                 push_button(a.look, mut v, "check", "System", .Ghost, act("health.open", ""))
                 push_button(a.look, mut v, "export", "Export", .Primary, act("jobs.export", ""))
             }
@@ -53,6 +62,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
             }
         }
         view_health(a, mut v)
+        view_keys(a, mut v)
     }
 }
 /// One line in the bar, however long the video's name is.
@@ -89,6 +99,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             _ => false
         }
         "app" => match rest {
+            "keys" => { a.keys = !a.keys; true }
             "play" => { a.playing = !a.playing; true }
             "tab" => { a.tab = (std.num.parse_f64(arg) ?? 0.0).to_u64(); true }
             // `SCENE` or `SCENE|KEY`
@@ -113,7 +124,7 @@ fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Cloc
     tick_sound(mut a)
     if a.dir.is_empty() { return }
     if a.film.rev != a.doc.rev { let _ = build_film(mut a) }
-    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_look3(mut a)
+    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_takes(mut a); tick_look3(mut a)
 }
 /// Opens the app without a window, does what it is told, and saves a picture: how the interface is checked.
 /// `studio --shot OUT.png RES ROOT SECONDS [WxH] what|arg …`
@@ -237,7 +248,7 @@ fn Term.event(mut t: Term, mut a: App, mut sh: ui.Window, ev: ui.engine.HostEven
     !resize
 }
 /// Something lies over the whole window, so a click there is not for the terminal.
-fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.opened }
+fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.opened || a.keys }
 
 /// Closes the app when it takes far more memory than it ever needs (about 300 MB), before that can slow the whole Mac.
 /// It is a program of its own, because an app that hangs cannot stop itself. It ends when the app ends.

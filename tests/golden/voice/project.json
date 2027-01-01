@@ -1,0 +1,58 @@
+{
+ "name": "Voice",
+ "format": "1:1",
+ "fps": 30,
+ "brand": {
+  "background": "#103c2d",
+  "text": "#f3f7ee",
+  "accent": "#9be15d",
+  "font": "Bricolage Grotesque",
+  "bodyFont": "DM Sans",
+  "logo": ""
+ },
+ "captions": {
+  "on": true
+ },
+ "transition": "fade",
+ "voice": {
+  "engine": "fast",
+  "name": "af_bella",
+  "speed": 1
+ },
+ "music": {
+  "file": "assets/music.wav",
+  "volume": 0.4,
+  "duck": 12,
+  "fadeIn": 0.5,
+  "fadeOut": 1
+ },
+ "mix": {
+  "loudness": -16
+ },
+ "scenes": [
+  {
+   "id": "talk",
+   "layout": "title",
+   "say": "These words appear exactly when they are spoken.",
+   "text": {
+    "title": "Captions on time"
+   },
+   "sounds": [
+    {
+     "file": "assets/beep.wav",
+     "at": 0.2,
+     "volume": 0.5,
+     "fadeOut": 0.1
+    }
+   ]
+  },
+  {
+   "id": "rest",
+   "layout": "title",
+   "duration": 2,
+   "text": {
+    "title": "Only music"
+   }
+  }
+ ]
+}

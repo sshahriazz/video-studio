@@ -117,3 +117,11 @@ test "a colour behind is offered only where one is drawn" {
     a.key = "text.title"
     assert a.side_backed()
 }
+test "a copied look replaces the look, and leaves the place, the turn and what the element can not have" {
+    let from = std.json.Value.parse("{\"turn\":8,\"glow\":0.5,\"color\":\"#ff0000\",\"exposure\":1}")?
+    let to = std.json.Value.parse("{\"turn\":-3,\"hidden\":true,\"blur\":2,\"font\":\"Gloock\"}")?
+    let look = side_look_of(from)
+    assert !look.contains("turn")
+    let got = side_put_look(to, look, ["glow", "blur", "color", "font"])
+    assert got.encode() == "{\"turn\":-3,\"hidden\":true,\"glow\":0.5,\"color\":\"#ff0000\"}"
+}

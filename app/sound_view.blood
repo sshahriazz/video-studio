@@ -91,11 +91,12 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
         if !a.sound.error.is_empty() { let bad = v.style(ui.Style { color: .Some(a.look.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.sound.error, .Fixed { pt: w }, .Hug, bad) }
         for i in 0..a.sound.notes.len() { wrapped(a.look, mut v, "note$i", a.sound.notes[i], w, true) }
         side_section(a, mut v, "sound-mixer", "Tracks", true) { mut v =>
-            sound_strip(a, mut v, "mix/voice", "Voice", 1.0, a.sound.voice, "Write what each scene says, then press Record voice.")
+            sound_strip(a, mut v, "mix/voice", "Voice", 1.0, a.sound.voice, "Write what each scene says, then press Record voice below.")
             sound_strip(a, mut v, "music", "Music", 0.35, !a.doc.text("music/file").is_empty(), "Pick or compose music below.")
             sound_strip(a, mut v, "mix/clips", "Video sound", 1.0, a.sound.clips, "In a scene with a video, turn on its own sound.")
             sound_strip(a, mut v, "mix/effects", "Effects", 1.0, a.sound.effects, "Add short sounds below.")
         }
+        side_section(a, mut v, "sound-speaker", "Voice", true) { mut v => view_speaker(a, mut v) }
         side_section(a, mut v, "sound-music", "Music", true) { mut v =>
             let all: Vec<SideChoice> = [SideChoice { value: "", name: "No music" }]
             for f in sound_files(a) { all.push(SideChoice { value: f.path.clone(), name: f.name.clone() }) }
@@ -114,8 +115,7 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
                 num_row(a, mut v, "music/fadeOut", "Fade out", 0.0, 6.0, 0.1, 1.4, " s")
             }
         }
-        side_section(a, mut v, "sound-voice", "Voice in each scene", false) { mut v =>
-            view_voice(a, mut v)
+        side_section(a, mut v, "sound-voice", "Voice volume in each scene", false) { mut v =>
             let some = false
             for s in a.film.spans { if s.voice != "none" {
                 some = true

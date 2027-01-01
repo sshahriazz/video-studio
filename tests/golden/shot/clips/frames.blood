@@ -1,0 +1,143 @@
+/// Five glossy video frames standing in a row on yellow, with a play button in front. A wave runs through them, like a
+/// playhead. Six seconds that loop. Silent.
+namespace bloodshot.frames
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv const LONG: f32 = 6.0
+
+/// A flat outline given depth, with a round edge.
+priv fn thick(d: f32, z: f32, deep: f32, edge: f32) -> f32 {
+    let (a, b) = (d + edge, std.f32.abs(z) - deep + edge)
+    let (pa, pb) = (std.num.max<f32>(a, 0.0), std.num.max<f32>(b, 0.0))
+    std.num.min<f32>(std.num.max<f32>(a, b), 0.0) + std.f32.sqrt(pa * pa + pb * pb) - edge
+}
+
+/// A 9:16 frame.
+@derive(Copy)
+priv struct Frame {}
+impl bloodshot.SdfField for Frame {
+    fn dist(f: Frame, p: bloodshot.V3) -> f32 {
+        let _ = f
+        let r = 0.26
+        let (x, y) = (std.f32.abs(p.x) - 0.90 + r, std.f32.abs(p.y) - 1.60 + r)
+        let (px, py) = (std.num.max<f32>(x, 0.0), std.num.max<f32>(y, 0.0))
+        thick(std.num.min<f32>(std.num.max<f32>(x, y), 0.0) + std.f32.sqrt(px * px + py * py) - r, p.z, 0.13, 0.055)
+    }
+}
+
+/// A play button: a triangle that points to +X.
+@derive(Copy)
+priv struct Play {}
+impl bloodshot.SdfField for Play {
+    fn dist(f: Play, p: bloodshot.V3) -> f32 {
+        let _ = f
+        let y = std.f32.abs(p.y)
+        let side = p.x * 0.5 + y * 0.8660254 - 0.36
+        let flat = bloodshot.sdf_smax_quad(side, -p.x - 0.36, 0.16)
+        thick(flat, p.z, 0.20, 0.09) * 0.9
+    }
+}
+
+priv fn cast<F: bloodshot.SdfField>(field: F, lo: bloodshot.V3, hi: bloodshot.V3, cell: f32) -> bloodshot.Mesh3D fails { bloodshot.Error } {
+    let span = hi.sub(lo)
+    let cut = bloodshot.sdf_mesh_field(field, bloodshot.SdfGrid {
+        min: lo, max: hi
+        nx: (span.x / cell).to_u32(), ny: (span.y / cell).to_u32(), nz: (span.z / cell).to_u32()
+    })?
+    let mesh = move cut.mesh
+    bloodshot.sdf_recompute_normals(mut mesh, field, cell * 0.6)
+    mesh
+}
+
+@derive(Copy)
+pub struct Set {
+    priv frame: bloodshot.MeshId
+    priv play: bloodshot.MeshId
+    priv floor: bloodshot.MeshId
+    priv card: bloodshot.MeshId
+}
+
+priv fn turn(t: f32) -> f32 { std.f32.TAU * t / LONG }
+
+priv fn camera(t: f32) -> bloodshot.Camera3D {
+    let a = turn(t)
+    let eye = v(-1.9 + 0.40 * std.f32.sin(a), 2.9 + 0.10 * std.f32.cos(a), 10.6)
+    let aim = v(-1.75, 1.62, 0.0)
+    bloodshot.Camera3D.photograph(eye, aim, 9.2, 0.24, 0.42, 8.0)
+}
+
+impl bloodshot.Painter for Set {
+    fn draw(r: Set, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("frames", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            expose(r, mut stage.scene3d, bloodshot.secs(sample.t_ns), stage.shutter_s)
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { log_contrast: 1.04, bloom_threshold: 1.6, bloom_intensity: 0.03, bloom_radius_px: 20.0, vignette: 0.0 })
+        }
+    }
+}
+
+/// Where frame `i` stands at time `t`. Each rises a little after the one behind it.
+priv fn stand(i: u64, t: f32) -> bloodshot.Transform3D {
+    let k = i.to_f32()
+    let wave = std.f32.sin(turn(t) - k * 0.95)
+    let up = std.num.max<f32>(wave, 0.0)
+    bloodshot.Transform3D.at(v(2.75 - k * 1.16, 1.62 + 0.46 * up * up, -2.9 + k * 1.05)).yaw(0.62 + 0.10 * wave)
+}
+
+priv fn expose(r: Set, mut s: bloodshot.Scene3D, t: f32, shutter: f32) {
+    s.begin_shutter(camera(t), camera(t + shutter), bloodshot.Trace3D {
+        spp: 32u32, bounces: 6u32, sample_key: .Some(41u64), denoise_passes: 3u32, firefly_limit: 6.0, coverage_filter: 0.62
+        environment: v(0.42, 0.41, 0.40), exposure: 1.8
+    })
+    s.instance(r.floor, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: v(1.0, 0.50, 0.006), roughness: 0.80 })
+    // The colours of the app's own templates: green, blue, red, lime and white.
+    let paint: [bloodshot.V3; 5] = [v(0.004, 0.050, 0.030), v(0.03, 0.26, 0.60), v(0.62, 0.004, 0.022), v(0.20, 0.70, 0.02), v(0.88, 0.88, 0.86)]
+    for i in 0..5u64 {
+        s.moving_instance_trs(r.frame, stand(i, t), stand(i, t + shutter), bloodshot.Material3D {
+            albedo: paint[i], roughness: 0.30, base_ior: 1.5, clearcoat: 1.0, coat_roughness: 0.05, coat_ior: 1.5
+        })
+    }
+    // The button floats in front of the white frame, along the way that frame looks.
+    s.moving_instance_trs(r.play, button(t), button(t + shutter), bloodshot.Material3D {
+        albedo: v(0.80, 0.022, 0.004), roughness: 0.22, base_ior: 1.5, clearcoat: 1.0, coat_roughness: 0.04, coat_ior: 1.5
+    })
+    let up = v(0.0, 1.0, 0.0)
+    let aim = v(0.0, 1.4, 0.0)
+    s.area_light(r.card, v(-6.5, 9.0, 6.5), aim, up, 6.0, 6.0, v(520.0, 495.0, 455.0))
+    s.area_light(r.card, v(7.5, 5.5, 3.0), aim, up, 2.2, 6.5, v(150.0, 156.0, 175.0))
+    s.area_light(r.card, v(0.0, 9.5, -5.0), aim, up, 8.0, 2.4, v(260.0, 245.0, 220.0))
+}
+
+priv fn button(t: f32) -> bloodshot.Transform3D {
+    let a = turn(t)
+    let wave = std.num.max<f32>(std.f32.sin(a - 3.8), 0.0)
+    let yaw = 0.62 + 0.10 * std.f32.sin(a - 3.8)
+    let far = 0.62 + 0.10 * std.f32.sin(a)
+    bloodshot.Transform3D.at(v(2.75 - 4.64 + far * std.f32.sin(yaw), 1.66 + 0.42 * wave * wave, 1.3 + far * std.f32.cos(yaw))).yaw(yaw + 0.16 * std.f32.sin(a + 0.8))
+}
+
+priv fn film() -> bloodshot.Scene<Set> fails { bloodshot.Error } {
+    let g = bloodshot.Geometry3D {}
+    let set = Set {
+        frame: g.add(cast(Frame {}, v(-1.0, -1.7, -0.22), v(1.0, 1.7, 0.22), 0.012)?)
+        play: g.add(cast(Play {}, v(-0.5, -0.8, -0.3), v(0.9, 0.8, 0.3), 0.008)?)
+        floor: g.add(bloodshot.Mesh3D.cyclorama(90.0, 30.0, -12.0, 7.0, 30.0))
+        card: g.add(bloodshot.Mesh3D.panel())
+    }
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Start")
+    seq.seek(bloodshot.ms(6000))
+    bloodshot.Scene<Set> {
+        title: "Frames", duration_ns: bloodshot.ms(6000), rig: move set, geometry: move g
+        spec: bloodshot.CanvasSpec {
+            fps: bloodshot.Fps(30u32), deep: true
+            ..bloodshot.CanvasSpec.hd1080p60().with_size_px(bloodshot.EvenPx(1920u32), bloodshot.EvenPx(1080u32))
+        }
+        tl: seq.compile_timeline()?, audio: []
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(film()?) } catch { e => { std.sys.Stdio.eprintln("Frames: ${e.detail}"); 1u8 } }
+    }
+}

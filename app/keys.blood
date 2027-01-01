@@ -1,0 +1,42 @@
+/// The list of keys, opened with `?`. FEATURES.md gets the same list from here.
+namespace studio
+
+struct KeyRow { keys: str, what: str }
+fn key_rows() -> Vec<KeyRow> { [
+    KeyRow { keys: "Space", what: "Play or pause" }
+    KeyRow { keys: "Command Z", what: "Undo. With Shift, redo" }
+    KeyRow { keys: "Command E", what: "Export" }
+    KeyRow { keys: "Command B", what: "Split the scene at the playhead" }
+    KeyRow { keys: "Command D", what: "Duplicate the picked scene or effect" }
+    KeyRow { keys: "Delete", what: "Delete a scene or effect. A picked element is hidden" }
+    KeyRow { keys: "Left, Right", what: "One frame back or forward. With Shift, ten frames" }
+    KeyRow { keys: "Up, Down", what: "The scene before or after" }
+    KeyRow { keys: "Home, End", what: "The start or end of the video" }
+    KeyRow { keys: "Option Command C", what: "Copy the look of the picked element" }
+    KeyRow { keys: "Option Command V", what: "Paste that look on the picked element" }
+    KeyRow { keys: "Arrows, element picked", what: "Move it a little. With Shift, ten times as far" }
+    KeyRow { keys: "Return, text picked", what: "Change its words" }
+    KeyRow { keys: "Command, dragging", what: "Move freely, without snapping" }
+    KeyRow { keys: "Arrows, 3D editor", what: "Turn the camera, or move what is picked" }
+    KeyRow { keys: "Escape", what: "Let go of what is picked, or close the window on top" }
+    KeyRow { keys: "? or Command /", what: "Show this list" }
+] }
+fn view_keys(a: App, mut v: ui.View<Msg>) {
+    if !a.keys { return }
+    over(a.look, mut v, "keys", 560.0, "Keyboard shortcuts", false, act("app.keys", "")) { mut v =>
+        v.col("rows", ui.Box { gap: 0.0 }) { mut v =>
+            for r in key_rows() {
+                v.row(r.keys, ui.Box { h: .Fixed { pt: 27.0 }, align: .Center, gap: 14.0 }) { mut v =>
+                    let st = v.style(ui.Style { color: .Some(a.look.ink), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
+                    v.text_box("k", r.keys, .Fixed { pt: 170.0 }, .Fixed { pt: 18.0 }, st)
+                    plain(a.look, mut v, "w", r.what)
+                }
+            }
+        }
+        v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            small(a.look, mut v, "t", "After a click in the terminal, keys go there.")
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(a.look, mut v, "done", "Done", .Primary, act("app.keys", ""))
+        }
+    }
+}

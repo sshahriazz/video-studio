@@ -13,6 +13,8 @@ struct SoundPlan {
     notes: Vec<str> = []
     /// Which tracks have anything in them, muted or not.
     voice: bool = false, clips: bool = false, effects: bool = false
+    /// The dates of the recordings. A new take has the same name and may even be as long as the old one.
+    dates: str = ""
 }
 /// Where the music starts to dip before a word, how long it takes to come back, and the pause it stays down through.
 const SOUND_DOWN: f64 = 0.05
@@ -144,6 +146,7 @@ fn sound_plan(res: str, dir: str, doc: Doc, spans: Vec<Span>, wait: bool) -> Sou
                 let own = s.voice_file != "voice/$id.wav"
                 let file: Option<(str, f64)> = if own { sound_copy(mut p, res, dir, s.voice_file, line_name(id), wait) } else { .Some(("$dir/${s.voice_file}", s.voice_len)) }
                 if v > 0.001 { if file is .Some(f) {
+                    if fk_stat(f.0) is .Some(x) { p.dates.push("${x.1} ") }
                     p.pieces.push(SoundPiece { path: f.0.clone(), at: s.voice_at, gain: sound_db(v), from: 0.0, to: 0.0, fade_in: std.num.max<f64>(fk_num(sc, "voiceFadeIn", 0.0), SOUND_EDGE), fade_out: std.num.max<f64>(fk_num(sc, "voiceFadeOut", 0.0), SOUND_EDGE), keys: [] })
                     for x in sound_speech(dir, s) { talk.push(x) }
                 } }

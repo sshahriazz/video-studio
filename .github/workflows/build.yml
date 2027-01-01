@@ -23,7 +23,7 @@ concurrency:
 
 env:
   # The version of Bloodshot that engine-src/apply.sh is made for.
-  BLOODSHOT_SHA: 3cc86eb95600491312203a07ed86d6d83513bee6
+  BLOODSHOT_SHA: a4ad8321fb685638162e38f2cd6b572f6c2b6d7e
 
 jobs:
   app:
@@ -123,6 +123,10 @@ jobs:
         env:
           KEEP: ${{ runner.temp }}/smoke
         run: ./tools/smoke.sh "build/Video Studio.app"
+
+      # Small fixed videos, compared with the approved ones in tests/golden. The pictures are under Artifacts, trial-pictures.
+      - name: Compare with the approved videos
+        run: python3 tools/golden.py "build/Video Studio.app" --keep "$RUNNER_TEMP/smoke"
 
       - name: Make the download
         run: |

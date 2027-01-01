@@ -42,7 +42,7 @@ Changes since v0.2.0:
 
 | Where | What |
 |---|---|
-| Top | **Videos** goes back to your videos. Then the video's name, **Undo**, **Redo**, **System** and **Export** |
+| Top | **Videos** goes back to your videos. Then the video's name, **Undo**, **Redo**, **Shortcuts**, **System** and **Export** |
 | Left | Five tabs: **Brief**, **Scene**, **Element**, **Brand**, **Sound** |
 | Middle | The picture, with the timeline under it |
 | Right | The terminal, where Claude Code works |
@@ -131,7 +131,9 @@ Rows: scenes, voice, music, effects, and the sound of videos.
 
 Pick a scene in the timeline and open the **Scene** tab.
 
-- **What the voice says:** the spoken line. Leave it empty for a scene without a voice.
+- **What the voice says:** the spoken line. Leave it empty for a scene without a voice. Under it you see whether it is recorded.
+  - **Record** records this line alone. **Hear it** plays it by itself.
+  - **Another take** records it once more, each time a little different. It is there with the **Expressive** voice, because **Fast** says a line the same way every time. Under **Take** you choose which one the video uses. A click also plays it. The last eight are kept.
 - **Layout:** how the scene is built up. A layout written for this video is marked **Made for this video**.
 
 <!-- auto:layouts -->
@@ -162,6 +164,7 @@ Captions are the spoken words, timed from the recording. To change them, change 
 Click something in the picture, or pick it from the list in the **Element** tab.
 
 - **Hold for before** shows the element as it was designed while you hold it (**Showing before**). **Reset all** takes away all changes to this element.
+- **Copy look** and **Paste look** give one element the look of another, also in another scene: colours, font, opacity, shadow, glow, blur, corners, mix, and for pictures the corrections and green screen. Position, size, turn and words stay as they are. What the other element cannot have is left out.
 - **Words** changes a text. For stars it says **How many, up to 5**.
 - **Position:** **Left or right**, **Up or down**, **Size** and **Turn**.
 - **Framing**, for a picture that fills the frame: **Zoom**, **Aim left or right** and **Aim up or down**.
@@ -204,20 +207,25 @@ Everything is mixed on your Mac. The **Sound** tab shows the finished sound and 
   - **Add a sound file** brings in your own.
   - **Quieter while someone speaks** lowers the music under the voice.
   - **Start at**, **Fade in** and **Fade out**.
-- **Voice in each scene:** the volume of each line, and which lines are not recorded yet.
+- **Voice volume in each scene:** how loud each line is, and which lines are not recorded yet.
 - **Effects:** choose a sound to put where the playhead is, then set its volume, start and fades. **Take out this effect** removes it.
 - **Loudness:** **Finished loudness** is -14 LUFS unless you change it, which suits TikTok, Reels and YouTube.
 
-**Recording the voice:** write what each scene says, then press **Record voice**. Only lines that changed are recorded again.
+**Choosing a voice:** the **Voice** part of this tab is for the whole video.
 
-**Choosing a voice:** there is no menu for this yet. Ask Claude Code, or change `voice` in `project.json`.
+- **How it speaks:** **Fast** is clear and even and takes a second or two. **Expressive** performs English lines with feeling. It is a separate 3.6 GB download, and takes about 4 seconds for each second of speech on an M3 Pro, longer the first time a voice is used.
+- **Voice:** open the list and press **Hear this voice** beside a name to listen first. That works before anything is installed.
+- **Speed of speech** is for **Fast** only.
 
-| Setting | Choices |
+| Language | Voices, with their name in `project.json` |
 |---|---|
-| `engine` | `fast`, or `expressive` for English with more emotion. Expressive is a separate 3.6 GB download. It takes about 4 seconds for each second of speech on an M3 Pro, and longer the first time a voice is used |
-| `name`, English | `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george` |
-| `name`, other languages | Hindi `hf_alpha`, `hm_omega`. Spanish `ef_dora`, `em_alex`. French `ff_siwis`. Italian `if_sara`. Portuguese `pf_dora` |
-| `speed` | 1 is normal |
+| English, American | Heart `af_heart`, Bella `af_bella`, Michael `am_michael`, Fenrir `am_fenrir` |
+| English, British | Emma `bf_emma`, George `bm_george` |
+| Hindi | Alpha `hf_alpha`, Omega `hm_omega` |
+| Spanish | Dora `ef_dora`, Alex `em_alex` |
+| French, Italian, Portuguese | Siwis `ff_siwis`, Sara `if_sara`, Dora `pf_dora` |
+
+**Recording the voice:** write what each scene says, then press **Record voice**. Only lines that changed are recorded again. Another voice, way of speaking or speed makes every line count as changed. **Undo** takes that back, and the recordings fit again.
 
 There is no Bangla voice. For Bangla, or to use your own voice, add a recording and ask Claude Code to use it for the scene.
 
@@ -310,21 +318,29 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 
 ## 15. Keyboard
 
+Press `?`, or **Shortcuts** at the top, to see this list in the app.
+
+<!-- auto:keys -->
 | Keys | What they do |
 |---|---|
 | Space | Play or pause |
-| Command Z, Shift Command Z | Undo, redo |
+| Command Z | Undo. With Shift, redo |
 | Command E | Export |
 | Command B | Split the scene at the playhead |
-| Command D | Duplicate |
-| Delete | Delete the picked scene or effect. With an element picked in the picture, hide it |
+| Command D | Duplicate the picked scene or effect |
+| Delete | Delete a scene or effect. A picked element is hidden |
 | Left, Right | One frame back or forward. With Shift, ten frames |
 | Up, Down | The scene before or after |
 | Home, End | The start or end of the video |
-| Arrow keys, with an element picked | Move it a little. With Shift, ten times as far |
-| Return, with a text picked | Change its words |
+| Option Command C | Copy the look of the picked element |
+| Option Command V | Paste that look on the picked element |
+| Arrows, element picked | Move it a little. With Shift, ten times as far |
+| Return, text picked | Change its words |
+| Command, dragging | Move freely, without snapping |
+| Arrows, 3D editor | Turn the camera, or move what is picked |
 | Escape | Let go of what is picked, or close the window on top |
-| Arrow keys in the 3D editor | Turn the camera, or move what is picked |
+| ? or Command / | Show this list |
+<!-- /auto -->
 
 The keys go to the terminal after you click in it. Click the picture or the timeline to use them for the video again.
 
@@ -337,6 +353,7 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio status                     the video, its scenes, and what is ready on this Mac
 ./studio check                      problems to fix before an export
 ./studio voice [SCENE ...] [--again]  record voice lines that changed
+./studio voice SCENE --take N       use an earlier take of an Expressive line
 ./studio music upbeat|calm          compose music as long as the video
 ./studio stills [SECONDS ...]       pictures side by side in .studio/sheet.jpg
 ./studio layouts                    build the scene layouts in scenes.blood

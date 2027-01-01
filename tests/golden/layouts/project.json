@@ -1,0 +1,90 @@
+{
+ "name": "Layouts",
+ "format": "9:16",
+ "fps": 30,
+ "brand": {
+  "background": "#103c2d",
+  "text": "#f3f7ee",
+  "accent": "#9be15d",
+  "font": "Bricolage Grotesque",
+  "bodyFont": "DM Sans",
+  "logo": ""
+ },
+ "captions": {
+  "on": false
+ },
+ "transition": "slide",
+ "scenes": [
+  {
+   "id": "one",
+   "layout": "title",
+   "duration": 1.5,
+   "text": {
+    "title": "Every layout once",
+    "subtitle": "Office waffle, final fjord"
+   }
+  },
+  {
+   "id": "two",
+   "layout": "media",
+   "duration": 1.5,
+   "media": "assets/card.png",
+   "transition": "wipe",
+   "text": {
+    "title": "A picture",
+    "subtitle": "that fills the frame"
+   }
+  },
+  {
+   "id": "three",
+   "layout": "list",
+   "duration": 2,
+   "transition": "fade",
+   "text": {
+    "title": "Three points"
+   },
+   "items": [
+    "First",
+    "Second one",
+    "The third is a longer point"
+   ]
+  },
+  {
+   "id": "four",
+   "layout": "quote",
+   "duration": 2,
+   "transition": "zoom",
+   "text": {
+    "quote": "It does what it says.",
+    "author": "A customer",
+    "stars": "5"
+   }
+  },
+  {
+   "id": "five",
+   "layout": "offer",
+   "duration": 2,
+   "transition": "rise",
+   "text": {
+    "title": "Today",
+    "price": "$29",
+    "note": "Until Sunday"
+   },
+   "items": [
+    "Beans",
+    "A cup"
+   ]
+  },
+  {
+   "id": "six",
+   "layout": "cta",
+   "duration": 3,
+   "transition": "cut",
+   "text": {
+    "title": "Save a seat",
+    "button": "Book now",
+    "contact": "example.com"
+   }
+  }
+ ]
+}

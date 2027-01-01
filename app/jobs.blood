@@ -379,6 +379,8 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
     for i in 0..a.jobs.all.len() { if a.jobs.all[i].id == id { at = .Some(i) } }
     match what {
         "voice" => { a.jobs.asking = false; let args: Vec<str> = ["voice"]; if !arg.is_empty() { args.push(arg.clone()); args.push("--again") }; a.start_job("voice", "Recording the voice", args) }
+        // One line that is new or changed.
+        "line" => a.start_job("voice", "Recording the voice", ["voice", arg.clone()])
         "stills" => a.start_job("stills", "Taking pictures", ["stills"])
         "export" => {
             if a.dir.is_empty() { a.warn("Open a video first."); return true }
@@ -441,6 +443,7 @@ const HELP: str = "Commands, all run in this folder:
   ./studio status                     the video, its scenes, and what is ready on this Mac
   ./studio check                      problems to fix before an export
   ./studio voice [SCENE ...] [--again]  record voice lines that changed
+  ./studio voice SCENE --take N       use an earlier take of an Expressive line
   ./studio music upbeat|calm          compose music as long as the video
   ./studio stills [SECONDS ...]       pictures side by side in .studio/sheet.jpg
   ./studio layouts                    build the scene layouts in scenes.blood
@@ -497,7 +500,7 @@ fn status_command(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, std.sys
     for s in d.scenes() {
         let at = ""
         for x in f.spans { if x.id == s { at = "${fixed(x.start, 2)} to ${fixed(x.end, 2)} s" } }
-        let voice = match voice_state(dir, d, s) { "ok" => "voice recorded", "stale" => "voice out of date", "missing" => "voice not recorded", _ => "no voice line" }
+        let voice = match voice_state(dir, d, s) { "ok" => { let n = takes_now(dir, d, s); let on = read_voice("$dir/voice/$s.json").take; let i: u64 = 0; for k in 0..n.len() { if n[k].n == on { i = k + 1 } }; if n.len() > 1 && i > 0 { "voice recorded, take $i of ${n.len()}" } else { "voice recorded" } }, "stale" => "voice out of date", "missing" => "voice not recorded", _ => "no voice line" }
         let shows = d.text("scenes/$s/media")
         tell("  $s: $at, ${d.text("scenes/$s/layout")}, $voice${if shows.is_empty() { "" } else { ", shows $shows" }}")
     }

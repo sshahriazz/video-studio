@@ -3,10 +3,10 @@
 namespace studio
 
 const BLOODSHOT_REPO: str = "https://github.com/anomalyco/bloodshot.git"
-const BLOODSHOT_SHA: str = "3cc86eb95600491312203a07ed86d6d83513bee6"
+const BLOODSHOT_SHA: str = "a4ad8321fb685638162e38f2cd6b572f6c2b6d7e"
 
 /// Set when this version of Bloodshot is complete. Another `.ready-` file there is from an older version of the app.
-const SHOT_READY: str = ".ready-3cc86eb95-studio1"
+const SHOT_READY: str = ".ready-a4ad8321f-studio1"
 
 /// One thing the app needs. `state` is `ready`, `missing`, `broken`, `optional` or `old`, which works but can be updated; `act` is `install`, `repair`,
 /// `update`, `remove`, `apple`, `guide`, `signin` or nothing. `size` is what it takes now and `expect` what it will take, in bytes.

@@ -1,0 +1,54 @@
+# Records a line with both voices of the app and has speech recognition read it back. The voices are several GB, so this is
+# not part of every build: it runs when the voice program changes, before a release, and when it is started by hand.
+name: Voices
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: ["files/voice.py", "app/cmd_voice.blood", "app/cmd_health.blood", "tools/golden.py", ".github/workflows/voices.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voices-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  voices:
+    name: Both voices
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get Bloodshot and the Blood compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/engine"; mkdir -p "$engine/bloodshot"; mkdir -m 700 "$engine/cache"; cd "$engine/bloodshot"
+          sha=$(sed -nE 's/^ *BLOODSHOT_SHA: ([0-9a-f]+).*/\1/p' "$GITHUB_WORKSPACE/.github/workflows/build.yml")
+          git init -q; git remote add origin https://github.com/anomalyco/bloodshot.git
+          git fetch -q --depth 1 origin "$sha"; git checkout -q "$sha"
+          ./scripts/bloodshot setup --no-oidn
+          echo "BLOOD=$(echo "$PWD"/.toolchain/blood*/bin/blood)" >> "$GITHUB_ENV"
+          echo "XDG_CACHE_HOME=$engine/cache" >> "$GITHUB_ENV"
+      # The voice needs neither the film engine nor ffmpeg, so they are left out and this takes minutes less.
+      - name: Pack the app without its film engine
+        run: |
+          mkdir -p files/bin; for t in film ffmpeg; do cp /usr/bin/true files/bin/$t; done
+          (cd app && "$BLOOD" pkg fetch)
+          ./pack.sh
+      - name: Record and listen
+        run: python3 tools/golden.py "build/Video Studio.app" --voices --keep "$RUNNER_TEMP/voices"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: voices-${{ github.run_number }}
+          path: ${{ runner.temp }}/voices
+          retention-days: 7
+          if-no-files-found: ignore

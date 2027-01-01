@@ -88,15 +88,24 @@ fn last_words(log: str) -> str needs { std.sys.Fs } {
     last
 }
 
-/// `voice [SCENE …] [--again]`
+/// `voice [SCENE …] [--again]`, or `voice SCENE --take N`
 pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let d = load_doc(dir)?
     let all = d.scenes()
     let again = false
     let ids: Vec<str> = []
+    if args.contains("--take") {
+        let n = if args.len() == 3 && args[1] == "--take" { std.num.parse_u64(args[2]) ?? 0 } else { 0 }
+        if n == 0 || !all.contains(args[0]) { fail Trouble { why: "Write the scene and the number of the take, such as: voice ${if all.is_empty() { "hook" } else { all[0] }} --take 2" } }
+        let have = takes_now(dir, d, args[0])
+        if n > have.len() { fail Trouble { why: if have.is_empty() { "${args[0]} has no other takes of these words in this voice." } else { "${args[0]} has takes 1 to ${have.len()}." } } }
+        if !use_take(dir, args[0], have[n - 1].n) { fail Trouble { why: "Take $n of ${args[0]} could not be put in place." } }
+        tell("${args[0]} now uses take $n of ${have.len()}, ${fixed(have[n - 1].dur, 1)} s")
+        return
+    }
     for a in args {
         if a == "--again" { again = true; continue }
-        if a.starts_with("-") { fail Trouble { why: "Unknown option $a. The only one is --again, which records the line in a new take." } }
+        if a.starts_with("-") { fail Trouble { why: "Unknown option $a. There are --again, which records a line in a new take, and --take N, which goes back to one." } }
         if !all.contains(a) { fail Trouble { why: "There is no scene called $a. ${if all.is_empty() { "This video has no scenes yet" } else { "Scenes: ${std.text.join(all, ", ")}" }}." } }
         ids.push(a.clone())
     }
@@ -136,12 +145,15 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
         for i in 0..todo.len() {
             tell_part(1.0 - after / all_letters, "Recording ${todo[i]}, ${i + 1} of ${todo.len()}${seconds_left(pace.letter * after)}")
             let from = std.sys.Clock.now()
+            // Each take of the Expressive voice is different, so the one that is there is kept beside the new one.
+            let kept = again && engine == "expressive" && voice_state(dir, d, todo[i]) == "ok" && keep_take(dir, todo[i]) > 0
             let dur = record_line(mut w, d, dir, todo[i], engine, seed)?
+            if kept { let _ = keep_take(dir, todo[i]) }
             // The first line also loads what the voice needs, so it says little about the next ones.
             if i > 0 || pace.letter <= 0.0 { pace.letter = (std.sys.Clock.now() - from).to_f64() / 1000000000.0 / std.num.max<f64>(letters[i], 1.0) }
             after -= letters[i]
             if in_job() { tell("%%made ${todo[i]}") }
-            tell("${todo[i]}: ${fixed(dur, 1)} s")
+            tell("${todo[i]}: ${fixed(dur, 1)} s${if kept { ", take ${takes_now(dir, d, todo[i]).len()}" } else { "" }}")
         }
         .None
     } catch { e => .Some(e) }

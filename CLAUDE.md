@@ -8,3 +8,6 @@
 - `engine-src/examples` and `backup/` are private and ignored by git. Keep them out.
 - Use the newest Bloodshot and Blood. Run `tools/update-bloodshot.sh ../bloodshot --check` when you start, and the same without `--check` to move to a newer one. Then compare exports and try a 3D shot.
 - Every colour of the interface is in `look()` in `app/core.blood`, once for light and once for dark. Look at changes in both: `VS_LOOK=dark` and `VS_LOOK=light` with `--shot`.
+- `tools/golden.py APP` compares small fixed videos with approved ones in `tests/golden`. When a change is meant to look or sound different, run it with `--approve`, look at the new pictures, and commit them with the change.
+- Before a release, also run `tools/golden.py APP --voices` and `--shot` on a Mac that has those parts. GitHub runs the voices by itself, in `voices.yml`, but not the 3D shot.
+- A new voice goes in `speakers()` in `app/voice_menu.blood`, and its sample is made with `tools/voice-samples.sh APP`. The list of keys is in `app/keys.blood`, which FEATURES.md copies.

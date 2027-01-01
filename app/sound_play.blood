@@ -69,7 +69,7 @@ fn sound_changed(mut a: App) needs { std.sys.Fs, std.sys.Process } {
     let p = sound_plan(a.res, a.dir, a.doc, a.film.spans, false)
     let loud = std.num.clamp<f64>(a.doc.num("mix/loudness", -14.0), -30.0, -8.0)
     let long = a.film.dur > SOUND_LONGEST && !p.pieces.is_empty()
-    let want = if p.pieces.is_empty() || long { "" } else { "{\"title\":\"\",\"width\":2,\"height\":2,\"fps\":30,\"dur\":${std.json.encode(a.film.dur)},\"brand\":{\"background\":\"\",\"text\":\"\",\"accent\":\"\",\"on_accent\":\"\",\"logo\":\"\",\"tracking\":0},\"fonts\":{\"display\":\"\",\"body\":\"\",\"bold\":\"\",\"more\":[]},\"captions\":false,\"files\":[],\"scenes\":[],\"loudness\":${std.json.encode(loud)},\"sound\":${std.json.encode(p.pieces)}}" }
+    let want = if p.pieces.is_empty() || long { "" } else { "{\"title\":\"${p.dates}\",\"width\":2,\"height\":2,\"fps\":30,\"dur\":${std.json.encode(a.film.dur)},\"brand\":{\"background\":\"\",\"text\":\"\",\"accent\":\"\",\"on_accent\":\"\",\"logo\":\"\",\"tracking\":0},\"fonts\":{\"display\":\"\",\"body\":\"\",\"bold\":\"\",\"more\":[]},\"captions\":false,\"files\":[],\"scenes\":[],\"loudness\":${std.json.encode(loud)},\"sound\":${std.json.encode(p.pieces)}}" }
     if want != a.sound.want { a.sound.want = want; a.sound.moved = a.now; a.sound.error = "" }
     if long && a.sound.error.is_empty() { a.sound.error = "This video is ${(a.film.dur / 60.0).to_u64()} minutes long. Sound is put together for up to ${(SOUND_LONGEST / 60.0).to_u64()} minutes. Check the scene lengths."; let why = a.sound.error.clone(); a.warn(why) }
     a.sound.todo = p.todo.clone(); a.sound.notes = p.notes.clone()

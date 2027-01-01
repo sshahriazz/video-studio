@@ -108,7 +108,7 @@ You need what users need, and Xcode's Command Line Tools for macOS 26. For ffmpe
 ```sh
 # 1. Bloodshot, at the version this app is made for. Its setup also brings the Blood compiler.
 git clone https://github.com/anomalyco/bloodshot.git ../bloodshot
-git -C ../bloodshot checkout 3cc86eb95600491312203a07ed86d6d83513bee6
+git -C ../bloodshot checkout a4ad8321fb685638162e38f2cd6b572f6c2b6d7e
 (cd ../bloodshot && ./scripts/bloodshot setup)
 
 # 2. The film engine
@@ -124,6 +124,7 @@ export BLOOD=$(echo "$PWD"/../bloodshot/.toolchain/blood*/bin/blood)
 (cd app && "$BLOOD" pkg fetch)     # the interface library, once
 ./pack.sh
 ./tools/smoke.sh "build/Video Studio.app"
+python3 tools/golden.py "build/Video Studio.app"   # compares small videos with the approved ones in tests/golden
 ```
 
 The result is `build/Video Studio.app`. An app you build yourself opens without the `xattr` command.

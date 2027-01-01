@@ -1,0 +1,185 @@
+/// Who speaks, and how: the voices with a sample of each, the speed, and the takes of one line.
+namespace studio
+
+/// A voice of the menu. `id` is what project.json stores as `voice/name`. Its samples are in `files/voices`.
+struct Speaker { id: str, name: str, about: str }
+fn speakers() -> Vec<Speaker> { [
+    Speaker { id: "af_heart", name: "Heart", about: "American woman, warm" }
+    Speaker { id: "af_bella", name: "Bella", about: "American woman, lively" }
+    Speaker { id: "am_michael", name: "Michael", about: "American man, calm" }
+    Speaker { id: "am_fenrir", name: "Fenrir", about: "American man, strong" }
+    Speaker { id: "bf_emma", name: "Emma", about: "British woman, clear" }
+    Speaker { id: "bm_george", name: "George", about: "British man, steady" }
+    Speaker { id: "hf_alpha", name: "Alpha", about: "Hindi, woman" }
+    Speaker { id: "hm_omega", name: "Omega", about: "Hindi, man" }
+    Speaker { id: "ef_dora", name: "Dora", about: "Spanish, woman" }
+    Speaker { id: "em_alex", name: "Alex", about: "Spanish, man" }
+    Speaker { id: "ff_siwis", name: "Siwis", about: "French, woman" }
+    Speaker { id: "if_sara", name: "Sara", about: "Italian, woman" }
+    Speaker { id: "pf_dora", name: "Dora", about: "Portuguese, woman" }
+] }
+
+/// Plays a short sound by itself, beside the video. A new one ends the one before.
+const HEAR: str = "pkill -F \"$$1\" -x afplay; afplay \"$$2\" & echo $$! >\"$$1\""
+fn hear(file: str) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let _ = try { std.sys.Fs.make_dir_all("${engines_dir()}/cache")?; true } catch { _ => false }
+    is_there(file) && sound_shell(HEAR, ["${engines_dir()}/cache/heard.pid", file.clone()])
+}
+fn App.performs(a: App) -> bool { a.doc.text("voice/engine") == "expressive" }
+fn speaks_english(id: str) -> bool { id.starts_with("a") || id.starts_with("b") }
+
+/// The voice of the whole video. Changing it makes every recorded line out of date, which Undo takes back.
+fn view_speaker(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    let w = a.side_w()
+    let now = if a.doc.text("voice/name").is_empty() { "af_heart" } else { a.doc.text("voice/name") }
+    pick_row(a, mut v, "voice/engine", "How it speaks", ["Fast", "Expressive"], ["fast", "expressive"], "fast")
+    wrapped(a.look, mut v, "how", if a.performs() { "Performs each line with feeling, in English. It takes about ten seconds a line, and you can record a line again until you like it." } else { "Clear and even, ready in a second or two. It says a line the same way every time." }, w, false)
+    if a.performs() {
+        if !speaks_english(now) { wrapped(a.look, mut v, "english", "Expressive speaks English only. Pick an English voice, or go back to Fast.", w, true) }
+        if a.health.seen is .Some(c) { for x in c.needs_of { if x.id == "expressive" && x.state != "ready" { wrapped(a.look, mut v, "need", "The first recording downloads this voice, ${gb(x.expect)}. That can take a while.", w, false) } } }
+    }
+    let open = a.side.list == "voice/name"
+    let shown = now.clone()
+    for s in speakers() { if s.id == now { shown = "${s.name}, ${s.about}" } }
+    v.col("who", ui.Box { gap: 4.0 }) { mut v =>
+        small(a.look, mut v, "l", "Voice")
+        let st = v.style(ui.Style { bg: .Some(k.field), hover_bg: .Some(k.chrome), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+        v.row("now", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, style: st }) { mut v =>
+            v.on_click(act("side.list", "voice/name"))
+            v.describe(0u8, "Voice")
+            plain(a.look, mut v, "n", shown)
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            v.icon("arrow", if open { "chevron.up" } else { "chevron.down" }, ui.Size { w: 12.0, h: 12.0 }, ui.IconSpec { pt_size: 9.0, weight: 2u8 })
+        }
+        if open {
+            let box_ = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(4.0, 4.0) })
+            v.col("all", ui.Box { style: box_ }) { mut v =>
+                for s in speakers() {
+                    if a.performs() && !speaks_english(s.id) { continue }
+                    let on = s.id == now
+                    v.row(s.id, ui.Box { align: .Center, gap: 4.0 }) { mut v =>
+                        let row = v.style(ui.Style { bg: if on { .Some(k.tint) } else { .None }, hover_bg: .Some(if on { k.tint } else { k.chrome }), radius: 4.0, pad: ui.Insets.xy(7.0, 5.0) })
+                        v.col("pick", ui.Box { w: .Fill, gap: 2.0, style: row }) { mut v =>
+                            v.on_click(act("side.choose", "voice/name|${s.id}"))
+                            plain(a.look, mut v, "n", s.name)
+                            small(a.look, mut v, "w", s.about)
+                        }
+                        side_small_button(a.look, mut v, "hear", "Hear this voice", "play.fill", act("side.hear", s.id))
+                    }
+                }
+            }
+        }
+    }
+    if !a.performs() { num_row(a, mut v, "voice/speed", "Speed of speech", 0.7, 1.4, 0.05, 1.0, "×") }
+    view_voice(a, mut v)
+}
+
+// ---------- takes
+
+/// One recording of a line. Every take of the Expressive voice is kept in `voice/takes/SCENE/N.wav` with its words in `N.json`;
+/// the one in use is also `voice/SCENE.wav`, which is what the film reads.
+@derive(Eq) pub struct Take { n: u64, key: str, dur: f64 }
+const TAKES_KEPT: u64 = 8
+fn read_voice(file: str) -> FkVoice needs { std.sys.Fs } { try { std.json.decode<FkVoice>(std.sys.Fs.read_text(file)?)? } catch { _ => FkVoice {} } }
+/// All takes of a scene's line, the oldest first. Some may be of other words or another voice.
+fn takes_of(dir: str, id: str) -> Vec<Take> needs { std.sys.Fs } {
+    let out: Vec<Take> = []
+    let folder = "$dir/voice/takes/$id"
+    for e in try { std.sys.Fs.list(folder)? } catch { _ => [] } {
+        if !e.name.ends_with(".json") { continue }
+        let n = std.num.parse_u64(e.name.replace(".json", "")) ?? 0
+        if n == 0 || !is_there("$folder/$n.wav") { continue }
+        let r = read_voice("$folder/$n.json")
+        let at = out.len()
+        while at > 0 && out[at - 1].n > n { at -= 1 }
+        let _ = try { out.insert(at, Take { n, key: r.key.clone(), dur: r.dur })?; true } catch { _ => false }
+    }
+    out
+}
+/// The takes that say what the scene says now, in the voice picked now.
+pub fn takes_now(dir: str, d: Doc, id: str) -> Vec<Take> needs { std.sys.Fs } {
+    let key = voice_key(d, d.text("scenes/$id/say"))
+    let out: Vec<Take> = []
+    for t in takes_of(dir, id) { if t.key == key { out.push(t.clone()) } }
+    out
+}
+fn take_file(from: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write("$to.part", std.sys.Fs.read(from)?)?; std.sys.Fs.rename("$to.part", to)? }
+/// Puts the recording in use among the takes. Returns its number.
+fn keep_take(dir: str, id: str) -> u64 needs { std.sys.Fs } {
+    let now = "$dir/voice/$id"
+    if !is_there("$now.wav") || !is_there("$now.json") { return 0 }
+    let r = read_voice("$now.json")
+    let all = takes_of(dir, id)
+    let last: u64 = 0
+    for t in all { if t.n == r.take && t.key == r.key { return t.n }; last = std.num.max<u64>(last, t.n) }
+    let n = last + 1
+    let folder = "$dir/voice/takes/$id"
+    let next = FkVoice { take: n, ..r }
+    let ok = try {
+        std.sys.Fs.make_dir_all(folder)?
+        take_file("$now.wav", "$folder/$n.wav")?
+        std.sys.Fs.write_atomic("$folder/$n.json", std.bytes.of_str(std.json.encode(next)).view_of())?
+        std.sys.Fs.write_atomic("$now.json", std.bytes.of_str(std.json.encode(next)).view_of())?
+        true
+    } catch { _ => false }
+    if !ok { return 0 }
+    // The oldest ones go, so a line tried many times does not fill the disk.
+    if all.len() + 1 > TAKES_KEPT { for i in 0..all.len() + 1 - TAKES_KEPT { for e in ["json", "wav"] { let _ = try { std.sys.Fs.remove("$folder/${all[i].n}.$e")?; true } catch { _ => false } } } }
+    n
+}
+/// Uses another take.
+pub fn use_take(dir: str, id: str, n: u64) -> bool needs { std.sys.Fs } {
+    let folder = "$dir/voice/takes/$id"
+    try { take_file("$folder/$n.wav", "$dir/voice/$id.wav")?; take_file("$folder/$n.json", "$dir/voice/$id.json")?; true } catch { _ => false }
+}
+/// Looks for the takes of the picked scene when something about them may have changed.
+fn tick_takes(mut a: App) needs { std.sys.Fs } {
+    if a.tab != 1 || a.scene.is_empty() { return }
+    let at = "${a.dir}/voice/${a.scene}.json"
+    let of = "${a.scene}|${a.doc.rev}|${if fk_stat(at) is .Some(s) { s.1 } else { 0 }}"
+    if of == a.side.takes_of { return }
+    a.side.takes_of = of
+    a.side.takes = takes_now(a.dir, a.doc, a.scene)
+    a.side.take = read_voice(at).take
+    a.dirty = true
+}
+/// Under a scene's line: record it, hear it, and choose among the takes.
+fn view_line_voice(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    if a.doc.text(a.of_scene("say")).trim().is_empty() || !a.doc.text(a.of_scene("voiceFile")).is_empty() { return }
+    let state = ""
+    for s in a.film.spans { if s.id == a.scene { state = s.voice.clone() } }
+    v.row("line-voice", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        small(a.look, mut v, "t", if a.busy("voice") { "Recording the voice" } else if state == "ok" { "Recorded" } else if state == "stale" { "Changed since it was recorded" } else { "Not recorded" })
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        if state == "ok" { push_button(a.look, mut v, "hear", "Hear it", .Ghost, act("side.hear", "line")) }
+        if !a.busy("voice") {
+            if state != "ok" { push_button(a.look, mut v, "rec", "Record", .Secondary, act("jobs.line", a.scene)) }
+            else if a.performs() { push_button(a.look, mut v, "again", "Another take", .Secondary, act("jobs.voice", a.scene)) }
+        }
+    }
+    if a.side.takes.len() < 2 { return }
+    v.row("takes", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+        small(a.look, mut v, "l", "Take")
+        for i in 0..a.side.takes.len() {
+            let t = a.side.takes[i].clone()
+            let on = t.n == a.side.take && state == "ok"
+            let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), radius: 5.0, pad: ui.Insets.zero() })
+            v.button_box("t${t.n}", "${i + 1}", .Fixed { pt: 26.0 }, .Fixed { pt: 24.0 }, st, act("side.take", "${t.n}"))
+            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "Take ${i + 1}, ${fixed(t.dur, 1)} seconds")
+        }
+    }
+}
+/// `side.hear|VOICE` or `side.hear|line`, and `side.take|N`, which uses a take and plays it.
+fn do_voice(mut a: App, what: str, arg: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    a.playing = false
+    let line = "${a.dir}/voice/${a.scene}.wav"
+    if what == "take" {
+        if !use_take(a.dir, a.scene, std.num.parse_u64(arg) ?? 0) { a.warn("That take is no longer there."); a.side.takes_of = ""; return }
+        a.film.rev = std.u64.MAX
+        a.side.takes_of = ""
+    }
+    let file = if what == "take" || arg == "line" { line } else { "${a.res}/voices/$arg-${if a.performs() { "expressive" } else { "fast" }}.m4a" }
+    if !hear(file) { a.warn("That sound could not be played.") }
+}

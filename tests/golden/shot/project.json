@@ -1,0 +1,26 @@
+{
+ "name": "Shot",
+ "format": "16:9",
+ "fps": 30,
+ "brand": {
+  "background": "#103c2d",
+  "text": "#f3f7ee",
+  "accent": "#9be15d",
+  "font": "Bricolage Grotesque",
+  "bodyFont": "DM Sans",
+  "logo": ""
+ },
+ "captions": {
+  "on": false
+ },
+ "scenes": [
+  {
+   "id": "one",
+   "layout": "title",
+   "duration": 1,
+   "text": {
+    "title": "3D"
+   }
+  }
+ ]
+}
