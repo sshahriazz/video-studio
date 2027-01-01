@@ -506,12 +506,17 @@ fn l3_open(res: str, dir: str, name: str, clean: bool) -> bool needs { std.sys.F
     cmd.args = ["-c", "log=\"$$1\"; shift; exec \"$$@\" 2>\"$$log\"", "sh", "$at/log.txt", film, "--session", "--size", "${w}x$h"]
     cmd.cwd = root.clone()
     cmd.env = .Some(tool_env(res, env))
-    let io = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "The 3D shot could not be started." } }
+    // Held for as long as the shot holds its memory. Big work takes its own turn first and then waits for this one, so
+    // looking for a rival comes after taking it: one of the two always sees the other.
+    let held = try { std.sys.Fs.lock_path_within(shot_lock(), std.time.seconds(30))? } catch { _ => fail Trouble { why: "Another 3D shot is still open. Close it, then try again." } }
+    if !l3_rival().is_empty() { held.release(); return true }
+    let io = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => { held.release(); fail Trouble { why: "The 3D shot could not be started." } } }
     let kid = L3Kid { io: move io, got: std.bytes.Bytes.new() }
     let bad: Option<Trouble> = .None
     let again = try { l3_serve(mut kid, dir, name, src, state, times)? } catch { e => { bad = .Some(e); false } }
     let L3Kid { io: last, got: _ } = move kid
     last.abort()
+    held.release()
     if bad is .Some(e) {
         if !e.why.is_empty() { fail e }
         // It ended by itself: its last words say why.

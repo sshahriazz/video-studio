@@ -154,6 +154,8 @@ fn is_heavy(cmd: str) -> bool { match cmd { "export" | "clip" | "clip-check" | "
 fn is_quick(cmd: str) -> bool { cmd == "voice" || cmd == "import" }
 fn heavy_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/busy.lock" }
 fn quick_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/quick.lock" }
+/// Held by the 3D shot that is open in the editor.
+fn shot_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/shot.lock" }
 /// About how many MB a command takes together with what it starts, as measured. A 3D shot can take all there is.
 fn takes_mb(cmd: str) -> u64 { match cmd { "" => 0, "export" => 2000, "layouts" => 1600, "voice" => 1300, "import" => 1000, _ => 4096 } }
 /// True when a quick command fits beside the big one that works now.
@@ -186,6 +188,11 @@ fn heavy_turn(res: str, cmd: str) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs,
     match try { std.sys.Fs.try_lock_path(quick_lock())? } catch { _ => Option<std.sys.Fs.Lock>.None } {
         .Some(l) => l.release()
         .None => { tell("$WAITS the voice recording or adding files is done, to save memory"); match wait_for(quick_lock()) { .Some(l) => l.release(), .None => {} } }
+    }
+    // An open 3D shot sees that this work wants the memory, and closes.
+    match try { std.sys.Fs.try_lock_path(shot_lock())? } catch { _ => Option<std.sys.Fs.Lock>.None } {
+        .Some(l) => l.release()
+        .None => { tell("$WAITS the open 3D shot is put away, to save memory"); match wait_for(shot_lock()) { .Some(l) => l.release(), .None => {} } }
     }
     if cmd != "voice-expressive" { close_voice(res) }
     move got
