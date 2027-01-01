@@ -632,6 +632,13 @@
     "data": {
      "type": "object",
      "description": "Anything that a layout of your own reads"
+    },
+    "move": {
+     "type": "object",
+     "description": "Movement over time, by element, such as text.title",
+     "additionalProperties": {
+      "$ref": "#/$defs/move"
+     }
     }
    },
    "additionalProperties": false,
@@ -639,6 +646,59 @@
     "id",
     "layout"
    ]
+  },
+  "move": {
+   "type": "array",
+   "description": "Points in time, in order. Between two points the element goes from one to the other",
+   "items": {
+    "type": "object",
+    "properties": {
+     "at": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 600,
+      "description": "Seconds from the start of the scene"
+     },
+     "x": {
+      "type": "number",
+      "minimum": -300,
+      "maximum": 300,
+      "description": "Percent of the frame to the right, on top of its place"
+     },
+     "y": {
+      "type": "number",
+      "minimum": -300,
+      "maximum": 300,
+      "description": "Percent of the frame down, on top of its place"
+     },
+     "s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 20,
+      "description": "Times its usual size"
+     },
+     "turn": {
+      "type": "number",
+      "minimum": -3600,
+      "maximum": 3600,
+      "description": "Degrees"
+     },
+     "opacity": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Times its usual opacity"
+     },
+     "even": {
+      "type": "boolean",
+      "description": "Come to this point at an even speed instead of a soft one"
+     }
+    },
+    "required": [
+     "at"
+    ],
+    "additionalProperties": false
+   }
   }
  }
 }

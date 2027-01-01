@@ -1,0 +1,196 @@
+/// Movement over time: an element moves, grows, turns or fades between points in time.
+///
+/// `scenes/ID/move/KEY` is a list of points. Each has `at`, in seconds from the start of the scene, and what the element
+/// is like then on top of its usual place and look: `x` and `y` in percent of the frame, `s`, `turn` and `opacity`.
+/// Before the first point it is as there, after the last one it stays. `even` comes to a point at an even speed; without
+/// it the movement starts and ends softly. The engine works it out the same way, in `SceneFile.moved`.
+namespace studio
+
+@derive(Copy) struct MovePoint { at: f64 = 0.0, x: f64 = 0.0, y: f64 = 0.0, s: f64 = 1.0, turn: f64 = 0.0, opacity: f64 = 1.0, even: bool = false }
+fn move_read(v: std.json.Value) -> Vec<MovePoint> {
+    let out: Vec<MovePoint> = []
+    match v {
+        .List { items } => for i in 0..items.len() {
+            let p = items[i].clone()
+            if !p.is_object() { continue }
+            out.push(MovePoint { at: fk_num(p, "at", 0.0), x: fk_num(p, "x", 0.0), y: fk_num(p, "y", 0.0), s: fk_num(p, "s", 1.0), turn: fk_num(p, "turn", 0.0), opacity: fk_num(p, "opacity", 1.0), even: fk_flag(p, "even", false) })
+        }
+        _ => {}
+    }
+    // Written by hand they may be in any order.
+    for i in 1..out.len() { let j = i; while j > 0 && out[j].at < out[j - 1].at { let t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; j -= 1 } }
+    out
+}
+/// Only what differs from the usual is written, so project.json stays easy to read.
+fn move_write(all: Vec<MovePoint>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for p in all {
+        let o = std.json.object()
+        let put: Vec<(str, f64, f64)> = [("x", p.x, 0.0), ("y", p.y, 0.0), ("s", p.s, 1.0), ("turn", p.turn, 0.0), ("opacity", p.opacity, 1.0)]
+        o.push("at", std.json.Value.from_f64(sg_round(p.at)))
+        for q in put { if sg_round(q.1) != q.2 { o.push(q.0, std.json.Value.from_f64(sg_round(q.1))) } }
+        if p.even { o.push("even", std.json.Value.Bool { value: true }) }
+        out.push(o.finish())
+    }
+    json_list(out)
+}
+/// What the element is like at a moment.
+fn move_at(all: Vec<MovePoint>, t: f64) -> MovePoint {
+    if all.is_empty() { return MovePoint { at: t } }
+    if t <= all[0].at { return MovePoint { at: t, ..all[0] } }
+    for i in 1..all.len() {
+        if t >= all[i].at { continue }
+        let (p, q) = (all[i - 1], all[i])
+        let k = (t - p.at) / std.num.max<f64>(q.at - p.at, 0.001)
+        if !q.even { k = k * k * (3.0 - 2.0 * k) }
+        return MovePoint { at: t, x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, s: p.s + (q.s - p.s) * k, turn: p.turn + (q.turn - p.turn) * k, opacity: p.opacity + (q.opacity - p.opacity) * k, even: q.even }
+    }
+    MovePoint { at: t, even: false, ..all[all.len() - 1] }
+}
+/// Two movements at once: the points of both, each with what the other does at that moment.
+fn move_join(a: Vec<MovePoint>, b: Vec<MovePoint>) -> Vec<MovePoint> {
+    if a.is_empty() { return b.clone() }
+    let out: Vec<MovePoint> = []
+    for (one, two) in [(a.clone(), b.clone()), (b.clone(), a.clone())] {
+        for p in one {
+            let have = false
+            for o in out { if sg_abs(o.at - p.at) < 0.02 { have = true } }
+            if have { continue }
+            let q = move_at(two, p.at)
+            out.push(MovePoint { at: p.at, x: p.x + q.x, y: p.y + q.y, s: p.s * q.s, turn: p.turn + q.turn, opacity: p.opacity * q.opacity, even: p.even || q.even })
+        }
+    }
+    for i in 1..out.len() { let j = i; while j > 0 && out[j].at < out[j - 1].at { let t = out[j]; out[j] = out[j - 1]; out[j - 1] = t; j -= 1 } }
+    out
+}
+/// The movements to start from, with whether each also suits a picture that fills the frame.
+fn move_names() -> Vec<(str, str, bool)> { [
+    ("zoomin", "Slow zoom in", true), ("zoomout", "Slow zoom out", true), ("left", "Drift left", true), ("right", "Drift right", true)
+    ("fadein", "Fade in", true), ("fadeout", "Fade out", true), ("fromleft", "In from the left", false), ("fromright", "In from the right", false)
+    ("drop", "Drop in", false), ("outright", "Out to the right", false), ("pulse", "Pulse here", true), ("spin", "Turn once", false)
+] }
+/// `long` is the scene's length and `t` the playhead, both in seconds of the scene.
+fn move_made(name: str, full: bool, long: f64, t: f64) -> Vec<MovePoint> {
+    let z = if full { 1.12 } else { 1.0 }
+    let d = if full { 5.0 } else { 3.0 }
+    match name {
+        "zoomin" => [MovePoint {}, MovePoint { at: long, s: 1.12, even: true }]
+        "zoomout" => [MovePoint { s: 1.12 }, MovePoint { at: long, even: true }]
+        "left" => [MovePoint { x: d, s: z }, MovePoint { at: long, x: -d, s: z, even: true }]
+        "right" => [MovePoint { x: -d, s: z }, MovePoint { at: long, x: d, s: z, even: true }]
+        "fadein" => [MovePoint { opacity: 0.0 }, MovePoint { at: 0.5 }]
+        "fadeout" => [MovePoint { at: std.num.max<f64>(long - 0.6, 0.0) }, MovePoint { at: long, opacity: 0.0 }]
+        "fromleft" => [MovePoint { x: -100.0 }, MovePoint { at: 0.6 }]
+        "fromright" => [MovePoint { x: 100.0 }, MovePoint { at: 0.6 }]
+        "drop" => [MovePoint { y: -100.0 }, MovePoint { at: 0.6 }]
+        "outright" => [MovePoint { at: std.num.max<f64>(long - 0.5, 0.0) }, MovePoint { at: long, x: 100.0 }]
+        "spin" => [MovePoint {}, MovePoint { at: std.num.min<f64>(long, 1.2), turn: 360.0 }]
+        "pulse" => { let m = std.num.clamp<f64>(t, 0.25, std.num.max<f64>(long - 0.25, 0.25)); [MovePoint { at: m - 0.25 }, MovePoint { at: m, s: 1.15 }, MovePoint { at: m + 0.25 }] }
+        _ => []
+    }
+}
+
+// ---------- in the app
+
+fn App.of_move(a: App) -> str { "scenes/${a.scene}/move/${a.key}" }
+/// The start and the length of a scene.
+fn App.scene_time(a: App, id: str) -> (f64, f64) { for s in a.film.spans { if s.id == id { return (s.start, s.end - s.start) } }; (0.0, 3.0) }
+/// The point whose settings are shown.
+fn App.move_point(a: App) -> u64 { if a.side.point_of == a.of_move() { a.side.point } else { 0 } }
+fn view_movement(a: App, mut v: ui.View<Msg>) {
+    if a.key == "captions" { return }
+    let k = a.look.clone()
+    let all = move_read(a.doc.get(a.of_move()))
+    let full = a.side_full()
+    let many = a.pick_count() > 1
+    let (_, long) = a.scene_time(a.scene)
+    side_section(a, mut v, "movement", "Movement", !all.is_empty()) { mut v =>
+        if all.is_empty() { small(a.look, mut v, "why", "Moves, grows, turns or fades over time. Start from one of these, or add points of your own.") }
+        if all.is_empty() || side_has(a.side.folds, "move-add") {
+            let names: Vec<(str, str)> = []
+            for n in move_names() { if n.2 || !full { names.push((n.0.clone(), n.1.clone())) } }
+            v.col("names", ui.Box { gap: 6.0 }) { mut v =>
+                for i in 0..(names.len() + 1) / 2 {
+                    v.row_ix(i, ui.Box { gap: 6.0 }) { mut v =>
+                        for j in i * 2..std.num.min<u64>(i * 2 + 2, names.len()) { push_button(a.look, mut v, names[j].0, names[j].1, .Secondary, act("side.move", "add|${names[j].0}")) }
+                    }
+                }
+            }
+        }
+        v.row("more", ui.Box { gap: 8.0 }) { mut v =>
+            if !many { push_button(a.look, mut v, "here", "Add a point here", .Ghost, act("side.move", "here")) }
+            if !all.is_empty() { push_button(a.look, mut v, "fold", if side_has(a.side.folds, "move-add") { "Less" } else { "More" }, .Ghost, act("side.fold", "move-add")); push_button(a.look, mut v, "none", "Stand still", .Ghost, act("side.move", "none")) }
+        }
+        if all.is_empty() { return }
+        if many { small(a.look, mut v, "one", "Pick one element to change its points."); return }
+        let on = std.num.min<u64>(a.move_point(), all.len() - 1)
+        for r in 0..(all.len() + 4) / 5 { v.row_at("points", r, ui.Box { gap: 4.0 }) { mut v =>
+            for i in r * 5..std.num.min<u64>(r * 5 + 5, all.len()) {
+                let st = v.style(ui.Style { bg: .Some(if i == on { k.tint } else { k.field }), hover_bg: .Some(if i == on { k.tint } else { k.chrome }), border: .Some(if i == on { k.accent } else { k.line }), border_w: 1.0, color: .Some(if i == on { k.accent } else { k.ink }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) })
+                v.button_box("p$i", "${fixed(all[i].at, 1)} s", .Hug, .Fixed { pt: 24.0 }, st, act("side.move", "pick|$i"))
+                v.describe(if i == on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "Point ${i + 1}, at ${fixed(all[i].at, 1)} seconds")
+            }
+        } }
+        let at = "${a.of_move()}/$on"
+        let (low, high) = (if on > 0 { all[on - 1].at + 0.05 } else { 0.0 }, if on + 1 < all.len() { all[on + 1].at - 0.05 } else { std.num.max<f64>(long, all[on].at) })
+        v.col("point", ui.Box { gap: 12.0 }) { mut v =>
+            num_row(a, mut v, "$at/at", "Time", low, std.num.max<f64>(high, low + 0.05), 0.05, 0.0, " s")
+            num_row(a, mut v, "$at/x", "Left or right", if full { -25.0 } else { -120.0 }, if full { 25.0 } else { 120.0 }, 1.0, 0.0, "%")
+            num_row(a, mut v, "$at/y", "Up or down", if full { -25.0 } else { -120.0 }, if full { 25.0 } else { 120.0 }, 1.0, 0.0, "%")
+            num_row(a, mut v, "$at/s", "Size", if full { 1.0 } else { 0.1 }, 3.0, 0.05, 1.0, "×")
+            if !full { num_row(a, mut v, "$at/turn", "Turn", -360.0, 360.0, 5.0, 0.0, "°") }
+            num_row(a, mut v, "$at/opacity", "Opacity", 0.0, 1.0, 0.05, 1.0, "")
+            if on > 0 { side_flag(a, mut v, "$at/even", "Even speed up to here", false) }
+            if full { small(a.look, mut v, "edge", "A full picture never shows its edges, so it needs some size before it can move.") }
+            v.row("x", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Take out this point", .Ghost, act("side.move", "drop|$on")) }
+        }
+    }
+}
+/// `side.move|add|NAME`, `here`, `pick|N`, `drop|N` and `none`.
+fn do_movement(mut a: App, arg: str) {
+    let ps = side_split(arg)
+    let path = a.of_move()
+    if a.key.is_empty() || a.key == "captions" { a.say("Pick something in the picture first."); return }
+    let (start, long) = a.scene_time(a.scene)
+    let t = std.num.clamp<f64>(a.t - start, 0.0, long)
+    let all = move_read(a.doc.get(path))
+    match ps[0] {
+        "add" => {
+            let out: Vec<(str, std.json.Value)> = []
+            for x in a.picks() {
+                let at = "scenes/${x.0}/move/${x.1}"
+                let made = move_made(ps[1], a.fills(x.0, x.1), a.scene_time(x.0).1, t)
+                if made.is_empty() { return }
+                out.push((at, move_write(move_join(move_read(a.doc.get(at)), made))))
+            }
+            a.doc.set_all(out, "", a.now)
+            a.side.point = 0; a.side.point_of = path
+            a.say("Play the scene to see it move.")
+        }
+        "here" => {
+            for i in 0..all.len() { if sg_abs(all[i].at - t) < 0.04 { a.side.point = i; a.side.point_of = path; a.say("There is a point here already."); return } }
+            let n: u64 = 0
+            let out: Vec<MovePoint> = []
+            let new = move_at(all, t)
+            for p in all { if p.at < t { n += 1; out.push(p) } }
+            out.push(new)
+            for p in all { if p.at >= t { out.push(p) } }
+            a.doc.set_all([(path.clone(), move_write(out))], "", a.now)
+            a.side.point = n; a.side.point_of = path
+        }
+        "pick" => {
+            a.side.point = side_num(ps[1]).to_u64(); a.side.point_of = path
+            a.playing = false
+            if a.side.point < all.len() { a.t = std.num.clamp<f64>(start + all[a.side.point].at, start, start + std.num.max<f64>(long - 0.04, 0.0)) }
+        }
+        "drop" => {
+            let n = side_num(ps[1]).to_u64()
+            let out: Vec<MovePoint> = []
+            for i in 0..all.len() { if i != n { out.push(all[i]) } }
+            if out.is_empty() { a.doc.drop(path, a.now) } else { a.doc.set_all([(path.clone(), move_write(out))], "", a.now) }
+            a.side.point = if n > 0 { n - 1 } else { 0 }; a.side.point_of = path
+        }
+        "none" => a.unset(path)
+        _ => a.warn("Nothing answers to side.move $arg")
+    }
+}

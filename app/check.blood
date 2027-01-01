@@ -59,7 +59,7 @@ fn schema_look(all: std.json.Value, rule: std.json.Value, v: std.json.Value, pat
 fn schema_issue(code: str, level: str, path: str, message: str, fix: str) -> Issue {
     let p = path.split("/")
     let scene = if p.len() > 1 && p[0] == "scenes" { p[1].clone() } else { "" }
-    let key = if p.len() > 3 && (p[2] == "fx" || p[2] == "place") { p[3].clone() } else if p.len() > 3 && p[2] == "text" { "text.${p[3]}" } else { "" }
+    let key = if p.len() > 3 && (p[2] == "fx" || p[2] == "place" || p[2] == "move") { p[3].clone() } else if p.len() > 3 && p[2] == "text" { "text.${p[3]}" } else { "" }
     Issue { code: code.clone(), level: level.clone(), scene, key, path: path.clone(), message: message.clone(), fix: fix.clone() }
 }
 fn schema_number(n: f64) -> str { let s = fixed(n, 2); while s.contains(".") && (s.ends_with("0") || s.ends_with(".")) { let dot = s.ends_with("."); s = s[0..s.len() - 1].clone(); if dot { break } }; s }

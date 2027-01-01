@@ -55,3 +55,12 @@ test "several scenes move, are copied and are deleted together" {
         assert pick_test_order(a) == "abcd"
     }
 }
+test "a movement goes softly or evenly from point to point, two are joined, and only what is unusual is written" {
+    let all = move_read(try { std.json.Value.parse("[{\"at\":2,\"x\":10,\"even\":true},{\"at\":0},{\"at\":4,\"s\":2}]")? } catch { _ => std.json.Value.Null })
+    assert all.len() == 3 && all[0].at == 0.0
+    assert move_at(all, 1.0).x == 5.0 && move_at(all, 0.5).x == 2.5
+    assert move_at(all, 3.0).s == 1.5 && move_at(all, 2.5).s < 1.2 && move_at(all, 9.0).s == 2.0 && move_at(all, 9.0).x == 0.0
+    let both = move_join(move_made("zoomin", false, 4.0, 0.0), move_made("fadeout", false, 4.0, 0.0))
+    assert both.len() == 3 && both[1].at == 3.4 && both[1].opacity == 1.0 && both[1].s > 1.09 && both[2].opacity == 0.0 && both[2].s == 1.12
+    assert move_write(move_made("fadein", true, 3.0, 0.0)).encode() == "[{\"at\":0.0,\"opacity\":0.0},{\"at\":0.5}]"
+}

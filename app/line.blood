@@ -223,6 +223,11 @@ fn line_scene_view(a: App, mut v: ui.View<Msg>, i: u64) {
             let hot = a.line.hover == "head/${s.id}/$i" || (a.line.grab.kind == "head" && a.line.grab.id == s.id)
             line_put(mut v, "head", 4.0, tall * 0.5 - 9.0, 4.0, 18.0, ui.Style { bg: .Some(if hot { k.accent } else { k.soft.with_alpha(0.45) }), radius: 2.0 }) { mut v => let _ = v }
         }
+        // The points of the picked element's movement.
+        if !a.key.is_empty() && a.is_picked(s.id, a.key) {
+            let n = 0u64
+            for p in move_read(a.doc.get("scenes/${s.id}/move/${a.key}")) { let at = p.at * a.line.pps - cut; if at >= 0.0 && at < w - 4.0 { line_put(mut v, "m$n", std.num.max<f64>(at - 3.0, 1.0), tall - 8.0, 5.0, 5.0, ui.Style { bg: .Some(k.accent), radius: 2.5 }) { mut v => let _ = v } }; n += 1 }
+        }
         let hot = a.line.hover == "edge/${s.id}/$i" || (a.line.grab.kind == "edge" && a.line.grab.id == s.id)
         if hot { line_put(mut v, "edge", w - 8.0, 6.0, 3.0, tall - 12.0, ui.Style { bg: .Some(k.accent), radius: 1.5 }) { mut v => let _ = v } }
     }

@@ -55,6 +55,9 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 
 @derive(std.Json) struct FkPair { pub k: str, pub v: str }
 @derive(std.Json) struct FkPlace { pub k: str, pub x: f64, pub y: f64, pub s: f64, pub px: f64, pub py: f64, pub aim: bool }
+/// One point of a movement, `at` seconds into the scene, and a movement with its points in order.
+@derive(std.Json) struct FkPoint { pub at: f64, pub x: f64, pub y: f64, pub s: f64, pub turn: f64, pub opacity: f64, pub even: bool }
+@derive(std.Json) struct FkMove { pub k: str, pub points: Vec<FkPoint> }
 @derive(std.Json) struct FkFx {
     pub opacity: f64, pub turn: f64, pub blur: f64, pub glow: f64, pub shadow: f64, pub round: f64
     pub exposure: f64, pub contrast: f64, pub saturation: f64, pub warmth: f64, pub tint: f64, pub key: f64, pub key_edge: f64, pub hidden: bool
@@ -64,7 +67,7 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 @derive(std.Json) struct FkScene {
     pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64, pub media: str, pub media_start: f64, pub captions: bool
     pub speed: f64, pub freeze: f64, pub transition_len: f64, pub vignette: f64, pub grain: f64
-    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>
+    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>, pub moves: Vec<FkMove>
 }
 @derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64 }
 @derive(std.Json) struct FkFonts { pub display: str, pub body: str, pub bold: str, pub more: Vec<str> }
@@ -288,6 +291,18 @@ fn fk_places(v: std.json.Value) -> Vec<FkPlace> {
     }
     out
 }
+fn fk_moves(v: std.json.Value) -> Vec<FkMove> {
+    let out: Vec<FkMove> = []
+    match v {
+        .Object { keys, values } => for i in 0..keys.len() {
+            let points: Vec<FkPoint> = []
+            for p in move_read(values[i]) { points.push(FkPoint { at: p.at, x: p.x, y: p.y, s: p.s, turn: p.turn, opacity: p.opacity, even: p.even }) }
+            if !points.is_empty() { out.push(FkMove { k: keys[i].clone(), points }) }
+        }
+        _ => {}
+    }
+    out
+}
 fn fk_styles(mut s: FilmState, res: str, dir: str, place: str, v: std.json.Value, mut more: Vec<str>) -> Vec<FkStyle> needs { std.sys.Fs, std.sys.Process } {
     let out: Vec<FkStyle> = []
     match v {
@@ -448,7 +463,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
                 id, layout, transition: fk_or(sc, "transition", usual), start: span.start, end: span.end
                 media, media_start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), captions: fk_flag(sc, "captions", true)
                 speed: std.num.clamp<f64>(fk_num(sc, "speed", 1.0), 0.05, 20.0), freeze: fk_num(sc, "freeze", -1.0), transition_len: std.num.clamp<f64>(fk_num(sc, "transitionLen", 0.45), 0.05, 3.0)
-                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone(), shown: fk_shown(said, caps)
+                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone(), shown: fk_shown(said, caps), moves: fk_moves(fk_sub(sc, "move"))
             })
             s.words.push(said)
             s.spans.push(span)

@@ -260,7 +260,7 @@ fn sg_input(a: App, e: ui.InputEvent) -> ui.Reply<Msg> {
 // ---------- the picked element's controls
 
 fn App.stage_hidden(a: App) -> bool { a.doc.flag(a.of_key("hidden"), false) }
-fn App.stage_touched(a: App) -> bool { a.key == "captions" && (a.doc.has("captions/place/captions") || a.doc.has("captions/fx/captions")) || a.key != "captions" && (a.doc.has("scenes/${a.scene}/place/${a.key}") || a.doc.has("scenes/${a.scene}/fx/${a.key}")) }
+fn App.stage_touched(a: App) -> bool { a.key == "captions" && (a.doc.has("captions/place/captions") || a.doc.has("captions/fx/captions")) || a.key != "captions" && (a.doc.has("scenes/${a.scene}/place/${a.key}") || a.doc.has("scenes/${a.scene}/move/${a.key}") || a.doc.has("scenes/${a.scene}/fx/${a.key}")) }
 fn App.stage_is_text(a: App) -> bool { if a.stage_seen() is .Some(s) { s.kind == "text" } else { a.key.starts_with("text.") || a.key.starts_with("items.") || a.key == "captions" } }
 fn sg_panel(k: Look, mut v: ui.View<Msg>) -> ui.StyleId { let k = k; v.style(ui.Style { bg: .Some(k.panel), border: .Some(k.line), border_w: 1.0, radius: 10.0 }) }
 /// Beside the picture, level with the element.

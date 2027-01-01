@@ -36,6 +36,22 @@ pub fn no_layouts(_f: Film, _s: SceneFile, _n: Now, mut _p: Pen) -> bool { false
 
 fn SceneFile.fx(s: SceneFile, key: str) -> Option<Style> { for x in s.style { if x.k == key { return .Some(x.clone()) } }; .None }
 fn SceneFile.placed(s: SceneFile, key: str) -> Option<Place> { for x in s.place { if x.k == key { return .Some(x.clone()) } }; .None }
+/// What an element's movement adds `t` seconds into the scene.
+fn SceneFile.moved(s: SceneFile, key: str, t: f64) -> Option<Point> {
+    for m in s.moves {
+        if m.k != key || m.points.len() == 0 { continue }
+        if t <= m.points[0].at { return .Some(m.points[0]) }
+        for i in 1..m.points.len() {
+            if t >= m.points[i].at { continue }
+            let (p, q) = (m.points[i - 1], m.points[i])
+            let k = (t - p.at) / std.num.max<f64>(q.at - p.at, 0.001)
+            if !q.even { k = k * k * (3.0 - 2.0 * k) }
+            return .Some(Point { at: t, x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, s: p.s + (q.s - p.s) * k, turn: p.turn + (q.turn - p.turn) * k, opacity: p.opacity + (q.opacity - p.opacity) * k })
+        }
+        return .Some(m.points[m.points.len() - 1])
+    }
+    .None
+}
 /// The scene and its change, worked out once and used by the picture and by the editor.
 struct Shot { scene: u64, now: Now, pose: Pose, wipe: f32 }
 fn Film.shots(f: Film, t: f32) -> Vec<Shot> {
@@ -92,6 +108,15 @@ fn Film.pose(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot) -> Pose {
     if s.placed(e.key) is .Some(at) {
         let k = at.s.to_f32()
         out = out.then(if at.aim { about(r.x + r.w * at.px.to_f32() / 100.0, r.y + r.h * at.py.to_f32() / 100.0, k, 0.0, 0.0, 0.0, 1.0) } else { about(cx, cy, k, 0.0, f.w * at.x.to_f32() / 100.0, f.h * at.y.to_f32() / 100.0, 1.0) })
+    }
+    if s.moved(e.key, shot.now.t.to_f64()) is .Some(m) {
+        let (k, dx, dy, a) = (m.s.to_f32(), f.w * m.x.to_f32() / 100.0, f.h * m.y.to_f32() / 100.0, clamp01(m.opacity.to_f32()))
+        if match e.what { What.Picture { full, .. } => full, _ => false } {
+            // A picture that fills the frame never shows its edges.
+            k = std.num.max<f32>(k, 1.0)
+            let (mx, my) = (f.w * (k - 1.0) * 0.5, f.h * (k - 1.0) * 0.5)
+            out = out.then(about(f.w * 0.5, f.h * 0.5, k, 0.0, std.num.clamp<f32>(dx, 0.0 - mx, mx), std.num.clamp<f32>(dy, 0.0 - my, my), a))
+        } else { let c = out.point(cx, cy); out = out.then(about(c.0, c.1, std.num.max<f32>(k, 0.0), m.turn.to_f32(), dx, dy, a)) }
     }
     let x = if s.fx(e.key) is .Some(own) { e.look.with(own.fx) } else { e.look }
     let o = out.point(cx, cy)
