@@ -1,0 +1,3 @@
+/// Stands in for a project's own layouts until `build-project.sh` puts them here.
+namespace bloodshot.project
+pub fn layouts(_f: bloodshot.studio.Film, _s: bloodshot.studio.SceneFile, _n: bloodshot.studio.Now, mut _p: bloodshot.studio.Pen) -> bool { false }

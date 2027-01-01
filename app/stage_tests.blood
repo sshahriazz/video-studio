@@ -1,0 +1,30 @@
+namespace studio
+test "the line of a value in project.json" {
+    let t = "{\n \"name\": \"A \\\"b\\\" {\",\n \"scenes\": [\n  {\"id\": \"hook\", \"text\": {\"title\": \"x\"}},\n  {\"id\": \"end\",\n   \"items\": [\"one\",\n    \"two\"],\n   \"text\": {\n    \"title\": \"Bye\"}}\n ]\n}"
+    assert json_line(t, ["name"]) == .Some(2)
+    assert json_line(t, ["scenes", "0", "text", "title"]) == .Some(4)
+    assert json_line(t, ["scenes", "1", "items", "1"]) == .Some(7)
+    assert json_line(t, ["scenes", "1", "text", "title"]) == .Some(9)
+    assert json_line(t, ["scenes", "1", "text", "note"]) == .None
+    assert json_line(t, ["scenes", "2"]) == .None
+    // Claude may be halfway through writing the file: these used to go round for ever.
+    for half in ["{\"a\":1]", "{\"a\"", "{\"a\":", "{\"a\":}", "{\"a\":\"x\\", "{]", "[}", "{\"b", ""] { assert json_line(half, ["b"]) == .None; assert json_line(half, ["3"]) == .None }
+}
+test "the line of a layout that draws an element" {
+    let c = "namespace bloodshot.studio\nfn other(p: Pen) {\n p.text(\"text.title\")\n}\nfn photos(p: Pen) {\n heading(p, \"title\")\n p.picture(\"photos.0\")\n}\n"
+    assert layout_line(c, "photos", "text.title") == .Some(6)
+    assert layout_line(c, "photos", "photos.0") == .Some(7)
+    assert layout_line(c, "photos", "logo") == .Some(5)
+    assert layout_line(c, "title", "text.title") == .None
+}
+test "the nearest line holds a drag" {
+    let lines: Vec<f64> = [540.0, 0.0, 1080.0]
+    let hit = sg_snap(lines, 330.0, 400.0, 20.0)
+    assert hit is .Some(b) && b.0 == 10.0 && b.1 == 540.0
+    assert sg_snap(lines, 200.0, 400.0, 20.0) is .None
+}
+test "names people use" {
+    assert element_name("text.title") == "Title"
+    assert element_name("items.0") == "Point 1"
+    assert element_name("photos.1") == "Photos 2"
+}

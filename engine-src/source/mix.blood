@@ -1,0 +1,46 @@
+/// The film's sound as one finished track. `bloodshot.mix_delivery` lays the pieces on the timeline with their gains,
+/// fades and dips; `audio.master_buffer_lufs` then sets the loudness and holds every peak, also those between samples.
+namespace bloodshot.studio
+
+/// Below what the AAC in the exported video and in social apps adds to a peak.
+const MIX_PEAK_DB: f32 = -1.5
+/// Quieter than this is an empty track, or a hiss that must not be turned up into a roar.
+const MIX_SILENT: f32 = -60.0
+
+fn mix_frames(seconds: f64) -> u64 { audio.ns_to_frame((std.num.max<f64>(seconds, 0.0) * 1000000000.0).to_u64(), audio.SR) }
+/// `clips` as one 48 kHz stereo track, exactly `seconds` long, at `lufs` integrated loudness.
+pub fn mixed(clips: [bloodshot.AudioClip], seconds: f64, lufs: f32) -> audio.Buffer needs { std.sys.Fs } fails { bloodshot.Error } {
+    let raw = bloodshot.mix_delivery(clips, .Some(mix_frames(seconds)))?
+    if audio.measure_lufs(raw.samples.view_of(), audio.SR).integrated_lufs < MIX_SILENT { return move raw }
+    audio.master_buffer_lufs(raw, std.num.clamp<f32>(lufs, -30.0, -9.0), MIX_PEAK_DB)
+}
+/// What the app shows about a finished mix. `peaks` holds the highest sample of every 50 ms, 0 to 1.
+@derive(std.Json) pub struct MixLevels { pub lufs: f64, pub loudest: f64, pub peak: f64, pub seconds: f64, pub peaks: Vec<f64> }
+pub fn levels(track: audio.Buffer) -> MixLevels {
+    let got = audio.measure_lufs(track.samples.view_of(), audio.SR)
+    let peaks: Vec<f64> = []
+    let (step, high): (u64, f32) = (audio.SR.to_u64() / 20 * 2, 0.0)
+    for i in 0..track.samples.len() {
+        high = std.num.max<f32>(high, track.samples[i].abs())
+        if (i + 1) % step == 0 || i + 1 == track.samples.len() { peaks.push((high.to_f64() * 1000.0 + 0.5).to_u64().to_f64() / 1000.0); high = 0.0 }
+    }
+    MixLevels { lufs: got.integrated_lufs.to_f64(), loudest: got.max_momentary_lufs.to_f64(), peak: got.true_peak_dbtp.to_f64(), seconds: track.frames().to_f64() / audio.SR.to_f64(), peaks: move peaks }
+}
+/// Writes the finished mix as a 24-bit WAV at `out`, and its levels as JSON at `out.json`.
+pub fn write_mix(clips: [bloodshot.AudioClip], seconds: f64, lufs: f32, out: str) needs { std.sys.Fs } fails { bloodshot.Error } {
+    let track = mixed(clips, seconds, lufs)?
+    // Under another name first: the app may be reading the mix that is there.
+    let part = "$out.part"
+    bloodshot.write_wav_i24(part, track)?
+    let said = std.json.encode(levels(track))
+    try {
+        std.sys.Fs.write_atomic("$out.json", std.bytes.of_str(said).view_of())?
+        std.sys.Fs.rename(part, out)?
+    } catch { _ => fail bloodshot.Error { kind: bloodshot.ErrorKind.Io, detail: "cannot write $out" } }
+}
+/// For an export: the film's sound replaced by its finished mix, written at `out`. A film without sound stays silent.
+pub fn finished(clips: [bloodshot.AudioClip], seconds: f64, lufs: f32, out: str) -> Vec<bloodshot.AudioClip> needs { std.sys.Fs } fails { bloodshot.Error } {
+    if clips.len == 0 { return [] }
+    write_mix(clips, seconds, lufs, out)?
+    [bloodshot.AudioClip.single(out)]
+}

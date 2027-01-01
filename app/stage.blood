@@ -1,0 +1,786 @@
+/// The picture, and changing it by hand: pick what is on it, drag it, size it, and hand the rest to the AI tool.
+///
+/// Three measures meet here. The film's own pixels (`Seen`, 1080 wide for a phone video), points inside the area the
+/// picture sits in (what the pointer reports), and percent of the frame (what project.json keeps). `StageView` turns
+/// one into the other.
+namespace studio
+
+/// A drag that is going on, and what it started from.
+struct StageDrag {
+    /// `move`, `size`, `aim` for a picture that fills the frame, `pan` for the view itself; empty when none is.
+    kind: str = "", moved: bool = false, fresh: bool = false
+    /// Pointer at the press and now, in points, with the keys held.
+    x0: f64 = 0.0, y0: f64 = 0.0, x: f64 = 0.0, y: f64 = 0.0, free: bool = false, straight: bool = false
+    /// The element's place and box when it was pressed.
+    px: f64 = 0.0, py: f64 = 0.0, s: f64 = 1.0, box: Seen = Seen { scene: "", key: "", kind: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0, full: false }
+    /// How far a full picture reaches past the frame at size 1, as its own size in film pixels.
+    pic_w: f64 = 0.0, pic_h: f64 = 0.0
+    /// Lines worth lining up with, in film pixels.
+    xs: Vec<f64> = [], ys: Vec<f64> = []
+    /// It was picked before this press, so letting go without moving means the one under it.
+    again: bool = false
+}
+pub struct Stage {
+    /// A request for the AI tool. The main loop sends it to the terminal and empties it.
+    pub ask: str = ""
+    /// 100% instead of fitted, and how far the picture is pushed aside then.
+    full: bool = false, pan_x: f64 = 0.0, pan_y: f64 = 0.0
+    /// Show what phone apps cover.
+    phone: bool = false
+    drag: StageDrag = StageDrag {}, steps: u64 = 0
+    /// The lines a drag is held by just now, in film pixels.
+    line_x: Option<f64> = Option.None, line_y: Option<f64> = Option.None
+    hover: str = ""
+    /// When to pick the element under the picked one, unless a second click makes it a double click first.
+    next_at: u64 = 0, next_key: str = "", first: str = ""
+    /// The document path of the text being changed on the picture.
+    writing: str = ""
+    asking: bool = false, want: str = ""
+    /// A box was just opened and wants the keyboard: `stage_focus` names it. The main loop gives it and clears this.
+    pub focus: bool = false
+    /// How far down the film the picked element was last seen, so its controls stay put when it is hidden.
+    last_y: f64 = 0.0
+    /// Where the picked element comes from, once asked.
+    code: str = ""
+}
+
+// ---------- measures
+
+const SG_BAR: f32 = 40.0
+const SG_STRIP: f32 = 48.0
+const SG_CARD: f32 = 168.0
+/// How close, in points, an edge has to come to a line to be held by it.
+const SG_PULL: f64 = 6.0
+
+struct StageView { w: f32, h: f32, x: f32, y: f32, k: f32
+    /// Room for the element's controls beside the picture. Otherwise they are in a strip under it.
+    side: bool }
+fn App.stage_view(a: App) -> StageView {
+    let r = a.stage_rect()
+    let (w, h): (f32, f32) = (r.w, std.num.max<f32>(r.h - SG_BAR, 40.0))
+    let (fw, fh): (f32, f32) = (std.num.max<f32>(a.film.w.to_f32(), 2.0), std.num.max<f32>(a.film.h.to_f32(), 2.0))
+    if a.stage.full {
+        // One film pixel on one screen pixel of a Retina display.
+        let k: f32 = 0.5
+        return StageView { w, h, x: (w - fw * k) * 0.5 + sg_pan(a.stage.pan_x, fw * k - w), y: (h - SG_STRIP - fh * k) * 0.5 + sg_pan(a.stage.pan_y, fh * k - h + SG_STRIP), k, side: false }
+    }
+    let k = std.num.min<f32>((w - 32.0) / fw, (h - 24.0) / fh)
+    if (w - fw * k) * 0.5 >= SG_CARD + 20.0 { return StageView { w, h, x: (w - fw * k) * 0.5, y: (h - fh * k) * 0.5, k, side: true } }
+    k = std.num.max<f32>(std.num.min<f32>((w - 32.0) / fw, (h - SG_STRIP - 20.0) / fh), 0.01)
+    StageView { w, h, x: (w - fw * k) * 0.5, y: (h - SG_STRIP - fh * k) * 0.5, k, side: false }
+}
+/// The push that is asked for, as far as there is picture outside the view.
+fn sg_pan(by: f64, over: f32) -> f32 { let m = std.num.max<f64>(over.to_f64() * 0.5, 0.0); sg_clamp(by, -m, m).to_f32() }
+fn StageView.rect(g: StageView, s: Seen) -> ui.Rect { ui.Rect.new(g.x + s.x.to_f32() * g.k, g.y + s.y.to_f32() * g.k, s.w.to_f32() * g.k, s.h.to_f32() * g.k) }
+fn sg_nums(arg: str) -> Vec<f64> { let out: Vec<f64> = []; for p in arg.split("|") { out.push(std.num.parse_f64(p) ?? 0.0) }; out }
+fn sg_clamp(x: f64, lo: f64, hi: f64) -> f64 { if x < lo { lo } else if x > hi { hi } else { x } }
+fn sg_abs(x: f64) -> f64 { if x < 0.0 { -x } else { x } }
+/// Two decimals, so project.json stays easy to read.
+fn sg_round(x: f64) -> f64 { (x * 100.0 + if x < 0.0 { -0.5 } else { 0.5 }).to_i64().to_f64() / 100.0 }
+fn sg_show(x: f64) -> str {
+    let c = (sg_abs(x) * 10.0 + 0.5).to_i64()
+    "${if x < 0.0 && c > 0 { "-" } else { "" }}${c / 10}${if c % 10 == 0 { "" } else { ".${c % 10}" }}"
+}
+fn sg_clock(t: f64) -> str { let c = (std.num.max<f64>(t, 0.0) * 10.0 + 0.01).to_u64(); let s = c / 10; "${s / 60}:${if s % 60 < 10 { "0" } else { "" }}${s % 60}.${c % 10}" }
+
+// ---------- the picked element
+
+/// The picked element as it is on the picture now, if it is.
+fn App.stage_seen(a: App) -> Option<Seen> {
+    if a.key.is_empty() { return .None }
+    for s in a.film.seen { if s.key == a.key && (s.scene == a.scene || s.key == "captions") { return .Some(s.clone()) } }
+    .None
+}
+/// What a press at this point can mean: small things first, a picture that fills the frame last.
+fn App.stage_under(a: App, x: f64, y: f64) -> Vec<Seen> {
+    let g = a.stage_view()
+    let (fx, fy) = ((x - g.x.to_f64()) / g.k.to_f64(), (y - g.y.to_f64()) / g.k.to_f64())
+    let near = 4.0 / g.k.to_f64()
+    let out: Vec<Seen> = []
+    if fx < 0.0 || fy < 0.0 || fx > a.film.w.to_f64() || fy > a.film.h.to_f64() { return out }
+    for s in a.film.seen { if fx >= s.x - near && fy >= s.y - near && fx <= s.x + s.w + near && fy <= s.y + s.h + near { out.push(s.clone()) } }
+    // Few enough to sort by hand. The later of two equal ones lies on top.
+    for i in 1..out.len() {
+        let j = i
+        while j > 0 && sg_rank(out[j]) <= sg_rank(out[j - 1]) { let t = out[j].clone(); out[j] = out[j - 1].clone(); out[j - 1] = move t; j -= 1 }
+    }
+    out
+}
+fn sg_rank(s: Seen) -> f64 { s.w * s.h + if s.full { 1000000000000.0 } else { 0.0 } }
+fn App.stage_place(a: App, field: str) -> str { if a.key == "captions" { "captions/place/captions/$field" } else { "scenes/${a.scene}/place/${a.key}/$field" } }
+fn App.stage_is_full(a: App) -> bool { if a.stage_seen() is .Some(s) { s.full } else { a.key == "media" } }
+/// The document path of what the element shows, or nothing when only its layout knows.
+fn App.stage_field(a: App) -> str {
+    if a.key.is_empty() { return "" }
+    if a.key == "captions" { return "scenes/${a.scene}/say" }
+    if a.key == "logo" { return "brand/logo" }
+    let at = "scenes/${a.scene}/${a.key.replace(".", "/")}"
+    if a.doc.has(at) { return at }
+    let data = "scenes/${a.scene}/data/${a.key.replace(".", "/")}"
+    if a.doc.has(data) { return data }
+    ""
+}
+/// The element in words a person would use.
+pub fn element_name(key: str) -> str {
+    if key == "media" { return "Picture" }
+    if key == "captions" { return "Captions" }
+    if key == "logo" { return "Logo" }
+    let ps: Vec<str> = []
+    for p in key.split(".") { ps.push(p.clone()) }
+    let last = ps[ps.len() - 1].clone()
+    let n = std.num.parse_f64(last) ?? -1.0
+    if n >= 0.0 { return "${if ps[0] == "items" { "Point" } else { sg_title(ps[ps.len() - 2]) }} ${n.to_u64() + 1}" }
+    sg_title(last)
+}
+fn sg_title(s: str) -> str { if s.is_empty() { return "" }; "${s[0..1].upper()}${s[1..s.len()]}" }
+
+// ---------- drawing
+
+fn sg_at(x: f32, y: f32) -> ui.Box { ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(x, 0.0), top: std.num.max<f32>(y, 0.0), right: 0.0, bottom: 0.0 } } }
+fn sg_line(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color, width: f32) {
+    c.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.StrokeStyle { width, ink })
+}
+fn sg_frame(mut c: ui.canvas.Ctx, r: ui.Rect, ink: ui.Color, width: f32) {
+    sg_line(mut c, r.x, r.y, r.x + r.w, r.y, ink, width); sg_line(mut c, r.x + r.w, r.y, r.x + r.w, r.y + r.h, ink, width)
+    sg_line(mut c, r.x + r.w, r.y + r.h, r.x, r.y + r.h, ink, width); sg_line(mut c, r.x, r.y + r.h, r.x, r.y, ink, width)
+}
+fn sg_corners(r: ui.Rect) -> [(f32, f32); 4] { [(r.x, r.y), (r.x + r.w, r.y), (r.x + r.w, r.y + r.h), (r.x, r.y + r.h)] }
+/// What a phone app draws over a video, as shares of the frame: left, top, right, bottom. TikTok, Reels and Shorts
+/// differ a little and change; these keep clear of all three.
+fn App.stage_covered(a: App) -> (f32, f32, f32, f32) {
+    let shape = a.film.h.to_f32() / std.num.max<f32>(a.film.w.to_f32(), 1.0)
+    if shape > 1.6 { (0.05, 0.115, 0.13, 0.22) } else if shape > 0.9 { (0.05, 0.05, 0.05, 0.05) } else { (0.05, 0.05, 0.05, 0.12) }
+}
+
+pub fn view_stage(a: App, mut v: ui.View<Msg>) {
+    let g = a.stage_view()
+    v.col("stage", ui.Box.fill()) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("area", ui.Box { w: .Fill, h: .Fixed { pt: g.h }, style: clip }) { mut v =>
+            v.stack("pic", ui.Box.fill()) { mut v => sg_picture(a, g, mut v) }
+            v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { sg_input(a, e) })
+            if a.film.has_pic && !a.playing {
+                if a.key.is_empty() { if a.stage.asking { sg_ask(a, g, mut v) } }
+                else if a.stage.asking { sg_ask(a, g, mut v) }
+                else if g.side { sg_card(a, g, mut v) } else { sg_strip(a, g, mut v) }
+                if !a.stage.writing.is_empty() { sg_write(a, g, mut v) }
+            }
+            sg_notes(a, g, mut v)
+        }
+        sg_tools(a, mut v)
+    }
+}
+fn sg_picture(a: App, g: StageView, mut v: ui.View<Msg>) {
+    let (w, h) = (a.film.w.to_f32() * g.k, a.film.h.to_f32() * g.k)
+    if a.film.has_pic {
+        if ui.ExternalSlot.new(a.film.pic) is .Some(slot) {
+            let st = v.style(ui.Style { bg: .Some(rgb(0x000000u32)) })
+            // Centred rather than placed, because at 100% the picture starts outside the area and padding cannot be
+            // negative. Padding on one side moves the middle by half of it.
+            let (dx, dy) = ((g.x + w * 0.5 - g.w * 0.5) * 2.0, (g.y + h * 0.5 - g.h * 0.5) * 2.0)
+            let pad = ui.Insets { left: std.num.max<f32>(dx, 0.0), right: std.num.max<f32>(-dx, 0.0), top: std.num.max<f32>(dy, 0.0), bottom: std.num.max<f32>(-dy, 0.0) }
+            v.col("at", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad }) { mut v => v.image_styled("film", ui.Size { w, h }, ui.ImageId.external(slot), st) }
+        }
+    }
+    v.canvas("marks", ui.Size { w: g.w, h: g.h }) { mut c, _t => sg_marks(a, g, mut c) }
+}
+fn sg_marks(a: App, g: StageView, mut c: ui.canvas.Ctx) {
+    let k = look()
+    let white = rgb(0xffffffu32)
+    let (w, h) = (a.film.w.to_f32() * g.k, a.film.h.to_f32() * g.k)
+    if a.stage.phone {
+        let (l, t, r, b) = a.stage_covered()
+        let ink = rgb(0x101418u32).with_alpha(0.5)
+        sg_shade(mut c, ui.Rect.new(g.x, g.y, w, h * t), ink)
+        sg_shade(mut c, ui.Rect.new(g.x, g.y + h * (1.0 - b), w, h * b), ink)
+        sg_shade(mut c, ui.Rect.new(g.x, g.y + h * t, w * l, h * (1.0 - t - b)), ink)
+        sg_shade(mut c, ui.Rect.new(g.x + w * (1.0 - r), g.y + h * t, w * r, h * (1.0 - t - b)), ink)
+        sg_frame(mut c, ui.Rect.new(g.x + w * l, g.y + h * t, w * (1.0 - l - r), h * (1.0 - t - b)), white.with_alpha(0.9), 1.0)
+    }
+    if a.playing || !a.film.has_pic { return }
+    if a.stage.drag.kind.is_empty() && !a.stage.hover.is_empty() && a.stage.hover != a.key {
+        for s in a.film.seen { if s.key == a.stage.hover { let r = g.rect(s); sg_frame(mut c, r, white, 3.0); sg_frame(mut c, r, k.accent, 1.0) } }
+    }
+    if a.stage.line_x is .Some(x) { let at = g.x + x.to_f32() * g.k; sg_line(mut c, at, g.y, at, g.y + h, k.accent, 1.0) }
+    if a.stage.line_y is .Some(y) { let at = g.y + y.to_f32() * g.k; sg_line(mut c, g.x, at, g.x + w, at, k.accent, 1.0) }
+    if a.stage_seen() is .Some(s) {
+        let r = if s.full { ui.Rect.new(g.x, g.y, w, h) } else { g.rect(s) }
+        // Lines are drawn over filled shapes, so the sides stop short of the corner handles.
+        for side in [(r.x + 5.0, r.y, r.x + r.w - 5.0, r.y), (r.x + r.w, r.y + 5.0, r.x + r.w, r.y + r.h - 5.0), (r.x + r.w - 5.0, r.y + r.h, r.x + 5.0, r.y + r.h), (r.x, r.y + r.h - 5.0, r.x, r.y + 5.0)] {
+            sg_line(mut c, side.0, side.1, side.2, side.3, white, 3.5)
+            sg_line(mut c, side.0, side.1, side.2, side.3, k.accent, 1.5)
+        }
+        for p in sg_corners(r) {
+            let q = ui.Rect.new(p.0 - 4.5, p.1 - 4.5, 9.0, 9.0)
+            sg_shade(mut c, q, white)
+            sg_frame(mut c, q, k.accent, 1.5)
+        }
+    }
+}
+fn sg_shade(mut c: ui.canvas.Ctx, r: ui.Rect, ink: ui.Color) {
+    let (p, q) = (ui.canvas.Pt.new(r.x, r.y), ui.canvas.Pt.new(r.x + r.w, r.y + r.h))
+    c.tri_solid(p, ui.canvas.Pt.new(q.x, p.y), q, ink, 0u32)
+    c.tri_solid(p, q, ui.canvas.Pt.new(p.x, q.y), ink, 0u32)
+}
+/// Which name the pointer is over, for the thin outline that shows what a click would pick.
+fn App.stage_over(a: App, x: f32, y: f32) -> str { let u = a.stage_under(x.to_f64(), y.to_f64()); if u.len() > 0 { u[0].key.clone() } else { "" } }
+fn sg_input(a: App, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if !a.film.has_pic { return .Pass }
+    match e.kind {
+        .Down { clicks, .. } => .Send(act("stage.down", "${e.x}|${e.y}|$clicks"))
+        .Move => {
+            if !a.stage.drag.kind.is_empty() { return .Send(act("stage.move", "${e.x}|${e.y}|${if e.mods.cmd { "1" } else { "0" }}|${if e.mods.shift { "1" } else { "0" }}")) }
+            if a.playing { return .Pass }
+            let over = a.stage_over(e.x, e.y)
+            if over == a.stage.hover { .Pass } else { .Send(act("stage.hover", over)) }
+        }
+        .Up { .. } => .Send(act("stage.up", "")), .Cancel => .Send(act("stage.up", ""))
+        .Leave => if a.stage.hover.is_empty() { .Pass } else { .Send(act("stage.hover", "")) }
+        .Wheel { dx, dy, .. } => if a.stage.full { .Send(act("stage.pan", "$dx|$dy")) } else { .Pass }
+        .Key { key, .. } => {
+            if e.mods.cmd || e.mods.ctrl { return .Pass }
+            let far = if e.mods.shift { "10" } else { "1" }
+            match key {
+                .Left => .Send(act("stage.nudge", "-$far|0")), .Right => .Send(act("stage.nudge", "$far|0"))
+                .Up => .Send(act("stage.nudge", "0|-$far")), .Down => .Send(act("stage.nudge", "0|$far"))
+                .Space => .Send(act("app.play", "")), .Escape => .Send(act("stage.none", ""))
+                .Backspace => .Send(act("stage.hide", "")), .Delete => .Send(act("stage.hide", "")), .Enter => .Send(act("stage.write", ""))
+                _ => .Pass
+            }
+        }
+        _ => .Pass
+    }
+}
+
+// ---------- the picked element's controls
+
+fn App.stage_hidden(a: App) -> bool { a.doc.flag(a.of_key("hidden"), false) }
+fn App.stage_touched(a: App) -> bool { a.key == "captions" && (a.doc.has("captions/place/captions") || a.doc.has("captions/fx/captions")) || a.key != "captions" && (a.doc.has("scenes/${a.scene}/place/${a.key}") || a.doc.has("scenes/${a.scene}/fx/${a.key}")) }
+fn App.stage_is_text(a: App) -> bool { if a.stage_seen() is .Some(s) { s.kind == "text" } else { a.key.starts_with("text.") || a.key.starts_with("items.") || a.key == "captions" } }
+fn sg_panel(mut v: ui.View<Msg>) -> ui.StyleId { let k = look(); v.style(ui.Style { bg: .Some(k.panel), border: .Some(k.line), border_w: 1.0, radius: 10.0 }) }
+/// Beside the picture, level with the element.
+fn sg_card(a: App, g: StageView, mut v: ui.View<Msg>) {
+    let tall: f32 = if a.stage_is_text() { 262.0 } else { 196.0 }
+    let y: f32 = if a.stage_seen() is .Some(s) { if s.full { 12.0 } else { g.rect(s).y } } else { g.y + a.stage.last_y.to_f32() * g.k }
+    let top = std.num.max<f32>(std.num.min<f32>(y, g.h - tall - 8.0), 8.0)
+    v.col("card_at", sg_at(g.w - SG_CARD - 10.0, top)) { mut v =>
+        let st = sg_panel(mut v)
+        v.col("card", ui.Box { w: .Fixed { pt: SG_CARD }, gap: 8.0, pad: ui.Insets.all(12.0), style: st }) { mut v =>
+            head(mut v, "name", element_name(a.key))
+            sg_state(a, mut v)
+            sg_size(a, mut v, SG_CARD - 24.0)
+            if a.stage_is_text() { small(mut v, "cl", "Colour"); sg_colours(a, mut v) }
+            sg_shot(a, mut v)
+            v.row("r1", ui.Box { gap: 6.0 }) { mut v => sg_hide(a, mut v); sg_reset(a, mut v) }
+            push_button(mut v, "ask", "Ask Claude", .Secondary, act("stage.ask", ""))
+            push_button(mut v, "code", "Show code", .Secondary, act("stage.code", ""))
+        }
+    }
+}
+/// Under the picture, when there is no room beside it. In a narrow window the size and the colours are left to the panel
+/// on the left, so nothing overlaps.
+fn sg_strip(a: App, g: StageView, mut v: ui.View<Msg>) {
+    v.col("strip_at", sg_at(8.0, g.h - SG_STRIP + 2.0)) { mut v =>
+        let st = sg_panel(mut v)
+        v.row("strip", ui.Box { w: .Fixed { pt: g.w - 16.0 }, h: .Fixed { pt: SG_STRIP - 6.0 }, gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { mut v =>
+            head(mut v, "name", element_name(a.key))
+            if a.stage_seen() is .None { sg_state(a, mut v) } else if g.w >= 600.0 { sg_size_line(a, mut v) }
+            if g.w >= 760.0 && a.stage_is_text() { sg_colours(a, mut v) }
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            sg_shot(a, mut v); sg_hide(a, mut v); sg_reset(a, mut v)
+            push_button(mut v, "code", "Show code", .Secondary, act("stage.code", ""))
+            push_button(mut v, "ask", "Ask Claude", .Secondary, act("stage.ask", ""))
+        }
+    }
+}
+fn sg_state(a: App, mut v: ui.View<Msg>) {
+    if a.stage_hidden() { small(mut v, "state", "Hidden in the video"); return }
+    if a.stage_seen() is .None { small(mut v, "state", "Not on screen just now") }
+}
+fn sg_slide(a: App, mut v: ui.View<Msg>, width: f32) {
+    let full = a.stage_is_full()
+    let now = a.doc.num(a.stage_place("s"), 1.0)
+    ui.kit.slider(mut v, "s", if full { "Zoom" } else { "Size" }, now.to_f32(), ui.kit.SliderSpec { min: if full { 1.0 } else { 0.2 }, max: if full { 4.0 } else { 3.0 }, step: 0.01, width }, .Light, |x: f32| -> Msg { act("stage.size", "$x") })
+}
+fn sg_percent(a: App) -> str { "${(a.doc.num(a.stage_place("s"), 1.0) * 100.0 + 0.5).to_i64()}%" }
+fn sg_size_line(a: App, mut v: ui.View<Msg>) {
+    v.row("size", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        small(mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
+        sg_slide(a, mut v, 110.0)
+        v.col("vw", ui.Box { w: .Fixed { pt: 36.0 } }) { mut v => small(mut v, "v", sg_percent(a)) }
+    }
+}
+fn sg_size(a: App, mut v: ui.View<Msg>, width: f32) {
+    v.col("size", ui.Box { w: .Fixed { pt: width }, gap: 2.0 }) { mut v =>
+        v.row("h", ui.Box { align: .Center }) { mut v =>
+            small(mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            small(mut v, "v", sg_percent(a))
+        }
+        sg_slide(a, mut v, width)
+    }
+}
+fn sg_hex(s: str) -> Option<ui.Color> {
+    if s.len() != 7 || s.byte(0) != 35u8 { return .None }
+    let n = 0u32
+    for i in 1..7u64 {
+        let b = s.byte(i)
+        let d: u8 = if b >= 48u8 && b <= 57u8 { b - 48u8 } else if b >= 97u8 && b <= 102u8 { b - 87u8 } else if b >= 65u8 && b <= 70u8 { b - 55u8 } else { return .None }
+        n = n * 16u32 + d.to_u32()
+    }
+    .Some(rgb(n))
+}
+/// The brand's colours, white and black. Any other colour is in the element's panel on the left.
+fn sg_colours(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let path = a.of_key("color")
+    let now = a.doc.text(path)
+    let all: Vec<(str, str)> = []
+    // One that looks like another before it is left out.
+    for x in [("Brand text colour", a.doc.text("brand/text")), ("Brand accent", a.doc.text("brand/accent")), ("Brand background", a.doc.text("brand/background")), ("White", "#ffffff"), ("Black", "#111111")] {
+        let Some(c) = sg_hex(x.1) else { continue }
+        let same = false
+        for y in all { if sg_hex(y.1) is .Some(o) { if sg_abs((o.r - c.r).to_f64()) + sg_abs((o.g - c.g).to_f64()) + sg_abs((o.b - c.b).to_f64()) < 0.1 { same = true } } }
+        if !same { all.push((x.0.clone(), x.1.clone())) }
+    }
+    v.row("colours", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        for i in 0..all.len() {
+            let hex = all[i].1.clone()
+            if sg_hex(hex) is .Some(c) {
+                let on = now == hex
+                let st = v.style(ui.Style { bg: .Some(c), hover_bg: .Some(c), pressed_bg: .Some(c), border: .Some(if on { k.accent } else { k.line }), border_w: if on { 2.5 } else { 1.0 }, radius: 11.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+                v.button_box("c$i", all[i].0, .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, Msg.Text { path: path.clone(), v: hex.clone() })
+            }
+        }
+    }
+}
+fn sg_hide(a: App, mut v: ui.View<Msg>) { push_button(mut v, "hide", if a.stage_hidden() { "Show" } else { "Hide" }, .Secondary, act("stage.hide", "")) }
+fn sg_shot(a: App, mut v: ui.View<Msg>) { if a.key == "media" && !a.side.shot.is_empty() { push_button(mut v, "shot", "Edit in 3D", .Primary, act("look3.open", "")) } }
+fn sg_reset(a: App, mut v: ui.View<Msg>) { if a.stage_touched() { push_button(mut v, "reset", "Reset", .Secondary, act("stage.reset", "")) } }
+
+/// The box that says what the AI tool should change.
+fn sg_ask(a: App, g: StageView, mut v: ui.View<Msg>) {
+    let w = std.num.min<f32>(380.0, g.w - 24.0)
+    v.col("ask_at", sg_at((g.w - w) * 0.5, g.h - 126.0)) { mut v =>
+        let st = sg_panel(mut v)
+        v.col("ask", ui.Box { w: .Fixed { pt: w }, gap: 8.0, pad: ui.Insets.all(12.0), style: st }) { mut v =>
+            head(mut v, "t", if a.key.is_empty() { "What should change in this scene?" } else { "What should change about the ${element_name(a.key).lower()}?" })
+            sg_input_box(mut v, "want", "For example, make it shorter and punchier", a.stage.want, |move s: str| -> Msg { act("stage.want", s) })
+            v.row("b", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                push_button(mut v, "no", "Cancel", .Ghost, act("stage.close", ""))
+                push_button(mut v, "yes", "Send to Claude", .Primary, act("stage.send", ""))
+            }
+        }
+        v.key(.Enter, ui.Mods {}, act("stage.send", ""))
+        v.key(.Escape, ui.Mods {}, act("stage.close", ""))
+    }
+}
+fn sg_input_box(mut v: ui.View<Msg>, key: str, label: str, value: str, send: |move str| -> Msg) {
+    let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().accent), border_w: 1.5, radius: 6.0, color: .Some(if value.is_empty() { look().soft } else { look().ink }), pad: ui.Insets.xy(9.0, 0.0) })
+    v.field(key, label, value, ui.FieldSpec { h: .Fixed { pt: 32.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, send)
+}
+/// The box that typing should go to, when one is open on the picture.
+pub fn stage_focus(a: App) -> ui.Id {
+    let area = ui.key("root").child("app").child("mid").child("main").child("stage").child("stage").child("area")
+    if a.stage.asking { area.child("ask_at").child("ask").child("want") } else if !a.stage.writing.is_empty() { area.child("write_at").child("write").child("words") } else { ui.Id.none() }
+}
+/// The element's words, changed right under them, or over them when there is no room, so both can be read.
+fn sg_write(a: App, g: StageView, mut v: ui.View<Msg>) {
+    let Some(s) = a.stage_seen() else { return }
+    let r = g.rect(s)
+    let w = std.num.min<f32>(std.num.max<f32>(r.w + 16.0, 280.0), g.w - 24.0)
+    let x = std.num.max<f32>(std.num.min<f32>(r.x + r.w * 0.5 - w * 0.5, g.w - w - 12.0), 12.0)
+    let path = a.stage.writing.clone()
+    let y = if r.y + r.h + 44.0 < g.h { r.y + r.h + 8.0 } else { r.y - 40.0 }
+    v.col("write_at", sg_at(x, std.num.clamp<f32>(y, 4.0, g.h - 36.0))) { mut v =>
+        v.col("write", ui.Box { w: .Fixed { pt: w } }) { mut v =>
+            sg_input_box(mut v, "words", element_name(a.key), a.doc.text(path), |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
+        }
+        v.key(.Enter, ui.Mods {}, act("stage.close", ""))
+        v.key(.Escape, ui.Mods {}, act("stage.close", ""))
+    }
+}
+
+// ---------- messages over the picture, and the row under it
+
+fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
+    let k = look()
+    if !a.film.has_pic {
+        let (big, more) = if !a.film.error.is_empty() { ("The picture could not be made", a.film.error.clone()) }
+            else if a.doc.count("scenes") == 0 { ("No scenes yet", "Tell Claude on the right what the video is about, or add a scene in the timeline below.") }
+            else { ("Drawing the first picture", "This takes a few seconds the first time.") }
+        v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0, pad: ui.Insets.xy(40.0, 0.0) }) { mut v =>
+            let t = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(15.0, ui.FACE_MEDIUM), text_align: .Some(ui.TextAlign.Center) })
+            v.text("big", big, t)
+            let m = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(13.0, ui.FACE_REGULAR), text_align: .Some(ui.TextAlign.Center) })
+            v.text_box("more", more, .Fixed { pt: std.num.min<f32>(g.w - 80.0, 420.0) }, .Hug, m)
+            if !a.film.error.is_empty() { push_button(mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
+        }
+        return
+    }
+    let text = if !a.film.error.is_empty() { "This is the last picture that worked. ${a.film.error}" }
+        else if a.film.missing.len() == 1 { a.film.missing[0].clone() }
+        else if a.film.missing.len() > 1 { "${a.film.missing.len()} things need attention. ${a.film.missing[0]}" } else { "" }
+    if text.is_empty() { return }
+    v.col("note_at", ui.Box { w: .Fill, pad: ui.Insets.all(8.0) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(k.tint), border: .Some(k.bad), border_w: 1.0, radius: 8.0 })
+        v.row("note", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 6.0), style: st }) { mut v =>
+            let m = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            v.text_box("t", text, .Fill, .Hug, m)
+            // An old video has its own way over, which asks Claude only for what the app cannot do itself.
+            if a.home.old is .Some(_) { push_button(mut v, "old", "Move this video", .Secondary, act("home.old", "")) }
+            else { push_button(mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
+        }
+    }
+}
+fn sg_tools(a: App, mut v: ui.View<Msg>) {
+    v.row("tools", ui.Box { w: .Fill, h: .Fixed { pt: SG_BAR }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        ui.kit.icon_button(mut v, "play", if a.playing { "Pause" } else { "Play" }, if a.playing { "pause.fill" } else { "play.fill" }, .Sm, .Secondary, .Light, act("app.play", ""))
+        plain(mut v, "time", sg_clock(a.t))
+        small(mut v, "of", "of ${sg_clock(a.film.dur)}")
+        if a.film.resting { small(mut v, "rests", "Preview paused while the video is exported") }
+        else if a.film.small { small(mut v, "less", "Less sharp while playing, sharp again when paused") }
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        if sg_hidden_keys(a).len() > 0 { push_button(mut v, "hidden", "Show hidden (${sg_hidden_keys(a).len()})", .Ghost, act("stage.unhide", "")) }
+        if a.key.is_empty() && a.film.has_pic && !a.playing { push_button(mut v, "askscene", "Ask Claude", .Ghost, act("stage.ask", "")) }
+        push_button(mut v, "phone", if a.stage.phone { "Hide phone guides" } else { "Phone guides" }, if a.stage.phone { .Secondary } else { .Ghost }, act("stage.phone", ""))
+        push_button(mut v, "zoom", if a.stage.full { "Fit" } else { "100%" }, .Ghost, act("stage.zoom", ""))
+    }
+}
+/// The scene on screen: the one the playhead is in, or the picked one when nothing was seen yet.
+fn App.stage_scene(a: App) -> str {
+    for s in a.film.spans { if a.t >= s.start && a.t < s.end { return s.id.clone() } }
+    if a.film.seen.len() > 0 { return a.film.seen[0].scene.clone() }
+    a.scene.clone()
+}
+fn sg_hidden_keys(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    let at = "scenes/${a.stage_scene()}/fx"
+    for key in a.doc.keys(at) { if a.doc.flag("$at/$key/hidden", false) { out.push("$at/$key") } }
+    out
+}
+
+// ---------- actions
+
+fn stage_mark(mut a: App, all: Vec<(str, f64)>, group: str) {
+    let out: Vec<(str, std.json.Value)> = []
+    for x in all { out.push((a.stage_place(x.0), std.json.Value.from_f64(sg_round(x.1)))) }
+    a.doc.set_all(out, group, a.now)
+}
+/// Pushes the 100% view, and forgets what goes past its edge so that the way back starts at once.
+fn stage_push(mut a: App, x: f64, y: f64) {
+    let g = a.stage_view()
+    a.stage.pan_x = sg_pan(x, a.film.w.to_f32() * g.k - g.w).to_f64()
+    a.stage.pan_y = sg_pan(y, a.film.h.to_f32() * g.k - g.h + SG_STRIP).to_f64()
+}
+/// Several places taken out as one undo step.
+fn stage_drop(mut a: App, paths: Vec<str>) {
+    a.doc.step("", a.now)
+    for p in paths { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } }
+    a.doc.rev += 1
+}
+fn stage_choose(mut a: App, scene: str, key: str) { if a.key != key || a.scene != scene { a.stage.code = ""; a.stage.writing = ""; a.stage.asking = false }; a.scene = scene.clone(); a.key = key.clone(); a.tab = if key.is_empty() { 1 } else { 2 } }
+/// The size of the scene's picture file, from the film file: how far it can be moved inside the frame.
+fn stage_media(a: App) -> (f64, f64) needs { std.sys.Fs } {
+    let none = (a.film.w.to_f64(), a.film.h.to_f64())
+    let film = Doc {}
+    if !film.take(sg_read(a.film.path), 1) { return none }
+    let name = film.text("scenes/${a.scene}/media")
+    for i in 0..film.count("files") { if film.text("files/$i/name") == name { return (film.num("files/$i/w", none.0), film.num("files/$i/h", none.1)) } }
+    none
+}
+fn stage_down(mut a: App, x: f64, y: f64, clicks: u64) needs { std.sys.Fs } {
+    a.stage.line_x = .None; a.stage.line_y = .None
+    if a.playing { a.playing = false; return }
+    if a.stage.asking || !a.stage.writing.is_empty() { a.stage.asking = false; a.stage.writing = "" }
+    let g = a.stage_view()
+    if clicks >= 2 {
+        a.stage.next_at = 0
+        if !a.stage.first.is_empty() { let (s, k) = (a.scene.clone(), a.stage.first.clone()); stage_choose(mut a, s, k) }
+        a.send("stage.write", "")
+        return
+    }
+    let d = StageDrag { x0: x, y0: y, x, y }
+    if a.stage_seen() is .Some(s) {
+        let r = if s.full { ui.Rect.new(g.x, g.y, a.film.w.to_f32() * g.k, a.film.h.to_f32() * g.k) } else { g.rect(s) }
+        for p in sg_corners(r) { if sg_abs(x - p.0.to_f64()) < 9.0 && sg_abs(y - p.1.to_f64()) < 9.0 { d.kind = "size" } }
+        if !d.kind.is_empty() { d.box = s.clone() }
+    }
+    if d.kind.is_empty() {
+        let under = a.stage_under(x, y)
+        if under.len() == 0 { let s = a.scene.clone(); stage_choose(mut a, s, ""); a.stage.first = ""; if a.stage.full { d.kind = "pan"; d.px = a.stage.pan_x; d.py = a.stage.pan_y; a.stage.drag = move d }; return }
+        let at = 0u64
+        for i in 0..under.len() { if under[i].key == a.key { at = i; d.again = true } }
+        let s = under[at].clone()
+        if d.again { a.stage.next_key = under[(at + 1) % under.len()].key.clone() }
+        stage_choose(mut a, s.scene, s.key)
+        d.kind = if s.full { "aim" } else { "move" }
+        d.box = move s
+    }
+    a.stage.first = a.key.clone()
+    d.s = a.doc.num(a.stage_place("s"), 1.0)
+    if d.box.full {
+        d.px = a.doc.num(a.stage_place("px"), 50.0); d.py = a.doc.num(a.stage_place("py"), 50.0)
+        let m = stage_media(a)
+        d.pic_w = m.0; d.pic_h = m.1
+    } else {
+        d.px = a.doc.num(a.stage_place("x"), 0.0); d.py = a.doc.num(a.stage_place("y"), 0.0)
+        // The middle and edges of the frame, the margins the layouts keep, and everything else in the scene.
+        let (w, h) = (a.film.w.to_f64(), a.film.h.to_f64())
+        let (mx, my): (f64, f64) = if w > h { (0.09, 0.09) } else { (0.08, 0.11) }
+        let xs: Vec<f64> = [w * 0.5, 0.0, w, w * mx, w * (1.0 - mx)]
+        let ys: Vec<f64> = [h * 0.5, 0.0, h, h * my, h * (1.0 - my)]
+        for o in a.film.seen { if !o.full && o.key != a.key { xs.push(o.x); xs.push(o.x + o.w * 0.5); xs.push(o.x + o.w); ys.push(o.y); ys.push(o.y + o.h * 0.5); ys.push(o.y + o.h) } }
+        d.xs = move xs; d.ys = move ys
+    }
+    a.stage.steps += 1
+    a.stage.drag = move d
+}
+/// The smallest shift that brings the start, middle or end of a side onto a line, and that line.
+fn sg_snap(lines: Vec<f64>, start: f64, len: f64, reach: f64) -> Option<(f64, f64)> {
+    let best: Option<(f64, f64)> = .None
+    for l in lines { for e in [start, start + len * 0.5, start + len] {
+        let d = l - e
+        if sg_abs(d) < reach { if best is .Some(b) { if sg_abs(d) < sg_abs(b.0) { best = .Some((d, l)) } } else { best = .Some((d, l)) } }
+    } }
+    best
+}
+/// Puts the element where the pointer has taken it. The whole drag is one undo step.
+fn stage_follow(mut a: App) {
+    let d = a.stage.drag.clone()
+    a.stage.drag.fresh = false
+    let k = a.stage_view().k.to_f64()
+    let (dx, dy) = (d.x - d.x0, d.y - d.y0)
+    if !d.moved { if dx * dx + dy * dy < 16.0 { return }; a.stage.drag.moved = true }
+    if d.kind == "pan" { stage_push(mut a, d.px + dx, d.py + dy); return }
+    let group = "stage.drag.${a.stage.steps}"
+    let (w, h) = (a.film.w.to_f64(), a.film.h.to_f64())
+    if d.kind == "size" {
+        let g = a.stage_view()
+        let mid = if d.box.full { (w * 0.5, h * 0.5) } else { (d.box.x + d.box.w * 0.5, d.box.y + d.box.h * 0.5) }
+        let (cx, cy) = (g.x.to_f64() + mid.0 * k, g.y.to_f64() + mid.1 * k)
+        let from = std.num.max<f64>(std.f64.sqrt((d.x0 - cx) * (d.x0 - cx) + (d.y0 - cy) * (d.y0 - cy)), 1.0)
+        let s = d.s * std.f64.sqrt((d.x - cx) * (d.x - cx) + (d.y - cy) * (d.y - cy)) / from
+        if !d.free && sg_abs(s - 1.0) < 0.025 { s = 1.0 }
+        if d.box.full { stage_mark(mut a, [("px", d.px), ("py", d.py), ("s", sg_clamp(s, 1.0, 4.0))], group) } else { stage_mark(mut a, [("s", sg_clamp(s, 0.15, 6.0))], group) }
+        return
+    }
+    let (fx, fy) = (dx / k, dy / k)
+    if d.kind == "aim" {
+        let fit = std.num.max<f64>(w / std.num.max<f64>(d.pic_w, 1.0), h / std.num.max<f64>(d.pic_h, 1.0)) * d.s
+        let (over_x, over_y) = (d.pic_w * fit - w, d.pic_h * fit - h)
+        if over_x <= 2.0 && over_y <= 2.0 { a.say("This picture just fits the frame. Zoom in to move it."); return }
+        let px = if over_x > 2.0 { sg_clamp(d.px - fx / over_x * 100.0, 0.0, 100.0) } else { d.px }
+        let py = if over_y > 2.0 { sg_clamp(d.py - fy / over_y * 100.0, 0.0, 100.0) } else { d.py }
+        stage_mark(mut a, [("px", px), ("py", py), ("s", d.s)], group)
+        return
+    }
+    if d.straight { if sg_abs(fx) > sg_abs(fy) { fy = 0.0 } else { fx = 0.0 } }
+    let sx = if d.free { Option<(f64, f64)>.None } else { sg_snap(d.xs, d.box.x + fx, d.box.w, SG_PULL / k) }
+    let sy = if d.free { Option<(f64, f64)>.None } else { sg_snap(d.ys, d.box.y + fy, d.box.h, SG_PULL / k) }
+    a.stage.line_x = .None; a.stage.line_y = .None
+    if sx is .Some(b) { fx += b.0; a.stage.line_x = .Some(b.1) }
+    if sy is .Some(b) { fy += b.0; a.stage.line_y = .Some(b.1) }
+    stage_mark(mut a, [("x", d.px + fx / w * 100.0), ("y", d.py + fy / h * 100.0)], group)
+}
+/// Takes a message that cannot wait for the main loop: letters typed faster than it turns would be lost. `what` is the
+/// whole name. False when it is any other message.
+pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
+/// Carries out `stage.*` actions. `what` comes without the prefix. False when there is no such action.
+pub fn do_stage(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let n = sg_nums(arg)
+    match what {
+        // `X|Y|CLICKS`, in points inside the picture's area.
+        "down" => { if n.len() > 2 { stage_down(mut a, n[0], n[1], n[2].to_u64()) } }
+        // `X|Y|COMMAND|SHIFT`
+        "move" => { if n.len() > 3 && !a.stage.drag.kind.is_empty() { a.stage.drag.x = n[0]; a.stage.drag.y = n[1]; a.stage.drag.free = n[2] > 0.0; a.stage.drag.straight = n[3] > 0.0; a.stage.drag.fresh = true } }
+        "up" => {
+            if a.stage.drag.fresh { stage_follow(mut a) }
+            if a.stage.drag.again && !a.stage.drag.moved && a.stage.next_key != a.key { a.stage.next_at = a.now + 400000000 }
+            a.stage.drag = StageDrag {}
+            a.stage.line_x = .None; a.stage.line_y = .None
+        }
+        "hover" => a.stage.hover = arg.clone()
+        "pan" => { if n.len() > 1 { let (x, y) = (a.stage.pan_x - n[0], a.stage.pan_y - n[1]); stage_push(mut a, x, y) } }
+        // One step is a five-hundredth of the frame's short side.
+        "nudge" => {
+            if a.key.is_empty() || n.len() < 2 { return true }
+            let (w, h) = (a.film.w.to_f64(), a.film.h.to_f64())
+            let one = std.num.min<f64>(w, h) * 0.2
+            if a.stage_is_full() { stage_mark(mut a, [("px", sg_clamp(a.doc.num(a.stage_place("px"), 50.0) - n[0], 0.0, 100.0)), ("py", sg_clamp(a.doc.num(a.stage_place("py"), 50.0) - n[1], 0.0, 100.0)), ("s", a.doc.num(a.stage_place("s"), 1.0))], "stage.nudge.${a.key}") }
+            else { stage_mark(mut a, [("x", a.doc.num(a.stage_place("x"), 0.0) + n[0] * one / w), ("y", a.doc.num(a.stage_place("y"), 0.0) + n[1] * one / h)], "stage.nudge.${a.key}") }
+        }
+        "size" => {
+            if a.key.is_empty() { return true }
+            if a.stage_is_full() { stage_mark(mut a, [("px", a.doc.num(a.stage_place("px"), 50.0)), ("py", a.doc.num(a.stage_place("py"), 50.0)), ("s", n[0])], "stage.size.${a.key}") }
+            else { stage_mark(mut a, [("s", n[0])], "stage.size.${a.key}") }
+        }
+        "hide" => { if !a.key.is_empty() { if a.stage_hidden() { a.doc.drop(a.of_key("hidden"), a.now) } else { a.doc.set(a.of_key("hidden"), std.json.Value.Bool { value: true }, a.now); } } }
+        "unhide" => { let all: Vec<str> = []; for p in sg_hidden_keys(a) { all.push("$p/hidden") }; stage_drop(mut a, all) }
+        "reset" => { if !a.key.is_empty() { let all: Vec<str> = if a.key == "captions" { ["captions/place/captions", "captions/fx/captions"] } else { ["scenes/${a.scene}/place/${a.key}", "scenes/${a.scene}/fx/${a.key}"] }; stage_drop(mut a, all) } }
+        "none" => { let s = a.scene.clone(); stage_choose(mut a, s, ""); a.stage.next_at = 0 }
+        "phone" => a.stage.phone = !a.stage.phone
+        "zoom" => { a.stage.full = !a.stage.full; a.stage.pan_x = 0.0; a.stage.pan_y = 0.0 }
+        "write" => {
+            let path = a.stage_field()
+            if a.key.is_empty() { return true }
+            if path.is_empty() { a.say("The words here are written in the layout. Use Ask Claude to change them.") }
+            else if a.stage_is_text() { a.stage.writing = path.clone(); a.stage.focus = true; if a.key == "captions" { a.say("Captions are the spoken words. Record the voice again after you change them.") } }
+            else { a.tab = if a.key == "logo" { 3 } else { 1 }; a.say("Choose another file for it on the left.") }
+        }
+        "ask" => { if a.key.is_empty() { a.scene = a.stage_scene() }; a.stage.asking = true; a.stage.focus = true; a.stage.writing = ""; a.stage.want = arg.clone() }
+        "want" => a.stage.want = arg.clone()
+        "close" => { a.stage.asking = false; a.stage.writing = ""; a.doc.group = "" }
+        "send" => {
+            if a.stage.want.trim().is_empty() { a.warn("Write what should change first."); return true }
+            a.stage.ask = stage_request(a, a.stage.want.trim())
+            a.stage.asking = false; a.stage.want = ""
+            a.say("Sent to Claude. Watch the terminal on the right.")
+        }
+        "fix" => {
+            let what = if !a.film.error.is_empty() { a.film.error.clone() } else { let s = "The app says this about project.json:"; for m in a.film.missing { s.push(" "); s.push(m); s.push(".") }; s }
+            a.stage.ask = "The preview shows a problem at ${sg_seconds(a.t)}s: ${what.replace("\n", " ")} Find the cause, fix it, then run ./studio stills ${sg_seconds(a.t)} and look at the result."
+            a.say("Sent to Claude. Watch the terminal on the right.")
+        }
+        "where" => stage_where(mut a)
+        "code" => { stage_where(mut a); stage_open_code(mut a) }
+        _ => return false
+    }
+    true
+}
+/// Runs on every turn of the main loop.
+pub fn tick_stage(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.stage.drag.fresh { stage_follow(mut a); a.dirty = true }
+    if a.stage_seen() is .Some(s) { a.stage.last_y = s.y }
+    // A drag held still for a while is still the same undo step.
+    if a.stage.drag.moved && a.doc.group == "stage.drag.${a.stage.steps}" { a.doc.touched = a.now }
+    if a.stage.next_at > 0 && a.now > a.stage.next_at {
+        a.stage.next_at = 0
+        let (s, k) = (a.scene.clone(), a.stage.next_key.clone())
+        stage_choose(mut a, s, k)
+        a.dirty = true
+    }
+}
+
+// ---------- asking, and finding the code
+
+/// Seconds with one decimal and a dot, as the commands take them.
+fn sg_seconds(t: f64) -> str { let c = (t * 10.0 + 0.5).to_u64(); "${c / 10}.${c % 10}" }
+/// The request, worded as the project's AGENTS.md explains it: one thing, where it is, and what the person wants.
+fn stage_request(a: App, want: str) -> str needs { std.sys.Fs } {
+    let wish = want.replace("\n", " ")
+    let t = sg_seconds(a.t)
+    if a.key.is_empty() { return "Change one scene I picked: scene \"${a.scene}\" at ${t}s (project.json scenes[${a.scene}]). Leave the other scenes as they are. What I want: $wish" }
+    let out = "Change one thing I picked in scene \"${a.scene}\" at ${t}s: ${element_name(a.key).lower()}"
+    let field = a.stage_field()
+    let words = if a.stage_is_text() { a.doc.text(field) } else { "" }
+    if !words.is_empty() { out.push(" \"${words.replace("\n", " ")}\"") }
+    out.push(" (element ${a.key}")
+    if !field.is_empty() { out.push(", project.json ${sg_dotted(a, field)}"); if !a.stage_is_text() { out.push(" = ${a.doc.text(field)}") } }
+    if stage_layout_line(a) is .Some(n) { out.push(", drawn at scenes.blood line $n") } else { out.push(", built-in layout ${a.doc.text("scenes/${a.scene}/layout")}") }
+    let (x, y, s) = (a.doc.num(a.stage_place("x"), 0.0), a.doc.num(a.stage_place("y"), 0.0), a.doc.num(a.stage_place("s"), 1.0))
+    if x != 0.0 || y != 0.0 || s != 1.0 { out.push(", moved by hand to x ${sg_show(x)}% y ${sg_show(y)}%, size ${(s * 100.0 + 0.5).to_i64()}%") }
+    out.push("). What I want: $wish")
+    out
+}
+/// `scenes/hook/text/title` as `scenes[hook].text.title`.
+fn sg_dotted(a: App, path: str) -> str {
+    let start = "scenes/${a.scene}/"
+    if !path.starts_with(start) { return path.replace("/", ".") }
+    let rest = path[start.len()..path.len()].clone()
+    "scenes[${a.scene}].${rest.replace("/", ".")}"
+}
+fn sg_read(path: str) -> str needs { std.sys.Fs } { try { std.text.from_utf8(std.sys.Fs.read(path)?)? } catch { _ => "" } }
+fn sg_gap(t: str, i: u64) -> u64 { let k = i; while k < t.len() && (t.byte(k) <= 32u8 || t.byte(k) == 44u8 || t.byte(k) == 58u8) { k += 1 }; k }
+/// The place just after the JSON value that starts at `i`.
+fn sg_past(t: str, i: u64) -> u64 {
+    let k = i
+    if k >= t.len() { return k }
+    if t.byte(k) == 34u8 { k += 1; while k < t.len() && t.byte(k) != 34u8 { if t.byte(k) == 92u8 { k += 1 }; k += 1 }; return std.num.min<u64>(k + 1, t.len()) }
+    if t.byte(k) != 123u8 && t.byte(k) != 91u8 { while k < t.len() && t.byte(k) > 32u8 && t.byte(k) != 44u8 && t.byte(k) != 125u8 && t.byte(k) != 93u8 { k += 1 }; return k }
+    let depth = 0u64
+    while k < t.len() {
+        let b = t.byte(k)
+        if b == 34u8 { k = sg_past(t, k); continue }
+        if b == 123u8 || b == 91u8 { depth += 1 }
+        if b == 125u8 || b == 93u8 { depth -= 1; if depth == 0 { return k + 1 } }
+        k += 1
+    }
+    k
+}
+/// The line, from 1, where the value at `path` is written in this JSON text. Lists take numbers. A file that is only half
+/// written gives none: a stray bracket is no value, so a step that gets nowhere ends the search.
+pub fn json_line(t: str, path: Vec<str>) -> Option<u64> {
+    let k = sg_gap(t, 0)
+    let at = k
+    for part in path {
+        if k >= t.len() { return .None }
+        if t.byte(k) == 123u8 {
+            let found = false
+            k = sg_gap(t, k + 1)
+            while k < t.len() && t.byte(k) != 125u8 {
+                let (from, to) = (k, sg_past(t, k))
+                if to <= from { return .None }
+                k = sg_gap(t, to)
+                if to >= from + 2 && t[from + 1..to - 1] == part { at = from; found = true; break }
+                let past = sg_past(t, k)
+                if past <= k { return .None }
+                k = sg_gap(t, past)
+            }
+            if !found { return .None }
+        } else if t.byte(k) == 91u8 {
+            let n = (std.num.parse_f64(part) ?? 0.0).to_u64()
+            k = sg_gap(t, k + 1)
+            for _i in 0..n { let past = sg_past(t, k); if past <= k { return .None }; k = sg_gap(t, past) }
+            if sg_past(t, k) <= k { return .None }
+            at = k
+        } else { return .None }
+    }
+    let line = 1u64
+    for i in 0..at { if i < t.len() && t.byte(i) == 10u8 { line += 1 } }
+    .Some(line)
+}
+/// The line of `scenes.blood` that draws this element: its key, or the last part of it, inside the layout's function.
+pub fn layout_line(code: str, layout: str, key: str) -> Option<u64> {
+    let last = key
+    for p in key.split(".") { last = p }
+    let start: Option<u64> = .None
+    let short: Option<u64> = .None
+    let n = 0u64
+    for l in code.split("\n") {
+        n += 1
+        let opens = l.starts_with("fn ") || l.starts_with("pub fn ")
+        if start is .Some(_) { if opens { break } }
+        else { if opens && l.contains("fn $layout(") { start = .Some(n) } else { continue } }
+        if l.contains("\"$key\"") { return .Some(n) }
+        if short is .None && l.contains("\"$last\"") { short = .Some(n) }
+    }
+    if short is .Some(_) { short } else { start }
+}
+fn stage_layout_line(a: App) -> Option<u64> needs { std.sys.Fs } { layout_line(sg_read("${a.dir}/scenes.blood"), a.doc.text("scenes/${a.scene}/layout"), a.key) }
+/// Finds both places an element comes from and says them: `a.stage.code` is `FILE|LINE` of the first.
+fn stage_where(mut a: App) needs { std.sys.Fs } {
+    a.stage.code = ""
+    if a.key.is_empty() { a.warn("Pick something on the picture first."); return }
+    let path = a.stage_field()
+    let ps = parts_of(path)
+    if ps.len() > 1 && ps[0] == "scenes" { let ids = a.doc.scenes(); for i in 0..ids.len() { if ids[i] == ps[1] { ps[1] = "$i"; break } } }
+    let data = if path.is_empty() { Option<u64>.None } else { json_line(sg_read("${a.dir}/project.json"), ps) }
+    let drawn = stage_layout_line(a)
+    if data is .Some(n) {
+        a.stage.code = "project.json|$n"
+        if drawn is .Some(m) { a.say("${element_name(a.key)}: project.json line $n, drawn at scenes.blood line $m") } else { a.say("${element_name(a.key)}: project.json line $n, drawn by the built-in layout") }
+    } else if drawn is .Some(m) { a.stage.code = "scenes.blood|$m"; a.say("${element_name(a.key)}: scenes.blood line $m") }
+    else { a.warn("${element_name(a.key)} is drawn by a built-in layout, so it has no line of its own in this project.") }
+}
+/// Opens the file in the Mac's text editor. It has no way to be told a line, so the note at the foot names it.
+fn stage_open_code(mut a: App) needs { std.sys.Process } {
+    if a.stage.code.is_empty() { return }
+    let file = ""
+    for p in a.stage.code.split("|") { file = p.clone(); break }
+    let cmd = std.sys.command("/usr/bin/open")
+    cmd.args = ["-t", "${a.dir}/$file"]
+    let ok = try { let _ = std.sys.Process.run(cmd)?; true } catch { _ => false }
+    if !ok { a.warn("Could not open $file.") }
+}

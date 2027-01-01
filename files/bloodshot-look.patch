@@ -1,0 +1,220 @@
+diff --git a/src/gpu/pathtrace_overrides.h b/src/gpu/pathtrace_overrides.h
+index 5c7814a..15752c5 100644
+--- a/src/gpu/pathtrace_overrides.h
++++ b/src/gpu/pathtrace_overrides.h
+@@ -70,6 +70,106 @@ static inline bool bs_trace_parse_f32_env(const char *name, const char *raw,
+     return true;
+ }
+ 
++// ---- Video Studio: edits made by hand on top of a film, for every render, still, session and pick.
++//   BLOODSHOT_LOOK=<file>       read for every exposure, one instruction per line:
++//     o DRAW KIND R G B         the lines below change this draw (DRAW -1 is the camera header). KIND and the colour
++//                               the film gave it find it again in frames where the draws are numbered differently.
++//     s SLOT VALUE              set a word of its record
++//     m SLOT VALUE              multiply it
++//     t DX DY DZ SIZE TURN PX PY PZ   move, resize and turn (degrees, about world Y) round a point in mesh space
++//   BLOODSHOT_LOOK_LIST=<file>  receives the camera and draws as the film wrote them
++enum { BS_LOOK_MAX = 512 };
++typedef struct { char op; int slot; float v[8]; } BsLookEdit;
++
++static inline int bs_look_read(BsLookEdit *out) {
++    const char *path = getenv("BLOODSHOT_LOOK");
++    FILE *f = path && *path ? fopen(path, "r") : NULL;
++    if (!f) return 0;
++    char line[320];
++    int n = 0;
++    while (n < BS_LOOK_MAX && fgets(line, sizeof line, f)) {
++        BsLookEdit e = {0};
++        float *v = e.v;
++        bool ok = false;
++        switch (line[0]) {
++            case 'o': ok = sscanf(line, "o %d %f %f %f %f", &e.slot, v, v + 1, v + 2, v + 3) == 5; break;
++            case 't': ok = sscanf(line, "t %f %f %f %f %f %f %f %f", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7) == 8; break;
++            case 's': case 'm': ok = sscanf(line, "%*c %d %f", &e.slot, v) == 2; break;
++        }
++        for (int k = 0; k < 8; ++k) ok = ok && isfinite(v[k]);
++        e.op = line[0];
++        if (ok) out[n++] = e;
++    }
++    fclose(f);
++    return n;
++}
++static inline void bs_look_turn(float *m, const float *v) {
++    const float a = v[4] * 0.01745329252f, c = cosf(a), s = sinf(a), z = v[3];
++    float at[3];
++    for (int k = 0; k < 3; ++k) at[k] = m[k] * v[5] + m[4 + k] * v[6] + m[8 + k] * v[7] + m[12 + k];
++    for (int col = 0; col < 12; col += 4) {
++        const float x = m[col], w = m[col + 2];
++        m[col] = z * (c * x + s * w);
++        m[col + 1] *= z;
++        m[col + 2] = z * (c * w - s * x);
++    }
++    for (int k = 0; k < 3; ++k) m[12 + k] = at[k] + v[k] - (m[k] * v[5] + m[4 + k] * v[6] + m[8 + k] * v[7]);
++}
++static inline bool bs_look_is(const float *d, const float *v, bool colour) {
++    const float *c = d + (v[0] == 0.0f ? 16 : 20);
++    if (d[31] != v[0]) return false;
++    for (int k = 0; colour && k < 3; ++k)
++        if (!(fabsf(c[k] - v[1 + k]) <= 0.002f + 0.01f * fabsf(v[1 + k]))) return false;
++    return true;
++}
++// The numbered draw if it still looks the same, else the nearest one that does, else the numbered one if its kind fits.
++static inline float *bs_look_find(float *draws, int count, int at, const float *v) {
++    for (int k = 0; k < count; ++k)
++        for (int side = -1; side <= 1; side += 2) {
++            const int i = at + side * k;
++            if (i >= 0 && i < count && bs_look_is(draws + (size_t)i * BS_DRAW_WORDS, v, true)) return draws + (size_t)i * BS_DRAW_WORDS;
++        }
++    float *d = at < count ? draws + (size_t)at * BS_DRAW_WORDS : NULL;
++    return d && bs_look_is(d, v, false) ? d : NULL;
++}
++static inline void bs_look_apply(float *rec, size_t stride, const BsLookEdit *e, int n) {
++    const int count = (int)((stride - (size_t)BS_CAM_WORDS) / (size_t)BS_DRAW_WORDS);
++    // Find every target before changing any, so a new colour cannot be mistaken for the one the film gave.
++    float *found[BS_LOOK_MAX];
++    for (int k = 0; k < n; ++k)
++        if (e[k].op == 'o') found[k] = e[k].slot < 0 ? rec : bs_look_find(rec + BS_CAM_WORDS, count, e[k].slot, e[k].v);
++    float *d = NULL;
++    for (int k = 0; k < n; ++k, ++e) {
++        if (e->op == 'o') d = found[k];
++        else if (!d) continue;
++        else if (e->op == 't') {
++            if (d == rec) continue;
++            bs_look_turn(d, e->v);
++            // The pose at the end of the exposure.
++            if (d[31] == 0.0f) bs_look_turn(d + 56, e->v);
++        } else if (e->slot >= 0 && e->slot < (d == rec ? (int)BS_CAM_WORDS : (int)BS_DRAW_WORDS)) {
++            if (e->op == 's') d[e->slot] = e->v[0];
++            else d[e->slot] *= e->v[0];
++        }
++    }
++}
++static inline void bs_look_list(const float *rec, size_t stride) {
++    const char *path = getenv("BLOODSHOT_LOOK_LIST");
++    if (!path || !*path) return;
++    char tmp[1100];
++    if ((size_t)snprintf(tmp, sizeof tmp, "%s.part", path) >= sizeof tmp) return;
++    FILE *f = fopen(tmp, "w");
++    if (!f) return;
++    const size_t draws = (stride - (size_t)BS_CAM_WORDS) / (size_t)BS_DRAW_WORDS;
++    for (size_t r = 0; r <= draws; ++r) {
++        const float *d = r ? rec + BS_CAM_WORDS + (r - 1) * BS_DRAW_WORDS : rec;
++        for (int k = 0; k < (int)(r ? BS_DRAW_WORDS : BS_CAM_WORDS); ++k) fprintf(f, k ? " %.7g" : "%.7g", (double)d[k]);
++        fputc('\n', f);
++    }
++    if (fclose(f) == 0) rename(tmp, path);
++}
++// ---- end Video Studio
++
+ static inline bool bs_trace_apply_env_overrides(const float *p, uint64_t np,
+                                                 const float **out_p, float **out_owned,
+                                                 char *err, size_t cap) {
+@@ -81,7 +181,10 @@ static inline bool bs_trace_apply_env_overrides(const float *p, uint64_t np,
+     bool has_spp = s_spp && s_spp[0] != '\0';
+     bool has_bounces = s_bounces && s_bounces[0] != '\0';
+     bool has_err = s_err && s_err[0] != '\0';
+-    if (!has_spp && !has_bounces && !has_err) return true;
++    BsLookEdit look[BS_LOOK_MAX];
++    const int edits = bs_look_read(look);
++    const char *list = getenv("BLOODSHOT_LOOK_LIST");
++    if (!has_spp && !has_bounces && !has_err && !edits && !(list && *list)) return true;
+ 
+     uint32_t spp = 0, bounces = 0;
+     float adaptive = 0.0f;
+@@ -107,8 +210,10 @@ static inline bool bs_trace_apply_env_overrides(const float *p, uint64_t np,
+         return false;
+     }
+     memcpy(copy, p, (size_t)np * sizeof(float));
++    bs_look_list(p, stride);
+     for (size_t r = 0; r < records; ++r) {
+         float *c = copy + r * stride;
++        bs_look_apply(c, stride, look, edits);
+         if (has_spp) {
+             float fspp = (float)spp;
+             c[BS_CAM_SPP] = fspp;
+diff --git a/src/host/commands/session.blood b/src/host/commands/session.blood
+index a9e92e8..5ea784b 100644
+--- a/src/host/commands/session.blood
++++ b/src/host/commands/session.blood
+@@ -366,6 +366,35 @@ priv fn LookdevSession.handle_render<Rig: Painter>(
+     format_session_render_reply(mut sess.reply, frame, plan, diff, elapsed_ms, req.out)
+ }
+ 
++/// Video Studio: what is at a pixel, given as a 1x1 `rect`. Adds the mesh-space box of every draw.
++priv fn LookdevSession.handle_pick<Rig: Painter>(
++    mut sess: LookdevSession, scene: Scene<Rig>, keys: [str], values: [std.json.Value],
++) needs { std.sys.Fs, std.sys.Clock, ui.WindowHost, Host } fails { Error } {
++    let fw = sess.spec.width_px.to_u64().to_u32()
++    let fh = sess.spec.height_px.to_u64().to_u32()
++    let req = parse_session_render(keys, values, fw, fh)?
++    let .Some(at) = req.rect else { fail err(ErrorKind.Cli, "pick needs a rect") }
++    let t_ns = parse_time_ns(req.at, sess.spec.fps)?
++    let frame = ns_to_frame(t_ns, sess.spec.fps)
++    sess.ensure_shell(scene)?
++    eval_scene_frame_host_into(
++        scene, frame, t_ns, sess.shell.window,
++        mut sess.eval.stage, mut sess.eval.slab, mut sess.eval.scratch, mut sess.eval.fb,
++    )
++    let none = Vec.new<f32>()
++    let rep = pick_scene3d_gpu(scene.geometry, sess.eval.stage.scene3d, fw, fh, at.x, at.y, none.view_of())?
++    pick_index_ensure(mut sess.pick_idx, scene.geometry)
++    let p = sess.eval.stage.scene3d.params.view_of()
++    let boxes = Vec.new<Vec<f32>>()
++    for d in 0..draw_stream_count(p) {
++        let m = p[CAM_WORDS + d * INST_WORDS + INST_MESH]
++        let b = if m >= 0.0 && m.to_u64() < sess.pick_idx.boxes.len() { sess.pick_idx.boxes[m.to_u64()] } else { Aabb3D {} }
++        boxes.push(if b.valid { [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] } else { [] })
++    }
++    sess.reply.clear()
++    sess.reply.push_str("{\"ok\":true,\"pick\":${std.json.encode(rep)},\"boxes\":${std.json.encode(boxes)}}\n")
++}
++
+ priv fn decode_session_envelope(raw: [u8]) -> (str, buf<str>, buf<std.json.Value>) fails { Error } {
+     let line = if raw.len() > 0 && raw[raw.len() - 1] == '\r' { raw[0..(raw.len() - 1)] } else { raw }
+     if line.len() == 0 { fail err(ErrorKind.Cli, "empty request line") }
+@@ -401,6 +430,7 @@ priv fn lookdev_dispatch_param<Pose, Rig: Painter>(
+         else if cmd == "set" { sess.handle_set(mut scene, bind, build, kv, vv); true }
+         else if cmd == "undo" { sess.handle_undo(mut scene, bind, build); true }
+         else if cmd == "render" { sess.handle_render(scene, kv, vv)?; true }
++        else if cmd == "pick" { sess.handle_pick(scene, kv, vv)?; true }
+         else if cmd == "quit" { sess.reply.clear(); sess.reply.push_str("{\"ok\":true}\n"); false }
+         else { fail err(ErrorKind.Cli, "unknown cmd ${std.json.encode(cmd)}") }
+     } catch {
+@@ -427,6 +457,7 @@ priv fn lookdev_dispatch_fixed<Rig: Painter>(
+         }
+         else if cmd == "undo" { sess.set_error("nothing to undo"); true }
+         else if cmd == "render" { sess.handle_render(scene, kv, vv)?; true }
++        else if cmd == "pick" { sess.handle_pick(scene, kv, vv)?; true }
+         else if cmd == "quit" { sess.reply.clear(); sess.reply.push_str("{\"ok\":true}\n"); false }
+         else { fail err(ErrorKind.Cli, "unknown cmd ${std.json.encode(cmd)}") }
+     } catch {
+diff --git a/src/mac/pathtrace_pick_mac.m b/src/mac/pathtrace_pick_mac.m
+index 86c7af0..76f8974 100644
+--- a/src/mac/pathtrace_pick_mac.m
++++ b/src/mac/pathtrace_pick_mac.m
+@@ -1,6 +1,7 @@
+ // Single-pixel MetalRT probe for `--pick x,y`: builds/reuses the scene TLAS and
+ // dispatches one thread of `pick_pixel` to report exact hit, reflection ray, and
+ // per-light attribution without rendering a full frame.
++#import "../gpu/pathtrace_overrides.h"
+ #import "canvas_internal.h"
+ #import "pathtrace_internal.h"
+ #include <pthread.h>
+@@ -119,12 +120,16 @@ BLOODSHOT_EXPORT uint64_t bloodshot_pathtrace_pick(
+             BsTrace frame = {0};
+             BsVertexPatch pose = { .data = patch_tail, .length = patch_len, .mesh = patch_mesh };
+             const BsVertexPatch *posePtr = patch_len > 0 ? &pose : NULL;
+-            if (bs_trace_prepare(&frame, v, nv, i, ni, s, ns, maps, nm, p, np, posePtr,
++            const float *ep = p;
++            float *owned = NULL;
++            if (bs_trace_apply_env_overrides(p, np, &ep, &owned, bs_cv_err, sizeof(bs_cv_err)) &&
++                bs_trace_prepare(&frame, v, nv, i, ni, s, ns, maps, nm, ep, np, posePtr,
+                                  bs_cv_err, sizeof(bs_cv_err)) &&
+                 bs_trace_mat_ext_parse(mat_exts, nme, ext_of_draw, neod, &frame,
+                                        bs_cv_err, sizeof(bs_cv_err))) {
+                 ok = bs_trace_pick(&frame, w, h, px, py, out, out_len, bs_cv_err, sizeof(bs_cv_err));
+             }
++            free(owned);
+         }
+     }
+     pthread_mutex_unlock(&bs_cv_mu);

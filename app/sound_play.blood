@@ -1,0 +1,253 @@
+/// Has the film's sound mixed after every change, and plays it. The sound leads: while it plays, the playhead is where
+/// the player says the ear is. Without any sound the playhead runs on the Mac's clock.
+///
+/// The player is a small program of its own, `files-src/sound_player.c`, because sound must go on while the window draws.
+/// Orders go to it through one named pipe and the time comes back through another. It also starts the mixing and copying,
+/// so the window never waits for a program to start. It ends by itself when the app is gone.
+namespace studio
+
+/// What the engine says about a finished mix, next to it in `mix.wav.json`. `peaks` is the highest point of every 50 ms.
+@derive(std.Json) pub struct SoundLevels { pub lufs: f64 = -100.0, pub loudest: f64 = -100.0, pub peak: f64 = -100.0, pub seconds: f64 = 0.0, pub peaks: Vec<f64> = [] }
+pub struct Sound {
+    opened: bool = false
+    /// The project this belongs to, and the film file it was last worked out for.
+    dir: str = "", whole: str = "", moved: u64 = 0
+    /// The sound as it should be, as it is in the mix at `file`, and as it is being mixed. Empty: no sound at all.
+    want: str = "", have: str = "", doing: str = "", file: str = "", tidy: bool = false
+    /// The folder's name for the mix or the copies being made; its `.end` file says they are done.
+    mixing: u64 = 0, copying: u64 = 0, todo: Vec<(str, str)> = [], error: str = ""
+    levels: SoundLevels = SoundLevels {}
+    /// For the panel: what the person should know, and which tracks have anything in them.
+    notes: Vec<str> = [], voice: bool = false, clips: bool = false, effects: bool = false
+    /// The player: its two pipes, kept as numbers because `App` can not hold a file that must be closed (`sound_hang_up` does
+    /// it), when it was started and how often, and the number of the track it was given.
+    pipe: i32 = -1, back: i32 = -1, clock: SoundClock = SoundClock {}, base: str = "", born: u64 = 0, tries: u64 = 0, track: u64 = 0, heard: u64 = 0
+    /// Playing: whether it did at the last turn, where the playhead was put then and when, whether the player leads, and
+    /// when it was last told where to start.
+    on: bool = false, t: f64 = 0.0, last: u64 = 0, led: bool = false, asked: u64 = 0, from: f64 = 0.0, nudged: u64 = 0
+}
+/// Runs a shell script in the background, on its own. Takes a few milliseconds.
+fn sound_shell(script: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "( $script ) >/dev/null 2>&1 </dev/null &", "sound"]
+    for x in args { cmd.args.push(x.clone()) }
+    try { let _ = std.sys.Process.run_status(cmd)?; true } catch { _ => false }
+}
+fn sound_quote(s: str) -> str { "'${s.replace("'", "'\\''")}'" }
+/// The same through the player, which takes no time here. `at` is where the script may be written.
+fn sound_run(mut a: App, at: str, script: str, args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+    if a.sound.pipe < 0 { return sound_shell(script, args) }
+    let text = "rm -f \"$$0\"\nset --"
+    for x in args { text.push(" "); text.push(sound_quote(x)) }
+    let kept = try { std.sys.Fs.write_atomic(at, std.bytes.of_str("$text\n$script\n").view_of())?; true } catch { _ => false }
+    if !kept { return false }
+    sound_order(mut a, "run $at")
+    if a.sound.pipe < 0 { sound_shell(script, args) } else { true }
+}
+/// Mixing takes about 50 MB for every minute of video. A length written in thousandths by mistake makes days of it, and
+/// that once filled a whole Mac.
+const SOUND_LONGEST: f64 = 900.0
+const SOUND_MIX: str = "\"$$1\" \"$$2.json\" --audio-out \"$$2.wav\" 2>\"$$2.err\"; echo $$? >\"$$2.part\"; mv \"$$2.part\" \"$$2.end\""
+
+/// Runs on every turn of the main loop.
+pub fn tick_sound(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.sound.dir != a.dir {
+        sound_order(mut a, "pause")
+        let s = std.mem.replace(mut a.sound, Sound {})
+        a.sound = Sound { dir: a.dir.clone(), pipe: s.pipe, back: s.back, clock: s.clock, base: s.base, born: s.born, tries: s.tries, track: s.track }
+    }
+    // Without a video open the player is still listened to, or its pipe would fill up.
+    if a.dir.is_empty() { if a.sound.pipe >= 0 { sound_listen(mut a) }; return }
+    if a.sound.whole != a.film.whole { sound_changed(mut a) }
+    if !sound_ready(mut a) && a.sound.tries < 2 { if a.playing { sound_play(mut a) }; return }
+    sound_make(mut a)
+    sound_play(mut a)
+}
+/// The film changed: works out what has to be copied and whether the mix is still right.
+fn sound_changed(mut a: App) needs { std.sys.Fs, std.sys.Process } {
+    a.sound.whole = a.film.whole.clone()
+    let p = sound_plan(a.res, a.dir, a.doc, a.film.spans, false)
+    let loud = std.num.clamp<f64>(a.doc.num("mix/loudness", -14.0), -30.0, -8.0)
+    let long = a.film.dur > SOUND_LONGEST && !p.pieces.is_empty()
+    let want = if p.pieces.is_empty() || long { "" } else { "{\"title\":\"\",\"width\":2,\"height\":2,\"fps\":30,\"dur\":${std.json.encode(a.film.dur)},\"brand\":{\"background\":\"\",\"text\":\"\",\"accent\":\"\",\"on_accent\":\"\",\"logo\":\"\",\"tracking\":0},\"fonts\":{\"display\":\"\",\"body\":\"\",\"bold\":\"\",\"more\":[]},\"captions\":false,\"files\":[],\"scenes\":[],\"loudness\":${std.json.encode(loud)},\"sound\":${std.json.encode(p.pieces)}}" }
+    if want != a.sound.want { a.sound.want = want; a.sound.moved = a.now; a.sound.error = "" }
+    if long && a.sound.error.is_empty() { a.sound.error = "This video is ${(a.film.dur / 60.0).to_u64()} minutes long. Sound is put together for up to ${(SOUND_LONGEST / 60.0).to_u64()} minutes. Check the scene lengths."; let why = a.sound.error.clone(); a.warn(why) }
+    a.sound.todo = p.todo.clone(); a.sound.notes = p.notes.clone()
+    a.sound.voice = p.voice; a.sound.clips = p.clips; a.sound.effects = p.effects
+    a.dirty = true
+}
+/// Starts and collects the copies and the mix. One of each at a time, the newest wish next.
+fn sound_make(mut a: App) needs { std.sys.Fs, std.sys.Process, std.os.Libc, std.sys.Env } {
+    let folder = "${a.dir}/.studio/sound"
+    if a.sound.copying > 0 {
+        if fk_stat("$folder/copy-${a.sound.copying}.end") is .Some(_) {
+            sound_remove("$folder/copy-${a.sound.copying}.end")
+            a.sound.copying = 0
+            // The film file has to name the new copies, and the notes may have changed.
+            a.sound.whole = ""
+            a.film.rev = std.u64.MAX
+            a.dirty = true
+        }
+    } else if !a.sound.todo.is_empty() {
+        let _ = try { std.sys.Fs.make_dir_all(folder)?; true } catch { _ => false }
+        let args: Vec<str> = ["$folder/copy-${a.now}.end", "${a.res}/bin/ffmpeg"]
+        for x in a.sound.todo { args.push(x.0.clone()); args.push(x.1.clone()) }
+        a.sound.todo = []
+        if sound_run(mut a, "$folder/copy-${a.now}.sh", "end=$$1; shift; $SOUND_DECODE; : >\"$$end\"", args) { a.sound.copying = a.now }
+    }
+    if a.sound.mixing > 0 {
+        let name = "$folder/mix-${a.sound.mixing}"
+        let said = try { std.sys.Fs.read_text("$name.end")?.trim() } catch { _ => return }
+        let made = a.sound.mixing
+        a.sound.mixing = 0
+        a.dirty = true
+        if said == "0" {
+            a.sound.levels = try { std.json.decode<SoundLevels>(std.sys.Fs.read_text("$name.wav.json")?)? } catch { _ => SoundLevels {} }
+            a.sound.have = a.sound.doing.clone()
+            let old = a.sound.file.clone()
+            a.sound.file = "$name.wav"
+            a.sound.error = ""
+            a.sound.track = made
+            // The player keeps the old mix open for as long as it needs it, so its name can go.
+            if !old.is_empty() { sound_remove(old); sound_remove("$old.json") }
+            if !a.sound.tidy { a.sound.tidy = true; sound_tidy(a, folder) }
+            if !sound_quiet() { sound_order(mut a, "load $made $name.wav") }
+        } else {
+            let why = try { std.sys.Fs.read_text("$name.err")?.trim() } catch { _ => "" }
+            a.sound.error = "The sound could not be put together. ${if why.starts_with("error: ") { why[7..why.len()].clone() } else { why }}"
+            // Not again until something changes.
+            a.sound.have = a.sound.doing.clone()
+            sound_remove("$name.wav")
+        }
+        for x in ["end", "err", "json"] { sound_remove("$name.$x") }
+        return
+    }
+    if a.sound.want == a.sound.have { return }
+    if a.sound.want.is_empty() {
+        a.sound.have = ""; a.sound.levels = SoundLevels {}; a.sound.file = ""; a.sound.track = 0
+        sound_order(mut a, "pause")
+        a.dirty = true
+        return
+    }
+    // A slider still moving asks for a new mix sixty times a second: the mix waits for a short rest.
+    if a.now < a.sound.moved + 120000000 { return }
+    let name = "$folder/mix-${a.now}"
+    let ok = try { std.sys.Fs.make_dir_all(folder)?; std.sys.Fs.write_atomic("$name.json", std.bytes.of_str(a.sound.want).view_of())?; true } catch { _ => false }
+    a.sound.doing = a.sound.want.clone()
+    if ok && sound_run(mut a, "$name.sh", SOUND_MIX, ["${a.res}/bin/film", name]) { a.sound.mixing = a.now; a.dirty = true }
+    else { a.sound.have = a.sound.want.clone(); a.sound.error = "The sound could not be put together. Check that the disk is not full." }
+}
+fn sound_remove(path: str) needs { std.sys.Fs } { let _ = try { std.sys.Fs.remove(path)?; true } catch { _ => false } }
+/// Old mixes and copies nobody uses any more, left by earlier days.
+fn sound_tidy(a: App, folder: str) needs { std.sys.Fs } {
+    let all = try { std.sys.Fs.list(folder)? } catch { _ => return }
+    for e in all { let path = "$folder/${e.name}"; if !a.sound.want.contains(e.name) && !path.starts_with(a.sound.file) && !e.name.ends_with(".none") { sound_remove(path) } }
+}
+
+// ---------- the player
+
+/// A picture taken without a window must not make a noise. `TAP` is set by the tests, whose player is silent.
+fn sound_quiet() -> bool needs { std.sys.Env } { let g = std.os.args(); g.len() > 0 && g[0] == "--shot" && std.sys.Env.var("TAP") is .None }
+/// Sends one order. Orders that can not be sent are dropped: the next turn of
+/// the main loop sees that the player is not where it should be.
+fn sound_order(mut a: App, line: str) needs { std.os.Libc } {
+    if a.sound.pipe < 0 { return }
+    let sent = try { let _ = std.os.Libc.write(a.sound.pipe, std.bytes.of_str("$line\n").view_of())?; true } catch { _ => false }
+    if !sent { sound_hang_up(mut a) }
+}
+/// Lets go of a player that broke or went silent. The next turn starts a new one. One that still runs is told to end.
+fn sound_hang_up(mut a: App) needs { std.os.Libc } {
+    if a.sound.pipe >= 0 { let _ = try { let _ = std.os.Libc.write(a.sound.pipe, std.bytes.of_str("quit\n").view_of())?; true } catch { _ => false } }
+    for n in [a.sound.pipe, a.sound.back] { if n >= 0 { let _ = try { std.os.close(std.os.from_raw(n))?; true } catch { _ => false } } }
+    a.sound.pipe = -1; a.sound.back = -1; a.sound.base = ""
+}
+/// Keeps a player at hand while there is something to play. False while there is none.
+fn sound_ready(mut a: App) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.os.Libc } {
+    if a.sound.pipe >= 0 { sound_listen(mut a); return a.sound.pipe >= 0 }
+    if a.sound.base.is_empty() {
+        if a.sound.tries > 0 && a.now < a.sound.born + if a.sound.tries > 3 { 60000000000 } else { 2000000000 } { return false }
+        // One that worked for a while and then broke has earned a new start.
+        if a.now > a.sound.born + 60000000000 { a.sound.tries = 0 }
+        let base = "${std.sys.Env.var("TMPDIR") ?? "/tmp/"}/video-studio-sound-${std.sys.Process.pid()}-${a.now}"
+        a.sound.tries += 1
+        a.sound.born = a.now
+        if sound_shell("exec \"$$1\" \"$$2.in\" \"$$2.clock\" \"$$3\"", ["${a.res}/bin/player", base.clone(), "${std.sys.Process.pid()}"]) { a.sound.base = base }
+        return false
+    }
+    // Read and write (2) without waiting (4): having both ends open, the app is never stopped by a pipe nobody reads.
+    let fd: i32 = try { std.os.Libc.open("${a.sound.base}.in", 6, 0u32)? } catch { _ => -1 }
+    let back: i32 = if fd < 0 { -1 } else { try { std.os.Libc.open("${a.sound.base}.clock", 6, 0u32)? } catch { _ => -1 } }
+    if back < 0 && fd >= 0 { let _ = try { std.os.close(std.os.from_raw(fd))?; true } catch { _ => false } }
+    if back < 0 { if a.now > a.sound.born + 1500000000 { a.sound.base = "" }; return false }
+    a.sound.pipe = fd
+    a.sound.back = back
+    a.sound.clock = SoundClock { at: a.now }
+    if a.sound.track > 0 && !sound_quiet() { let (n, file) = (a.sound.track, a.sound.file.clone()); sound_order(mut a, "load $n $file") }
+    true
+}
+/// What the player says: seconds heard, whether it plays, the track's length, when that was true, and the track.
+pub struct SoundClock { t: f64 = 0.0, on: bool = false, len: f64 = 0.0, at: u64 = 0, track: u64 = 0 }
+/// Takes everything the player has said since the last turn and keeps the newest line.
+fn sound_listen(mut a: App) needs { std.os.Libc } {
+    let all = std.bytes.Bytes.new()
+    let room = std.buf.filled<u8>(1024, 0u8)
+    loop {
+        let n: i64 = try { let into: [u8] = std.buf.slice_mut<u8>(mut room, 0, 1024); std.os.Libc.read(a.sound.back, mut into)? } catch { _ => 0 }
+        if n <= 0 { break }
+        all.push_bytes(std.buf.slice<u8>(room, 0, n.to_u64()))
+    }
+    let end = all.len()
+    while end > 0 && all.byte(end - 1) != 10u8 { end -= 1 }
+    if end > 0 {
+        let from = end - 1
+        while from > 0 && all.byte(from - 1) != 10u8 { from -= 1 }
+        let ps = std.text.from_utf8_lossy(all.view_range(from, end)).trim().split(" ")
+        if ps.len() == 5 { a.sound.clock = SoundClock { t: std.num.parse_f64(ps[0]) ?? 0.0, on: ps[1] == "1", len: std.num.parse_f64(ps[2]) ?? 0.0, at: std.num.parse_u64(ps[3]) ?? 0, track: std.num.parse_u64(ps[4]) ?? 0 } }
+    }
+    // It speaks at least once a second, and all the time while it plays. One that says nothing has ended: start a new one.
+    if a.now > a.sound.clock.at + if a.sound.clock.on { 1000000000 } else { 4000000000 } { sound_hang_up(mut a) }
+}
+
+/// Moves the playhead while playing, and stops it at the end.
+fn sound_play(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc } {
+    let ready = a.sound.track > 0 && a.sound.pipe >= 0 && !sound_quiet()
+    let now = std.sys.Clock.now()
+    if !a.playing {
+        if a.sound.on { a.sound.on = false; a.sound.led = false; sound_order(mut a, "pause"); a.dirty = true }
+        return
+    }
+    if a.film.dur <= 0.0 { a.playing = false; return }
+    if !a.sound.on {
+        // Play at the end starts the film again.
+        if a.t >= a.film.dur - 0.5 / a.film.fps.to_f64() || a.t < 0.0 { a.t = 0.0 }
+        a.sound.on = true; a.sound.led = false; a.sound.t = a.t; a.sound.last = now
+    }
+    let before = a.t
+    let moved = a.t != a.sound.t
+    if ready && (moved || !a.sound.led) { a.sound.led = true; a.sound.asked = now; a.sound.from = a.t; a.sound.nudged = now; let t = a.t; sound_order(mut a, "play ${std.json.encode(t)}") }
+    if !ready { a.sound.led = false }
+    let step = (now - a.sound.last).to_f64() / 1000000000.0
+    let next = a.t + step
+    if a.sound.led {
+        if now > a.sound.nudged + 150000000 { a.sound.nudged = now; sound_order(mut a, "on") }
+        let since = (now - a.sound.asked).to_f64() / 1000000000.0
+        let c = a.sound.clock.clone()
+        if c.on && c.at >= a.sound.asked {
+            let heard = c.t + (now.to_f64() - c.at.to_f64()) / 1000000000.0
+            // Right after a jump it may still speak of the old place.
+            if since > 0.5 || (heard - a.sound.from - since < 0.1 && a.sound.from + since - heard < 0.6) {
+                // The first moments of sound are still on their way to the ear: the picture waits rather than step back.
+                next = if heard < a.t && a.t - heard < 0.2 { a.t } else { heard }
+            } else { next = a.t }
+        }
+        else if since < 0.7 { next = a.t }
+        // It fell silent before the end, after the Mac slept for example.
+        else if c.len > 0.0 && a.t < c.len - 0.3 && since > 1.5 { a.sound.led = false }
+    }
+    a.t = next
+    if a.t >= a.film.dur { a.t = a.film.dur; a.playing = false; a.sound.on = false; a.sound.led = false; sound_order(mut a, "pause"); a.dirty = true }
+    a.sound.t = a.t; a.sound.last = now
+    // The rest of the window moves with the pictures, not with the main loop.
+    let fps = a.film.fps.to_f64()
+    if (a.t * fps).to_i64() != (before * fps).to_i64() { a.dirty = true }
+}

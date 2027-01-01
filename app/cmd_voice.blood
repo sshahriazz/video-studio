@@ -1,0 +1,171 @@
+/// `./studio voice`: speaks each scene's line on this Mac with the installed models. Only what changed is recorded again.
+namespace studio
+
+fn voice_or(d: Doc, field: str, other: str) -> str { let s = d.text("voice/$field"); if s.is_empty() { other.clone() } else { s } }
+/// `none` when the scene says nothing or uses the person's own sound file, else `ok`, `stale` or `missing`.
+pub fn voice_state(dir: str, d: Doc, id: str) -> str needs { std.sys.Fs } {
+    if d.text("scenes/$id/say").trim().is_empty() || !d.text("scenes/$id/voiceFile").is_empty() { return "none" }
+    let text = try { std.sys.Fs.read_text("$dir/voice/$id.json")? } catch { _ => return "missing" }
+    if !is_there("$dir/voice/$id.wav") { return "missing" }
+    let v = try { std.json.Value.parse(text)? } catch { _ => return "missing" }
+    let key = if v.get_view("key") is .Some(k) { k.as_str() ?? "" } else { "" }
+    if key == voice_key(d, d.text("scenes/$id/say").trim()) { "ok" } else { "stale" }
+}
+
+fn voice_home() -> str needs { std.sys.Env } { "${engines_dir()}/voice/bin/python" }
+/// The Python program that holds the voice models stays open for a few minutes, so the next line does not wait for them
+/// again. It answers at a socket; `nc` is the line to it. It ends by itself, see voice.py.
+struct VoiceWorker { kid: std.sys.IoChild, got: std.bytes.Bytes }
+fn voice_door(res: str) -> str needs { std.sys.Fs } { "voice-${home_stamp("$res/voice.py")}.sock" }
+fn call_voice(res: str) -> VoiceWorker needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Trouble } {
+    let cmd = std.sys.command("/usr/bin/nc")
+    cmd.args = ["-U", voice_door(res)]
+    // From its folder, because the path of a socket has room for 104 letters only.
+    cmd.cwd = "${engines_dir()}/cache"
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "The voice engine could not be reached." } }
+    let w = VoiceWorker { kid: move kid, got: std.bytes.Bytes.new() }
+    let o = std.json.object()
+    o.push("cmd", json_text("hello")); o.push("app", std.json.Value.from_u64(std.num.parse_u64(std.sys.Env.var("VIDEO_STUDIO_APP") ?? "") ?? 0))
+    if (try { let _ = w.ask(o.finish())?; true } catch { _ => false }) { return move w }
+    w.kid.abort()
+    fail Trouble { why: "The voice engine did not answer." }
+}
+/// The voice program: the one that is open, else a new one, which outlives this command. `errors` gets what it complains about.
+fn open_voice(res: str, errors: str) -> VoiceWorker needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let door = "${engines_dir()}/cache/${voice_door(res)}"
+    if is_there(door) { match (try { Option.Some(call_voice(res)?) } catch { _ => Option<VoiceWorker>.None }) { .Some(w) => return move w, .None => {} } }
+    let _ = try { std.sys.Fs.make_dir_all("${engines_dir()}/cache")?; if is_there(door) { std.sys.Fs.remove(door)? }; true } catch { _ => false }
+    let cmd = std.sys.command(voice_home())
+    cmd.args = ["-u", "$res/voice.py", "serve", voice_door(res)]
+    cmd.cwd = "${engines_dir()}/cache"
+    // Without MallocLargeCache=0 macOS keeps 340 MB that the models have already given back.
+    cmd.env = .Some(tool_env(res, ["PYTORCH_ENABLE_MPS_FALLBACK=1", "TOKENIZERS_PARALLELISM=false", "MallocLargeCache=0"]))
+    let sorry = "The voice engine could not start. Open System and press Repair next to Voice."
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .File { path: errors.clone() }, own_group: false, reset_sigpipe: true, detached: true })? } catch { _ => fail Trouble { why: sorry } }
+    let gone = kid.detach()
+    match move gone { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child, error: _ } = move e; child.abort(); fail Trouble { why: sorry } } }
+    let end = std.sys.Clock.now() + 60000000000
+    while !is_there(door) && std.sys.Clock.now() < end { std.sys.Clock.sleep(std.time.millis(20)) }
+    try { call_voice(res)? } catch { _ => fail Trouble { why: "$sorry ${last_words(errors)}" } }
+}
+/// Ends the voice program when a job needs its memory, or the app ends.
+pub fn close_voice(res: str) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if is_there("${engines_dir()}/cache/${voice_door(res)}") { let _ = ask_tool("/bin/sh", ["-c", "echo '{\"cmd\":\"quit\"}' | /usr/bin/nc -U -w 1 \"$$1\"", "sh", voice_door(res)], "${engines_dir()}/cache", [], 3) }
+}
+fn VoiceWorker.ask(mut w: VoiceWorker, msg: std.json.Value) -> std.json.Value fails { Trouble } {
+    w.got.clear()
+    try { w.kid.write_all(std.bytes.of_str("${msg.encode()}\n").view_of())? } catch { _ => fail Trouble { why: "The voice engine stopped." } }
+    loop {
+        let n = try { w.kid.read_stdout_some(mut w.got)? } catch { _ => 0 }
+        if n == 0 { fail Trouble { why: "The voice engine stopped." } }
+        if w.got.byte(w.got.len() - 1) == 10u8 { break }
+    }
+    let v = try { std.json.Value.parse_bytes(w.got.view_of())? } catch { _ => fail Trouble { why: "The voice engine answered something odd." } }
+    if v.get_view("error") is .Some(e) { fail Trouble { why: e.as_str() ?? "The voice engine failed." } }
+    v
+}
+/// How fast this Mac speaks, kept from the last times: seconds to wake up and seconds for a letter.
+@derive(std.Json) struct VoicePace { wake: f64 = 0.0, letter: f64 = 0.0 }
+fn pace_file(engine: str) -> str needs { std.sys.Env } { "${engines_dir()}/cache/voice-pace-$engine.json" }
+fn read_pace(engine: str) -> VoicePace needs { std.sys.Env, std.sys.Fs } { try { std.json.decode<VoicePace>(std.sys.Fs.read_text(pace_file(engine))?)? } catch { _ => VoicePace {} } }
+fn seconds_left(s: f64) -> str { if s < 1.5 { "" } else if s > 90.0 { ", about ${fixed(s / 60.0, 0)} min left" } else { ", about ${fixed(s, 0)} s left" } }
+/// Loads the models once, which also downloads them when they are missing.
+pub fn warm_voice(res: str) needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let log = "${engines_dir()}/voice/last-error.txt"
+    let w = open_voice(res, log)?
+    let o = std.json.object()
+    o.push("id", std.json.Value.from_u64(0)); o.push("cmd", json_text("warm"))
+    let r: Result<std.json.Value, Trouble> = try { .Ok(w.ask(o.finish())?) } catch { e => .Err(e) }
+    let VoiceWorker { kid, got: _ } = move w
+    kid.abort()
+    if r is .Err(e) { fail Trouble { why: "${e.why} ${last_words(log)}" } }
+}
+/// The last line an engine wrote about its trouble.
+fn last_words(log: str) -> str needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(log)? } catch { _ => return "" }
+    let last = ""
+    for l in text.split("\n") { if !l.trim().is_empty() { last = l.trim() } }
+    last
+}
+
+/// `voice [SCENE …] [--again]`
+pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let d = load_doc(dir)?
+    let all = d.scenes()
+    let again = false
+    let ids: Vec<str> = []
+    for a in args {
+        if a == "--again" { again = true; continue }
+        if a.starts_with("-") { fail Trouble { why: "Unknown option $a. The only one is --again, which records the line in a new take." } }
+        if !all.contains(a) { fail Trouble { why: "There is no scene called $a. ${if all.is_empty() { "This video has no scenes yet" } else { "Scenes: ${std.text.join(all, ", ")}" }}." } }
+        ids.push(a.clone())
+    }
+    let todo: Vec<str> = []
+    for id in all {
+        let state = voice_state(dir, d, id)
+        if state == "none" || (!ids.is_empty() && !ids.contains(id)) { continue }
+        if again || state != "ok" { todo.push(id.clone()) }
+    }
+    if todo.is_empty() {
+        let none = true
+        for id in all { if voice_state(dir, d, id) != "none" { none = false } }
+        tell(if none { "No scene has a voice line to record. Write the words in the scene's `say` first." } else { "Every voice line is already recorded." })
+        return
+    }
+    if !is_there(voice_home()) { install_command(res, "voice")? }
+    let engine = voice_or(d, "engine", "fast")
+    if engine == "expressive" && !is_there("${engines_dir()}/models/expressive/.ready-1") { install_command(res, "expressive")? }
+    let _ = try { std.sys.Fs.make_dir_all("$dir/voice")?; std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }
+    let log = "$dir/.studio/voice-error.txt"
+    tell_part(0.0, "Waking up the voice")
+    let w = open_voice(res, log)?
+    let seed: u64 = if again { (std.sys.Clock.wall().ns / 1000000).to_u64() % 1000000 } else { 100 }
+    let letters: Vec<f64> = []
+    let after = 0.0
+    for id in todo { let n = d.text("scenes/$id/say").trim().len().to_f64(); letters.push(n); after += n }
+    let all_letters = std.num.max<f64>(after, 1.0)
+    let pace = read_pace(engine)
+    let bad: Option<Trouble> = try {
+        tell_part(0.0, "Waking up the voice${seconds_left(pace.wake + pace.letter * after)}")
+        let o = std.json.object()
+        o.push("cmd", json_text("load")); o.push("engine", json_text(engine)); o.push("voice", json_text(voice_or(d, "name", "af_heart")))
+        let woke = std.sys.Clock.now()
+        let _ = w.ask(o.finish())?
+        let took = (std.sys.Clock.now() - woke).to_f64() / 1000000000.0
+        if took > 0.5 { pace.wake = took }
+        for i in 0..todo.len() {
+            tell_part(1.0 - after / all_letters, "Recording ${todo[i]}, ${i + 1} of ${todo.len()}${seconds_left(pace.letter * after)}")
+            let from = std.sys.Clock.now()
+            let dur = record_line(mut w, d, dir, todo[i], engine, seed)?
+            // The first line also loads what the voice needs, so it says little about the next ones.
+            if i > 0 || pace.letter <= 0.0 { pace.letter = (std.sys.Clock.now() - from).to_f64() / 1000000000.0 / std.num.max<f64>(letters[i], 1.0) }
+            after -= letters[i]
+            if in_job() { tell("%%made ${todo[i]}") }
+            tell("${todo[i]}: ${fixed(dur, 1)} s")
+        }
+        .None
+    } catch { e => .Some(e) }
+    let VoiceWorker { kid, got: _ } = move w
+    kid.abort()
+    if bad is .Some(e) { fail Trouble { why: "${e.why} ${last_words(log)}" } }
+    let _ = try { std.sys.Fs.write_atomic(pace_file(engine), std.bytes.of_str(std.json.encode(pace)).view_of())?; std.sys.Fs.remove(log)?; true } catch { _ => false }
+    tell_part(1.0, if todo.len() == 1 { "Recorded 1 voice line" } else { "Recorded ${todo.len()} voice lines" })
+}
+/// One line: made beside the old recording and put in its place only when it is complete.
+fn record_line(mut w: VoiceWorker, d: Doc, dir: str, id: str, engine: str, seed: u64) -> f64 needs { std.sys.Fs } fails { Trouble } {
+    let line = d.text("scenes/$id/say").trim()
+    let tmp = "$dir/voice/$id.wav.tmp"
+    let o = std.json.object()
+    o.push("id", std.json.Value.from_u64(1)); o.push("cmd", json_text("say")); o.push("text", json_text(line)); o.push("voice", json_text(voice_or(d, "name", "af_heart")))
+    o.push("engine", json_text(engine)); o.push("speed", std.json.Value.from_f64(d.num("voice/speed", 1.0))); o.push("seed", std.json.Value.from_u64(seed)); o.push("out", json_text(tmp))
+    let r = w.ask(o.finish())?
+    let dur = if r.get_view("dur") is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
+    let rec = std.json.object()
+    rec.push("key", json_text(voice_key(d, d.text("scenes/$id/say").trim()))); rec.push("text", json_text(line)); rec.push("dur", std.json.Value.from_f64(dur))
+    rec.push("words", r.get("words") ?? json_list([]))
+    try {
+        std.sys.Fs.rename(tmp, "$dir/voice/$id.wav")?
+        std.sys.Fs.write_atomic("$dir/voice/$id.json", std.bytes.of_str(rec.finish().encode()).view_of())?
+    } catch { _ => fail Trouble { why: "The recording of $id could not be saved." } }
+    dur
+}

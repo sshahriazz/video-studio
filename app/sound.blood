@@ -1,0 +1,235 @@
+/// Sound: what is heard and when. This file turns the document into pieces of sound on the timeline. `sound_play.blood`
+/// has them mixed and plays the mix, and `sound_view.blood` is the mixer panel.
+namespace studio
+
+/// One piece of sound: the same fields as `Sound` in the engine's `film.blood`. `keys` are seconds from the piece's start.
+@derive(std.Json) struct SoundKey { pub at: f64, pub db: f64 }
+@derive(std.Json) struct SoundPiece { pub path: str, pub at: f64, pub gain: f64, pub from: f64, pub to: f64, pub fade_in: f64, pub fade_out: f64, pub keys: Vec<SoundKey> }
+/// Everything heard in the film, and what the person should know about it.
+struct SoundPlan {
+    pieces: Vec<SoundPiece> = []
+    /// Files still to be turned into 48 kHz WAV, and where to.
+    todo: Vec<(str, str)> = []
+    notes: Vec<str> = []
+    /// Which tracks have anything in them, muted or not.
+    voice: bool = false, clips: bool = false, effects: bool = false
+}
+/// Where the music starts to dip before a word, how long it takes to come back, and the pause it stays down through.
+const SOUND_DOWN: f64 = 0.05
+const SOUND_UP: f64 = 0.3
+const SOUND_PAUSE: f64 = 0.9
+/// A cut in a sound clicks without a fade of a few milliseconds.
+const SOUND_EDGE: f64 = 0.005
+
+/// Reading a file into the mix must not hold up the window, but a command has to wait for it.
+fn sound_waits() -> bool needs { std.sys.Env } { let g = std.os.args(); g.len() > 1 && g[0] != "--shot" }
+fn sound_hash(text: str) -> str {
+    let h = 0xcbf29ce484222325u64
+    for i in 0..text.len() { h = (h ^ text.byte(i).to_u64()).wrapping_mul(0x100000001b3u64) }
+    let hex = "0123456789abcdef"
+    let out = ""
+    for i in 0..16u64 { let d = (h >> (60 - 4 * i)) & 15; out.push(hex[d..d + 1]) }
+    out
+}
+fn sound_db(volume: f64) -> f64 { (20.0 * std.f64.log10(std.num.max<f64>(volume, 0.0001)) * 100.0).to_i64().to_f64() / 100.0 }
+/// ffmpeg turns any sound into the one kind the mixer and the player read. `\$1` is ffmpeg, then pairs of file and copy.
+const SOUND_DECODE: str = "f=$$1; shift; while [ $$# -gt 1 ]; do if \"$$f\" -hide_banner -nostdin -v error -y -i \"$$1\" -map 0:a:0 -vn -ac 2 -ar 48000 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact -f wav \"$$2.part\"; then mv \"$$2.part\" \"$$2\"; else rm -f \"$$2.part\"; : >\"$$2.none\"; fi; shift 2; done"
+
+/// The 48 kHz copy of a file and its length in seconds. Nothing when the file is missing, has no sound, or is not copied
+/// yet. The copy's name holds the date and size of the file, so a changed file gets a new one.
+fn sound_copy(mut p: SoundPlan, res: str, dir: str, rel: str, who: str, wait: bool) -> Option<(str, f64)> needs { std.sys.Fs, std.sys.Process } {
+    let Some(path) = inside(dir, rel) else { p.notes.push("$who: \"$rel\" is not in this project."); return .None }
+    let Some(st) = fk_stat(path) else { p.notes.push("$who: \"$rel\" was not found."); return .None }
+    let copy = "$dir/.studio/sound/${sound_hash("$rel|${st.0}|${st.1}")}.wav"
+    let got = fk_stat(copy)
+    if got is .None {
+        if fk_stat("$copy.none") is .Some(_) { p.notes.push("$who: \"${line_leaf(rel)}\" has no sound that can be used."); return .None }
+        if !wait { p.todo.push((path, copy)); return .None }
+        let cmd = std.sys.command("/bin/sh")
+        cmd.args = ["-c", SOUND_DECODE, "sound", "$res/bin/ffmpeg", path, copy.clone()]
+        let _ = try { std.sys.Fs.make_dir_all("$dir/.studio/sound")?; let _ = std.sys.Process.run_status(cmd)?; true } catch { _ => false }
+        got = fk_stat(copy)
+        if got is .None { p.notes.push("$who: \"${line_leaf(rel)}\" has no sound that can be used."); return .None }
+    }
+    let n = if got is .Some(s) { s.0 } else { 0 }
+    if n < 44 + 4800 { return .None }
+    .Some((copy, (n - 44).to_f64() / 192000.0))
+}
+
+/// When someone speaks, in film seconds, with short pauses filled in.
+fn sound_speech(dir: str, span: Span) -> Vec<(f64, f64)> needs { std.sys.Fs } {
+    let whole: Vec<(f64, f64)> = [(span.voice_at, span.voice_at + span.voice_len)]
+    if span.voice_file != "voice/${span.id}.wav" { return whole }
+    let r = try { std.json.decode<FkVoice>(std.sys.Fs.read_text("$dir/voice/${span.id}.json")?)? } catch { _ => return whole }
+    if r.words.is_empty() { return whole }
+    let out: Vec<(f64, f64)> = []
+    for w in r.words { out.push((span.voice_at + w.s, span.voice_at + std.num.max<f64>(w.e, w.s))) }
+    out
+}
+fn sound_join(all: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for x in all {
+        let n = out.len()
+        if n > 0 { if x.0 < out[n - 1].1 + SOUND_PAUSE { out[n - 1] = (out[n - 1].0, std.num.max<f64>(out[n - 1].1, x.1)); continue } }
+        out.push(x)
+    }
+    out
+}
+/// The music's level over the film, in dB: points joined by straight lines. The dips and the fades add up.
+struct SoundCurve { talk: Vec<(f64, f64)>, depth: f64, fade_in: f64, fade_out: f64, dur: f64 }
+const SOUND_GONE: f64 = -80.0
+fn SoundCurve.fade(c: SoundCurve, t: f64) -> f64 {
+    let g: f64 = 1.0
+    if c.fade_in > 0.0 && t < c.fade_in { g = 0.5 - 0.5 * std.f64.cos(std.f64.PI * std.num.max<f64>(t / c.fade_in, 0.0)) }
+    if c.fade_out > 0.0 && t > c.dur - c.fade_out { g *= 0.5 - 0.5 * std.f64.cos(std.f64.PI * std.num.max<f64>((c.dur - t) / c.fade_out, 0.0)) }
+    if g < 0.0001 { SOUND_GONE } else { 20.0 * std.f64.log10(g) }
+}
+fn SoundCurve.dip(c: SoundCurve, t: f64) -> f64 {
+    let g: f64 = 0.0
+    for x in c.talk {
+        if t <= x.0 - SOUND_DOWN || t >= x.1 + SOUND_UP { continue }
+        let k: f64 = if t < x.0 { (t - x.0 + SOUND_DOWN) / SOUND_DOWN } else if t > x.1 { (x.1 + SOUND_UP - t) / SOUND_UP } else { 1.0 }
+        g = std.num.max<f64>(g, k)
+    }
+    -g * c.depth
+}
+/// The moments where the curve bends.
+fn SoundCurve.bends(c: SoundCurve) -> Vec<f64> {
+    let out: Vec<f64> = []
+    if c.depth > 0.0 { for x in c.talk { for t in [x.0 - SOUND_DOWN, x.0, x.1, x.1 + SOUND_UP] { out.push(t) } } }
+    for k in [0.0f64, 0.03, 0.07, 0.12, 0.2, 0.3, 0.45, 0.65, 0.85, 1.0] {
+        if c.fade_in > 0.0 { out.push(c.fade_in * k) }
+        if c.fade_out > 0.0 { out.push(c.dur - c.fade_out * k) }
+    }
+    out.sort_by { a: f64, b: f64 => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }
+    out
+}
+/// The curve from `a` to `b`, in seconds from `a`.
+fn SoundCurve.keys(c: SoundCurve, bends: Vec<f64>, a: f64, b: f64) -> Vec<SoundKey> {
+    let out: Vec<SoundKey> = []
+    let at: Vec<f64> = [a]
+    for t in bends { if t > a + 0.0005 && t < b - 0.0005 && t > at[at.len() - 1] + 0.0005 { at.push(t) } }
+    at.push(b)
+    let flat = true
+    for t in at { let db = fk_db(c.fade(t) + c.dip(t)); if db != 0.0 { flat = false }; out.push(SoundKey { at: fk_ms(t - a), db }) }
+    if flat { return [] }
+    out
+}
+fn fk_db(x: f64) -> f64 { (x * 100.0 - 0.5).to_i64().to_f64() / 100.0 }
+
+/// How loud a track is, 0 when it is not heard: muted, or another one is on its own.
+fn sound_track(t: std.json.Value, other: f64, solo: bool) -> f64 { if fk_flag(t, "mute", false) || (solo && !fk_flag(t, "solo", false)) { 0.0 } else { std.num.clamp<f64>(fk_num(t, "volume", other), 0.0, 4.0) } }
+/// Lays every sound on the timeline. `wait` lets it wait for ffmpeg; else files not copied yet are left out and listed.
+fn sound_plan(res: str, dir: str, doc: Doc, spans: Vec<Span>, wait: bool) -> SoundPlan needs { std.sys.Fs, std.sys.Process } {
+    let p = SoundPlan {}
+    if spans.is_empty() { return p }
+    let dur = spans[spans.len() - 1].end
+    let mix = fk_sub(doc.root, "mix")
+    let music = fk_sub(doc.root, "music")
+    let solo = fk_flag(music, "solo", false)
+    for k in ["voice", "clips", "effects"] { if fk_flag(fk_sub(mix, k), "solo", false) { solo = true } }
+    let (voices, clips, effects, song) = (sound_track(fk_sub(mix, "voice"), 1.0, solo), sound_track(fk_sub(mix, "clips"), 1.0, solo), sound_track(fk_sub(mix, "effects"), 1.0, solo), sound_track(music, 0.35, solo))
+    let talk: Vec<(f64, f64)> = []
+    match fk_sub(doc.root, "scenes") {
+        .List { items } => for i in 0..items.len() {
+            let id = if items[i].get_view("id") is .Some(x) { x.as_str() ?? "" } else { "" }
+            let at: Option<u64> = .None
+            for k in 0..spans.len() { if spans[k].id == id { at = .Some(k); break } }
+            let .Some(k) = at else { continue }
+            let s = spans[k].clone()
+            let sc = items[i].clone()
+            if !s.voice_file.is_empty() && s.voice_len > 0.0 {
+                p.voice = true
+                let v = voices * std.num.clamp<f64>(fk_num(sc, "voiceVolume", 1.0), 0.0, 4.0)
+                let own = s.voice_file != "voice/$id.wav"
+                let file: Option<(str, f64)> = if own { sound_copy(mut p, res, dir, s.voice_file, line_name(id), wait) } else { .Some(("$dir/${s.voice_file}", s.voice_len)) }
+                if v > 0.001 { if file is .Some(f) {
+                    p.pieces.push(SoundPiece { path: f.0.clone(), at: s.voice_at, gain: sound_db(v), from: 0.0, to: 0.0, fade_in: std.num.max<f64>(fk_num(sc, "voiceFadeIn", 0.0), SOUND_EDGE), fade_out: std.num.max<f64>(fk_num(sc, "voiceFadeOut", 0.0), SOUND_EDGE), keys: [] })
+                    for x in sound_speech(dir, s) { talk.push(x) }
+                } }
+            }
+            let media = fk_str(sc, "media")
+            if fk_flag(sc, "mediaSound", false) && file_kind(media) == "video" {
+                p.clips = true
+                let speed = fk_num(sc, "speed", 1.0)
+                if speed < 0.995 || speed > 1.005 { p.notes.push("${line_name(id)}: the video's own sound plays only at normal speed, so it is silent here.") }
+                else if fk_has(sc, "freeze") { p.notes.push("${line_name(id)}: the picture stands still, so the video's own sound is silent here.") }
+                else if sound_copy(mut p, res, dir, media, line_name(id), wait) is .Some(f) {
+                    let from = std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0)
+                    let v = clips * std.num.clamp<f64>(fk_num(sc, "mediaVolume", 0.8), 0.0, 4.0)
+                    if v > 0.001 && from < f.1 { p.pieces.push(SoundPiece { path: f.0.clone(), at: s.start, gain: sound_db(v), from: fk_ms(from), to: fk_ms(std.num.min<f64>(from + s.end - s.start, f.1)), fade_in: 0.03, fade_out: 0.06, keys: [] }) }
+                }
+            }
+            match fk_sub(sc, "sounds") {
+                .List { items } => for n in 0..items.len() {
+                    let x = items[n].clone()
+                    let file = fk_str(x, "file")
+                    if file.is_empty() { continue }
+                    p.effects = true
+                    let Some(f) = sound_copy(mut p, res, dir, file, line_name(id), wait) else { continue }
+                    let v = effects * std.num.clamp<f64>(fk_num(x, "volume", 0.7), 0.0, 4.0)
+                    let from = std.num.max<f64>(fk_num(x, "from", 0.0), 0.0)
+                    let to = fk_num(x, "to", 0.0)
+                    if to <= from || to > f.1 { to = f.1 }
+                    if v > 0.001 && from < f.1 { p.pieces.push(SoundPiece { path: f.0.clone(), at: fk_ms(s.start + std.num.max<f64>(fk_num(x, "at", 0.0), 0.0)), gain: sound_db(v), from: fk_ms(from), to: fk_ms(to), fade_in: std.num.max<f64>(fk_num(x, "fadeIn", 0.0), SOUND_EDGE), fade_out: std.num.max<f64>(fk_num(x, "fadeOut", 0.0), SOUND_EDGE), keys: [] }) }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    let file = fk_str(music, "file")
+    if file.is_empty() { return p }
+    let Some(f) = sound_copy(mut p, res, dir, file, "Music", wait) else { return p }
+    if song <= 0.001 { return p }
+    let c = SoundCurve { talk: sound_join(talk), depth: std.num.clamp<f64>(fk_num(music, "duck", 10.0), 0.0, 60.0), fade_in: std.num.clamp<f64>(fk_num(music, "fadeIn", 0.0), 0.0, dur), fade_out: std.num.clamp<f64>(fk_num(music, "fadeOut", 1.4), 0.0, dur), dur }
+    let bends = c.bends()
+    // Music shorter than the film starts again from its beginning, on the beat it ends on.
+    let (t, from): (f64, f64) = (0.0, std.num.max<f64>(fk_num(music, "from", 0.0), 0.0))
+    if from >= f.1 { from -= std.f64.floor(from / f.1) * f.1 }
+    while t < dur - 0.001 && p.pieces.len() < 2000 {
+        let end = std.num.min<f64>(t + f.1 - from, dur)
+        if end > t + 0.002 { p.pieces.push(SoundPiece { path: f.0.clone(), at: fk_ms(t), gain: sound_db(song), from: fk_ms(from), to: fk_ms(from + end - t), fade_in: SOUND_EDGE, fade_out: SOUND_EDGE, keys: c.keys(bends, t, end) }) }
+        t = end
+        from = 0.0
+    }
+    p
+}
+/// The film file's `sound` list as JSON: voice, music, clip sound and effects, with fades and the dips under the voice.
+/// Quick enough for every step of a slider: long files are only looked up, and copied beforehand.
+pub fn sound_pieces(res: str, dir: str, doc: Doc, spans: Vec<Span>) -> str needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    std.json.encode(sound_plan(res, dir, doc, spans, sound_waits()).pieces)
+}
+
+/// `./studio music upbeat` or `calm`: composes a track as long as the video and makes it the music.
+pub fn music_command(res: str, dir: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    try { sound_compose(res, dir, if args.is_empty() { "" } else { args[0].clone() })?; 0u8 } catch { e => { tell(e.why); 1u8 } }
+}
+fn sound_compose(res: str, dir: str, style: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    if style != "upbeat" && style != "calm" { fail Trouble { why: "Pick a music style: upbeat or calm." } }
+    let dur = std.num.max<f64>(make_film(res, dir, load_doc(dir)?).dur, 12.0)
+    if !is_there(voice_home()) { install_command(res, "voice")? }
+    tell_part(0.1, "Composing $style music")
+    let file = "assets/music-$style.wav"
+    let _ = try { std.sys.Fs.make_dir_all("$dir/assets")?; std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }
+    let log = "$dir/.studio/voice-error.txt"
+    let part = "$dir/.studio/music-new.wav"
+    let w = open_voice(res, log)?
+    let o = std.json.object()
+    o.push("id", std.json.Value.from_u64(2)); o.push("cmd", json_text("music")); o.push("style", json_text(style)); o.push("dur", std.json.Value.from_f64(dur)); o.push("out", json_text(part))
+    let bad: Option<Trouble> = try { let _ = w.ask(o.finish())?; .None } catch { e => .Some(e) }
+    let VoiceWorker { kid, got: _ } = move w
+    kid.abort()
+    if bad is .Some(e) { fail Trouble { why: "${e.why} ${last_words(log)}" } }
+    // The project may have changed while it was composing, so it is read again just before it is written.
+    let d = load_doc(dir)?
+    d.set("music/file", json_text(file), 1)
+    if !d.has("music/volume") { d.set("music/volume", std.json.Value.from_f64(0.35), 1) }
+    try {
+        std.sys.Fs.rename(part, "$dir/$file")?
+        std.sys.Fs.write_atomic("$dir/project.json", std.bytes.of_str(home_pretty(d.root)).view_of())?
+    } catch { _ => fail Trouble { why: "The music could not be saved in this project." } }
+    let _ = try { std.sys.Fs.remove(log)?; true } catch { _ => false }
+    tell_file(file)
+    tell_part(1.0, "Composed $style music and set it as the music")
+}

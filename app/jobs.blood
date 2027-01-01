@@ -1,0 +1,541 @@
+/// Long work: each job is this same program started again with a command, so the terminal's `./studio` and the app's
+/// buttons run the same code. A job writes plain lines; a line `%% 0.42 Rendering` is progress, `%%file exports/a.mp4`
+/// is what it made, and `%%end 0` comes last, from the small shell that watches it.
+namespace studio
+
+pub struct Job { id: u64, kind: str, title: str, args: Vec<str> = []
+    /// `running`, `done`, `failed` or `stopped`.
+    state: str = "running", part: f64 = -1.0, line: str = "", log: Vec<str> = [], started: u64 = 0, ended: u64 = 0, pid: u32 = 0u32
+    /// The project the job works in, the log it writes, and how much of it has been read.
+    dir: str = "", path: str = "", read: u64 = 0, rest: str = ""
+    /// What the job made, from the project's folder; and an answer that is not for reading, such as the system check.
+    file: str = "", data: str = ""
+    /// The last plain line: why it stopped, when it failed.
+    last: str = ""
+    /// Not shown in the strip.
+    quiet: bool = false }
+pub struct Jobs { all: Vec<Job> = [], opened: bool = false, picked: u64 = 0, last_id: u64 = 0, polled: u64 = 0
+    /// The export dialog and what is chosen in it. Kept while the app is open.
+    asking: bool = false, plan: ExportPlan = ExportPlan {}, reveal: bool = true, free: u64 = 0, todo: Vec<str> = [], rough: Vec<str> = []
+    /// The project's layouts: when they were last looked at, and the files as they were seen and as they were dealt with.
+    lay_at: u64 = 0, lay_seen: str = "", lay_done: str = ""
+    /// The folder where a stopped export left a half-made file, and until when to look for it.
+    sweep: str = "", sweep_to: u64 = 0, swept: str = ""
+    /// How many seconds each kind of job took the last time, for jobs that cannot say how far they are.
+    past: Vec<JobTime> = [], past_read: bool = false }
+
+/// The newest job of a kind, such as `voice`, `export` or `clip:hero`.
+pub fn App.job(a: App, kind: str) -> Option<Job> { let i = a.jobs.all.len(); while i > 0 { i -= 1; if a.jobs.all[i].kind == kind { return .Some(a.jobs.all[i].clone()) } }; .None }
+pub fn App.busy(a: App, kind: str) -> bool { for j in a.jobs.all { if j.kind == kind && j.state == "running" { return true } }; false }
+
+/// The shell that keeps an eye on a job: it notes how the job ended even when it crashed, and stops it when the app is
+/// gone, however the app went. What the shell itself says about a job that was ended is not for the log.
+const WATCH: str = "app=$$1; log=$$2; shift 2; \"$$@\" & job=$$!; exec 2>/dev/null; (while kill -0 $$app 2>/dev/null; do sleep 2; done; kill -TERM -$$$$) >/dev/null 2>&1 & eye=$$!; wait $$job; end=$$?; echo \"%%end $$end\"; kill $$eye 2>/dev/null"
+
+/// Starts `studio DIR args…` in the background. A running job of the same kind is left alone.
+pub fn App.start_job(mut a: App, kind: str, title: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.busy(kind) { return }
+    let quiet = kind == "probe"
+    let me = try { std.sys.Process.self_path()? } catch { _ => { a.warn("$title could not start: the app cannot find itself."); return } }
+    let (path, id) = try { next_log(a.dir, quiet)? } catch { _ => { a.warn("$title could not start: its log cannot be written."); return } }
+    // The command reads the project from disk, so what is on screen is saved first.
+    if !a.dir.is_empty() && a.doc.rev != a.doc.saved { save_project(mut a) }
+    a.jobs.last_id += 1
+    let j = Job { id: a.jobs.last_id, kind: kind.clone(), title: title.clone(), args: args.clone(), started: a.now, dir: a.dir.clone(), path: path.clone(), quiet, line: "Starting" }
+    // `set -m` gives the job its own process group, so stopping it never touches anything else.
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "set -m; /bin/sh -c '$WATCH' job \"$$@\" >\"$$2\" 2>&1 </dev/null & echo $$!", "job", "${std.sys.Process.pid()}", path.clone(), me, if a.dir.is_empty() { "-" } else { a.dir.clone() }]
+    for x in args { cmd.args.push(x.clone()) }
+    cmd.env = .Some(job_env(a.res))
+    cmd.cwd = if a.dir.is_empty() { "/" } else { a.dir.clone() }
+    let said = try { std.sys.Process.run_status(cmd)?.stdout.trim() } catch { _ => "" }
+    j.pid = std.num.parse_u32(said) ?? 0u32
+    if j.pid == 0u32 { j.state = "failed"; j.line = "It could not be started."; j.ended = a.now }
+    let _ = id
+    a.jobs.all.push(move j)
+    if a.jobs.all.len() > 40 { for i in 0..a.jobs.all.len() { if a.jobs.all[i].state != "running" { let _ = try { let _ = a.jobs.all.remove(i)?; true } catch { _ => false }; break } } }
+    a.dirty = true
+}
+fn job_env(res: str) -> Vec<str> needs { std.sys.Env, std.sys.Process } {
+    let out: Vec<str> = ["VIDEO_STUDIO_RES=$res", "VIDEO_STUDIO_JOB=1", "VIDEO_STUDIO_APP=${std.sys.Process.pid()}"]
+    for x in std.sys.Env.vars() { if x.0 != "VIDEO_STUDIO_RES" && x.0 != "VIDEO_STUDIO_JOB" && x.0 != "VIDEO_STUDIO_APP" { out.push("${x.0}=${x.1}") } }
+    out
+}
+/// The next free `N.log`. Old ones are cleared away so the folder stays small.
+fn next_log(dir: str, quiet: bool) -> (str, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let folder = if dir.is_empty() || quiet { "${std.sys.Env.var("TMPDIR") ?? "/tmp/"}/video-studio-jobs-${std.sys.Process.pid()}" } else { "$dir/.studio/jobs" }
+    std.sys.Fs.make_dir_all(folder)?
+    let top = 0u64
+    let have: Vec<u64> = []
+    for e in std.sys.Fs.list(folder)? { if e.name.ends_with(".log") { let n = std.num.parse_u64(e.name.replace(".log", "")) ?? 0; have.push(n); top = std.num.max<u64>(top, n) } }
+    for n in have { if n + 40 < top { let _ = try { std.sys.Fs.remove("$folder/$n.log")?; true } catch { _ => false } } }
+    ("$folder/${top + 1}.log", top + 1)
+}
+/// Stops one job's own process group and nothing else.
+fn stop_group(pid: u32) needs { std.sys.Process } { if pid > 1u32 { let _ = ask_tool("/bin/kill", ["-TERM", "--", "-$pid"], "", [], 2) } }
+/// Stops everything still running. Called when the app quits.
+pub fn stop_jobs(mut a: App) needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let left: Vec<str> = []
+    for j in mut a.jobs.all { if j.state == "running" { stop_group(j.pid); j.state = "stopped"; if j.kind == "export" { left.push(j.dir.clone()) } } }
+    stop_group(a.side.maker)
+    // A stopped export needs a moment to end before its half-made file can go. It may belong to a video that is closed.
+    for dir in left { let k = 0u64; while !clear_halves(dir) && k < 50 { std.sys.Clock.sleep(std.time.millis(20)); k += 1 } }
+    close_voice(a.res)
+    let _ = try { std.sys.Fs.remove_tree("${std.sys.Env.var("TMPDIR") ?? "/tmp/"}/video-studio-jobs-${std.sys.Process.pid()}")?; true } catch { _ => false }
+}
+
+/// Reads what the jobs wrote since the last look: at most five times a second, and only the new part.
+pub fn tick_jobs(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    tick_layouts(mut a)
+    if !a.jobs.past_read { a.jobs.past_read = true; a.jobs.past = try { std.json.decode<Vec<JobTime>>(std.sys.Fs.read_text(past_file())?)? } catch { _ => [] } }
+    // A project just opened may hold what an export left when the app or the Mac went down.
+    if a.jobs.swept != a.dir { a.jobs.swept = a.dir.clone(); a.jobs.sweep = a.dir.clone(); a.jobs.sweep_to = a.now }
+    if !a.jobs.sweep.is_empty() && a.now > a.jobs.polled + 200000000 { let _ = clear_halves(a.jobs.sweep); if a.now > a.jobs.sweep_to { a.jobs.sweep = "" } }
+    if a.now < a.jobs.polled + 200000000 { return }
+    a.jobs.polled = a.now
+    let ended: Vec<u64> = []
+    for i in 0..a.jobs.all.len() {
+        if a.jobs.all[i].state != "running" { continue }
+        let fresh = read_more(a.jobs.all[i].path, a.jobs.all[i].read)
+        if fresh.len() == 0 { continue }
+        a.jobs.all[i].read += fresh.len()
+        let text = "${a.jobs.all[i].rest}${std.text.from_utf8_lossy(fresh.view_of())}"
+        let lines: Vec<str> = []
+        for l in text.split("\n") { lines.push(l.clone()) }
+        a.jobs.all[i].rest = lines[lines.len() - 1].clone()
+        // A program that never ends its line must not fill the memory.
+        if a.jobs.all[i].rest.len() > 65536 { a.jobs.all[i].rest = "" }
+        // A recorded line or an added file is in the video at once, not when all of them are done.
+        for k in 0..lines.len() - 1 { if lines[k].starts_with("%%made ") && a.jobs.all[i].dir == a.dir {
+            if a.jobs.all[i].kind == "import" { home_one_in(mut a, lines[k].trim()[7..lines[k].trim().len()].clone()) }
+            a.film.rev = std.u64.MAX
+        } }
+        for k in 0..lines.len() - 1 { if job_line(mut a.jobs.all[i], lines[k].trim()) { a.jobs.all[i].ended = a.now; ended.push(i) } }
+        if !a.jobs.all[i].quiet { a.dirty = true }
+    }
+    for i in ended { job_ended(mut a, a.jobs.all[i].clone()) }
+}
+fn past_file() -> str needs { std.sys.Env } { "${engines_dir()}/cache/job-times.json" }
+@derive(std.Json, Eq) pub struct JobTime { kind: str = "", took: f64 = 0.0 }
+fn goes_by_past(kind: str) -> bool { kind == "layouts" || kind == "music" || kind == "stills" }
+/// Remembers how long a finished job took. A few kinds only, so the list stays short.
+fn note_time(mut a: App, j: Job) needs { std.sys.Fs, std.sys.Env } {
+    if j.state != "done" || !goes_by_past(j.kind) || j.ended < j.started + 1000000000 { return }
+    let next: Vec<JobTime> = [JobTime { kind: j.kind.clone(), took: (j.ended - j.started).to_f64() / 1000000000.0 }]
+    for x in a.jobs.past { if x.kind != j.kind { next.push(x.clone()) } }
+    a.jobs.past = next
+    let _ = try { std.sys.Fs.write_atomic(past_file(), std.bytes.of_str(std.json.encode(a.jobs.past)))?; true } catch { _ => false }
+}
+/// How far a job is, 0 to 1, and the time left in words. A job that cannot say goes by the time it took before.
+fn how_far(a: App, j: Job) -> (f64, str) {
+    if goes_by_past(j.kind) {
+        for x in a.jobs.past { if x.kind == j.kind && !j.line.starts_with(WAITS) {
+            let spent = if a.now > j.started { (a.now - j.started).to_f64() / 1000000000.0 } else { 0.0 }
+            return (std.num.min<f64>(spent / x.took, 0.97), if spent < x.took { seconds_left(x.took - spent) } else { ", a moment longer than last time" })
+        } }
+    }
+    (j.part, "")
+}
+fn read_more(path: str, from: u64) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let b = std.bytes.Bytes.new()
+    let fd = try { std.sys.Fs.open(path, .Read)? } catch { _ => return b }
+    let _ = try { let _ = std.sys.Fs.read_at(fd, from, 262144, mut b)?; true } catch { _ => false }
+    std.sys.Fs.close_quiet(move fd)
+    b
+}
+/// Takes in one line of a job. True when it was the last one.
+fn job_line(mut j: Job, l: str) -> bool {
+    if l.is_empty() { return false }
+    if l.starts_with("%%end ") {
+        j.state = if l == "%%end 0" { "done" } else { "failed" }
+        if j.state == "done" { j.part = 1.0 } else if !j.last.is_empty() { j.line = j.last.clone() }
+        return true
+    }
+    if l.starts_with("%%made ") { return false }
+    if l.starts_with("%%file ") { j.file = l[7..l.len()].clone(); return false }
+    if l.starts_with("%%data ") { j.data = l[7..l.len()].clone(); return false }
+    let said = l.clone()
+    if l.starts_with("%% ") {
+        let rest = l[3..l.len()].trim()
+        let at = 0u64
+        while at < rest.len() && rest.byte(at) != 32u8 { at += 1 }
+        j.part = std.num.parse_f64(rest[0..at]) ?? j.part
+        said = rest[at..rest.len()].trim()
+        if said.is_empty() || said == j.line { return false }
+        // Progress changes the line. It enters the log only when it says something new.
+        let cut = 0u64
+        while cut < said.len() && said.byte(cut) != 44u8 && !(said.byte(cut) >= 48u8 && said.byte(cut) <= 57u8) { cut += 1 }
+        let same = said[0..cut].clone()
+        j.line = said.clone()
+        for x in j.log { if x.starts_with(same) { return false } }
+    } else { j.last = said.clone(); if j.part < 0.0 { j.line = said.clone() } }
+    j.log.push(said)
+    if j.log.len() > 400 { let _ = try { let _ = j.log.remove(0)?; true } catch { _ => false } }
+    false
+}
+fn job_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    a.dirty = true
+    note_time(mut a, j)
+    if j.kind == "probe" || j.kind.starts_with("install:") { health_ended(mut a, j); if j.quiet { return } }
+    if j.kind == "import" { home_brought(mut a, j) }
+    if j.state == "failed" {
+        a.warn("${j.title} did not finish. ${j.line}")
+        a.jobs.picked = j.id
+        return
+    }
+    // What it made is new on disk while the document is the same, so the film is put together again.
+    if j.dir == a.dir { a.film.rev = std.u64.MAX }
+    a.say(if j.line.is_empty() { "${j.title}: done" } else { j.line })
+    if j.kind == "export" {
+        a.jobs.opened = true
+        a.jobs.picked = j.id
+        if a.jobs.reveal && !j.file.is_empty() { let _ = try { ui.desktop.reveal_file("${j.dir}/${j.file}")?; true } catch { _ => false } }
+    }
+}
+
+// ---------- on screen
+
+/// How many voice lines are recorded, stale or missing, from the timeline.
+pub fn App.voice_count(a: App) -> (u64, u64) {
+    let (ok, todo): (u64, u64) = (0, 0)
+    for s in a.film.spans { if s.voice == "ok" { ok += 1 } else if s.voice == "stale" || s.voice == "missing" { todo += 1 } }
+    (ok, todo)
+}
+/// Voice status in a line, with the button that records what changed. For any part that shows the voice.
+pub fn view_voice(a: App, mut v: ui.View<Msg>) {
+    let (ok, todo) = a.voice_count()
+    if ok + todo == 0 { return }
+    v.row("voice", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        if a.busy("voice") { small(mut v, "t", "Recording the voice") }
+        else if todo == 0 { small(mut v, "t", "Voice recorded") }
+        else {
+            small(mut v, "t", if todo == 1 { "1 voice line to record" } else { "$todo voice lines to record" })
+            push_button(mut v, "b", "Record voice", .Secondary, act("jobs.voice", ""))
+        }
+    }
+}
+/// The job to show: the newest that works, else the newest that waits for its turn, else the last one.
+fn newest(a: App) -> Option<Job> {
+    let best: Option<Job> = .None
+    let most: u64 = 0
+    for j in a.jobs.all {
+        let rank: u64 = if j.quiet { 0 } else if j.state != "running" { 1 } else if j.line.starts_with(WAITS) { 2 } else { 3 }
+        if rank > 0 && rank >= most { most = rank; best = .Some(j.clone()) }
+    }
+    best
+}
+/// The foot of the window: what is running and how far it is.
+pub fn view_jobs(a: App, mut v: ui.View<Msg>) {
+    v.row("jobs", ui.Box { w: .Hug, h: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+        let more = 0u64
+        for j in a.jobs.all { if j.state == "running" && !j.quiet { more += 1 } }
+        if newest(a) is .Some(j) {
+            if j.state == "running" {
+                ui.kit.spinner(mut v, "spin", 12.0, look().accent)
+                small(mut v, "title", if more > 1 { "${j.title} and ${more - 1} more" } else if j.line.starts_with(WAITS) { "${j.title}, waiting its turn" } else { j.title.clone() })
+                let (part, left) = how_far(a, j)
+                if part >= 0.0 { ui.kit.progress_bar(mut v, "bar", part.to_f32(), 120.0, .Light); small(mut v, "part", "${fixed(part * 100.0, 0)}%${if left.is_empty() { time_said(j.line) } else { left }}") }
+            }
+            push_button(mut v, "open", if j.state == "running" { "Details" } else { "Last job" }, .Ghost, act("jobs.open", "${j.id}"))
+            if j.state == "running" { push_button(mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}")) }
+        }
+        if !a.busy("voice") { view_voice(a, mut v) }
+    }
+}
+
+/// A panel over the window, closed with Escape or a click beside it.
+pub fn over(mut v: ui.View<Msg>, key: str, w: f32, title: str, corner: bool, close: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if corner { 0.08 } else { 0.34 })) })
+    v.stack(key, ui.Box { style: shade, w: .Fill, h: .Fill }) { mut v =>
+        let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("back", ui.Box { style: clear, w: .Fill, h: .Fill })
+        v.on_click(close.clone())
+        v.decorative()
+        v.col("place", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.0, right: 14.0, top: 40.0, bottom: if corner { 36.0 } else { 40.0 } } }) { mut v =>
+            v.spacer("t", .Fixed { pt: 0.0 }, .Fill)
+            v.row("r", ui.Box { h: .Hug }) { mut v =>
+                v.spacer("l", .Fill, .Fixed { pt: 0.0 })
+                let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(look().panel), border_w: 1.0, border: .Some(look().line), radius: 10.0, pad: ui.Insets.all(20.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.22 })
+                v.col("panel", ui.Box { style: st, w: .Fixed { pt: w }, h: .Hug, gap: 16.0 }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, close.clone())
+                    if !title.is_empty() { let ts = v.style(ui.Style { color: .Some(look().ink), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }); v.text("title", title, ts) }
+                    body(mut v)
+                }
+                if !corner { v.spacer("e", .Fill, .Fixed { pt: 0.0 }) }
+            }
+            if !corner { v.spacer("b", .Fixed { pt: 0.0 }, .Fill) }
+        }
+    }
+}
+/// The log of the picked job, and the export dialog. Drawn over the whole window, so `view_health` calls it.
+pub fn view_jobs_over(a: App, mut v: ui.View<Msg>) {
+    if a.jobs.asking { view_export(a, mut v); return }
+    if !a.jobs.opened { return }
+    let at: Option<Job> = .None
+    for j in a.jobs.all { if j.id == a.jobs.picked { at = .Some(j.clone()) } }
+    let Some(j) = at else { return }
+    over(mut v, "joblog", 460.0, j.title, true, act("jobs.close", "")) { mut v =>
+        v.row("state", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+            let (word, tone): (str, ui.kit.BadgeTone) = match j.state { "running" => ("Working", .Link), "done" => ("Done", .Ok), "stopped" => ("Stopped", .Neutral), _ => ("Did not finish", .Danger) }
+            ui.kit.badge(mut v, "b", word, tone, .Light)
+            let end = if j.state == "running" { a.now } else { j.ended }
+            small(mut v, "time", if end > j.started { long_time((end - j.started) / 1000000000) } else { "" })
+            if j.state == "running" { small(mut v, "line", "${j.line}${how_far(a, j).1}") }
+        }
+        if j.state == "running" && how_far(a, j).0 >= 0.0 { ui.kit.progress_bar(mut v, "bar", how_far(a, j).0.to_f32(), 418.0, .Light) }
+        let box = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(10.0) })
+        v.scroll("log", ui.Box { w: .Fill, h: .Fixed { pt: 190.0 }, gap: 5.0, style: box }) { mut v =>
+            // While it works the newest lines matter; afterwards all of it can be read from the top.
+            let show: u64 = if j.state == "running" { 8 } else { 60 }
+            let from = if j.log.len() > show { j.log.len() - show } else { 0 }
+            if j.log.is_empty() { small(mut v, "none", "Starting") }
+            for i in from..j.log.len() { wrapped(mut v, "l$i", j.log[i], 396.0, i + 1 == j.log.len()) }
+        }
+        v.row("acts", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            if j.state == "running" { push_button(mut v, "stop", "Stop", .Danger, act("jobs.stop", "${j.id}")) }
+            if j.state == "failed" || j.state == "stopped" { push_button(mut v, "again", "Try again", .Secondary, act("jobs.again", "${j.id}")) }
+            if j.state == "failed" && j.kind == "layouts" { push_button(mut v, "fix", "Ask Claude to fix it", .Primary, act("jobs.fix", "${j.id}")) }
+            if !j.file.is_empty() { push_button(mut v, "show", "Show in Finder", .Secondary, act("jobs.show", "${j.id}")); push_button(mut v, "see", "Open", .Secondary, act("jobs.see", "${j.id}")) }
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(mut v, "done", "Close", .Ghost, act("jobs.close", ""))
+        }
+    }
+}
+/// The time left that a job wrote in its line, with the comma before it.
+fn time_said(line: str) -> str { try { line[std.text.find(line, ", about ")?..line.len()].clone() } catch { _ => "" } }
+fn long_time(s: u64) -> str { if s == 0 { "under 1 s" } else if s < 60 { "$s s" } else { "${s / 60} min ${s % 60} s" } }
+/// Text that may take several lines.
+pub fn wrapped(mut v: ui.View<Msg>, key: str, text: str, w: f32, strong: bool) {
+    let st = v.style(ui.Style { color: .Some(if strong { look().ink } else { look().soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.text_box(key, text, .Fixed { pt: w }, .Hug, st)
+}
+fn choice(mut v: ui.View<Msg>, key: str, label: str, names: [str], values: [str], now: str, hint: str) {
+    let at: u64 = 0
+    for i in 0..values.len { if values[i] == now { at = i } }
+    v.col(key, ui.Box { gap: 5.0 }) { mut v =>
+        small(mut v, "l", label)
+        let rail = v.style(ui.Style { bg: .Some(look().chrome), radius: 7.0, pad: ui.Insets.all(2.0) })
+        v.row("s", ui.Box { w: .Fixed { pt: 440.0 }, h: .Fixed { pt: 30.0 }, style: rail }) { mut v =>
+            for i in 0..names.len {
+                let on = i == at
+                let st = v.style(ui.Style { bg: .Some(if on { look().field } else { ui.Color.clear() }), color: .Some(if on { look().ink } else { look().soft }), radius: 5.0, border_w: 1.0, border: .Some(if on { look().line } else { ui.Color.clear() }), font: ui.Font.aligned(12.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, .Center), transition: .Snap })
+                v.button_box("b$i", names[i], .Fixed { pt: 436.0 / names.len.to_f32() }, .Fill, st, act("jobs.set", "$key|${values[i]}"))
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            }
+        }
+        if !hint.is_empty() { wrapped(mut v, "h", hint, 440.0, false) }
+    }
+}
+fn view_export(a: App, mut v: ui.View<Msg>) {
+    let p = a.jobs.plan
+    let fps = if p.fps == 0u32 { std.num.max<u32>(a.film.fps, 1u32) } else { p.fps }
+    over(mut v, "export", 480.0, "Export video", false, act("jobs.close", "")) { mut v =>
+        v.col("name", ui.Box { gap: 5.0 }) { mut v =>
+            small(mut v, "l", "File name")
+            let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, color: .Some(look().ink), pad: ui.Insets.xy(9.0, 0.0) })
+            v.field("f", "File name", p.name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Do { what: "jobs.set", arg: "name|$s" } })
+        }
+        choice(mut v, "size", "Size", ["720p", "1080p", "1440p", "4K"], ["720", "1080", "1440", "2160"], "${p.short}", "")
+        choice(mut v, "fps", "Frames a second", ["24", "30", "60"], ["24", "30", "60"], "$fps", "")
+        choice(mut v, "codec", "Format", ["H.264", "HEVC", "ProRes 422 HQ"], ["h264", "hevc", "prores"], p.codec, match p.codec { "prores" => "For more editing in Final Cut or Premiere. Very large files.", "hevc" => "Smaller files at the same quality. Plays on newer phones and computers.", _ => "Plays everywhere. The safe choice for social media." })
+        if p.codec != "prores" {
+            choice(mut v, "quality", "Quality", ["Small file", "High", "Best"], ["small", "high", "best"], p.quality, "")
+            ui.kit.checkbox(mut v, "blur", "Motion blur on moving parts, takes longer", if p.blur { .Checked } else { .Unchecked }, act("jobs.set", "blur|"), .Light)
+        }
+        ui.kit.checkbox(mut v, "reveal", "Show in Finder when done", if a.jobs.reveal { .Checked } else { .Unchecked }, act("jobs.set", "reveal|"), .Light)
+        let bytes = export_bytes(p, a.film.w, a.film.h, fps, a.film.dur)
+        let k = p.short.to_f64() / std.num.max<u32>(std.num.min<u32>(a.film.w, a.film.h), 1u32).to_f64()
+        let (_ok, todo) = a.voice_count()
+        v.col("sum", ui.Box { gap: 4.0 }) { mut v =>
+            plain(mut v, "a", "${fixed(a.film.w.to_f64() * k, 0)} by ${fixed(a.film.h.to_f64() * k, 0)}, ${fixed(a.film.dur, 1)} seconds, about ${gb(bytes)}")
+            if a.jobs.free > 0 { small(mut v, "b", "${gb(a.jobs.free)} free on this Mac. Saved in the exports folder of this video.") }
+            if a.jobs.free > 0 && a.jobs.free < bytes + bytes / 2 + 300000000 { warn_line(mut v, "c", "There is not enough free space for this. Choose a smaller size.") }
+            if todo > 0 { warn_line(mut v, "d", if todo == 1 { "1 voice line is not recorded or has changed since." } else { "$todo voice lines are not recorded or have changed since." }) }
+            if !a.film.missing.is_empty() { warn_line(mut v, "e", "Fix this first. ${std.text.join(a.film.missing, "; ")}") }
+            if !a.jobs.rough.is_empty() { warn_line(mut v, "g", draft_words(a.jobs.rough)) }
+            if !a.jobs.todo.is_empty() { warn_line(mut v, "f", "Template text left. ${std.text.join(a.jobs.todo, "; ")}") }
+        }
+        v.row("acts", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            if todo > 0 && !a.busy("voice") { push_button(mut v, "voice", "Record voice first", .Secondary, act("jobs.voice", "")) }
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(mut v, "no", "Cancel", .Secondary, act("jobs.close", ""))
+            let wait = a.busy("export") || a.busy("voice") || a.film.dur <= 0.0 || !a.film.missing.is_empty() || !a.jobs.todo.is_empty()
+            ui.kit.button(mut v, "go", if a.busy("export") { "Exporting" } else if a.busy("voice") { "Recording voice" } else { "Export" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, disabled: wait }, .Light, act("jobs.go", ""))
+        }
+    }
+}
+fn warn_line(mut v: ui.View<Msg>, key: str, text: str) {
+    let st = v.style(ui.Style { color: .Some(look().bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    v.text_box(key, text, .Fixed { pt: 440.0 }, .Hug, st)
+}
+
+/// `jobs.voice` (a scene, or nothing for all that changed), `jobs.export`, `jobs.stills`, `jobs.open|ID`, `jobs.stop|ID`, …
+pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let id = std.num.parse_u64(arg) ?? 0
+    let at: Option<u64> = .None
+    for i in 0..a.jobs.all.len() { if a.jobs.all[i].id == id { at = .Some(i) } }
+    match what {
+        "voice" => { a.jobs.asking = false; let args: Vec<str> = ["voice"]; if !arg.is_empty() { args.push(arg.clone()); args.push("--again") }; a.start_job("voice", "Recording the voice", args) }
+        "stills" => a.start_job("stills", "Taking pictures", ["stills"])
+        "export" => {
+            if a.dir.is_empty() { a.warn("Open a video first."); return true }
+            a.jobs.opened = false
+            a.jobs.asking = true
+            a.jobs.free = free_space(a.dir)
+            a.jobs.todo = unfilled(a.res, a.doc)
+            a.jobs.rough = l3_drafts(a.dir, a.doc)
+            a.jobs.plan.name = clean_name(a.doc.text("name"))
+        }
+        "set" => {
+            let cut = try { std.text.find(arg, "|")? } catch { _ => return false }
+            let v = arg[cut + 1..arg.len()].clone()
+            match arg[0..cut] {
+                "name" => a.jobs.plan.name = v
+                "size" => a.jobs.plan.short = std.num.parse_u32(v) ?? 1080u32
+                "fps" => a.jobs.plan.fps = std.num.parse_u32(v) ?? 30u32
+                "codec" => { if v == "prores" { a.jobs.plan.blur = false }; a.jobs.plan.codec = v }
+                "quality" => a.jobs.plan.quality = v
+                "blur" => a.jobs.plan.blur = !a.jobs.plan.blur
+                "reveal" => a.jobs.reveal = !a.jobs.reveal
+                _ => return false
+            }
+        }
+        "go" => {
+            let p = a.jobs.plan.clone()
+            let args: Vec<str> = ["export", "--size", "${p.short}", "--fps", "${if p.fps == 0u32 { a.film.fps } else { p.fps }}", "--codec", p.codec.clone(), "--quality", p.quality.clone()]
+            if !clean_name(p.name).is_empty() { args.push("--name"); args.push(clean_name(p.name)) }
+            if p.blur { args.push("--blur") }
+            a.jobs.asking = false
+            a.start_job("export", "Exporting the video", args)
+        }
+        "open" => { a.jobs.picked = id; a.jobs.opened = true }
+        "close" => { a.jobs.opened = false; a.jobs.asking = false }
+        "stop" => if at is .Some(i) { if a.jobs.all[i].state == "running" {
+            stop_group(a.jobs.all[i].pid)
+            a.jobs.all[i].state = "stopped"; a.jobs.all[i].line = "Stopped"; a.jobs.all[i].log.push("Stopped by you"); a.jobs.all[i].ended = a.now
+            a.say("${a.jobs.all[i].title}: stopped")
+            if a.jobs.all[i].kind == "export" { a.jobs.sweep = a.jobs.all[i].dir.clone(); a.jobs.sweep_to = a.now + 5000000000 }
+            if a.jobs.all[i].kind.starts_with("install:") { a.send("health.check", "") }
+        } }
+        "again" => if at is .Some(i) { let j = a.jobs.all[i].clone(); a.jobs.opened = false; a.start_job(j.kind, j.title, j.args) }
+        "fix" => if at is .Some(i) {
+            let said = ""
+            for l in a.jobs.all[i].log { said.push("$l\n") }
+            a.jobs.opened = false
+            a.stage.ask = "scenes.blood does not build. Fix the mistakes, keep the look, and run ./studio layouts until it says the layouts are ready.\n\n${said.trim()}"
+            a.say("Sent to Claude Code. Watch it work on the right.")
+        }
+        "show" => if at is .Some(i) { let _ = try { ui.desktop.reveal_file("${a.jobs.all[i].dir}/${a.jobs.all[i].file}")?; true } catch { _ => { a.warn("That file is no longer there."); false } } }
+        "see" => if at is .Some(i) { if !ask_tool("/usr/bin/open", ["${a.jobs.all[i].dir}/${a.jobs.all[i].file}"], "", [], 5).ok { a.warn("That file could not be opened.") } }
+        _ => return false
+    }
+    true
+}
+
+// ---------- commands
+
+const HELP: str = "Commands, all run in this folder:
+  ./studio status                     the video, its scenes, and what is ready on this Mac
+  ./studio check                      problems to fix before an export
+  ./studio voice [SCENE ...] [--again]  record voice lines that changed
+  ./studio music upbeat|calm          compose music as long as the video
+  ./studio stills [SECONDS ...]       pictures side by side in .studio/sheet.jpg
+  ./studio layouts                    build the scene layouts in scenes.blood
+  ./studio import FILE ...            copy files into assets/
+  ./studio clip NAME                  build a 3D shot from clips/NAME.blood
+  ./studio clip-check NAME FRAMES     look at frames of a 3D shot
+  ./studio catalog [WORDS]            find things for 3D shots
+  ./studio bloodshot ARGS             run Bloodshot itself
+  ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
+                  [--quality small|high|best] [--name NAME] [--blur]"
+
+/// `studio DIR COMMAND …`, run from a terminal or by a job. Returns the exit code.
+pub fn command(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if !is_heavy(cmd) && cmd != "stills" && cmd != "check" && !in_job() { return command_now(res, place, cmd, args) }
+    // The Expressive voice needs several GB, so it is not a quick one.
+    let kind: str = if cmd == "voice" && (try { load_doc(place)?.text("voice/engine") == "expressive" } catch { _ => false }) { "voice-expressive" } else { cmd.clone() }
+    let turn: Option<std.sys.Fs.Lock> = if is_heavy(kind) { heavy_turn(res, kind) } else { .None }
+    let eye = open_eye()
+    let code = command_now(res, place, cmd, args)
+    match move eye { .Some(e) => e.abort(), .None => {} }
+    match move turn { .Some(t) => t.release(), .None => {} }
+    code
+}
+fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let code: u8 = 0u8
+    // A job started without an open project has no folder.
+    let dir = if place == "-" { "" } else { place.clone() }
+    let bad: Option<Trouble> = try {
+        match cmd {
+            "" | "help" | "--help" => tell(HELP)
+            "status" => status_command(res, dir)?
+            "check" => code = check_command(res, dir)?
+            "voice" => voice_command(res, dir, args)?
+            "music" => code = music_command(res, dir, args)
+            "stills" => { fresh_layouts(res, dir)?; stills_command(res, dir, args)? }
+            "export" => { fresh_layouts(res, dir)?; export_command(res, dir, args)? }
+            "import" => code = import_command(res, dir, args)
+            "layouts" => layouts_command(res, dir)?
+            "clip" | "clip-check" | "catalog" | "bloodshot" => code = clip_command(res, dir, cmd, args)
+            "probe" => tell("%%data ${std.json.encode(look_over(res, if args.is_empty() { "" } else { args[0].clone() }))}")
+            "install" => install_command(res, if args.is_empty() { "" } else { args[0].clone() })?
+            "remove" => remove_command(if args.is_empty() { "" } else { args[0].clone() })?
+            _ => fail Trouble { why: "There is no command called $cmd. Run ./studio help." }
+        }
+        .None
+    } catch { e => .Some(e) }
+    if bad is .Some(e) { tell(e.why); return 1u8 }
+    code
+}
+fn status_command(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let d = load_doc(dir)?
+    let f = make_film(res, dir, d)
+    tell("${d.text("name")}: ${d.text("format")}, ${f.w} by ${f.h}, ${f.fps} frames a second, ${fixed(f.dur, 1)} s, ${d.scenes().len()} scenes")
+    for s in d.scenes() {
+        let at = ""
+        for x in f.spans { if x.id == s { at = "${fixed(x.start, 2)} to ${fixed(x.end, 2)} s" } }
+        let voice = match voice_state(dir, d, s) { "ok" => "voice recorded", "stale" => "voice out of date", "missing" => "voice not recorded", _ => "no voice line" }
+        let shows = d.text("scenes/$s/media")
+        tell("  $s: $at, ${d.text("scenes/$s/layout")}, $voice${if shows.is_empty() { "" } else { ", shows $shows" }}")
+    }
+    let m = d.text("music/file")
+    tell(if m.is_empty() { "Music: none" } else { "Music: $m" })
+    tell("")
+    tell(health_report(res, dir))
+}
+/// Lists what would spoil an export. 1 when there is something, so a script can tell.
+fn check_command(res: str, dir: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let d = load_doc(dir)?
+    let bad: Vec<str> = []
+    for x in unfilled(res, d) { bad.push("Template text left in $x") }
+    for s in d.scenes() { match voice_state(dir, d, s) { "missing" => bad.push("$s: the voice line is not recorded. Run ./studio voice"), "stale" => bad.push("$s: the words changed since they were recorded. Run ./studio voice"), _ => {} } }
+    let built = try { fresh_layouts(res, dir)?; "" } catch { e => e.why }
+    if !built.is_empty() { bad.push(built) }
+    let f = film_of(res, dir, d)?
+    for x in f.missing { bad.push(x.clone()) }
+    // A file that is gone is in the list above.
+    for x in sound_plan(res, dir, d, f.spans, true).notes { if !x.contains(" was not found.") && !x.contains(" is not in this project.") { bad.push(x.clone()) } }
+    for x in outside(res, dir, f)? { bad.push(x.clone()) }
+    if bad.is_empty() { tell("Nothing to fix. ${fixed(f.dur, 1)} s, ${f.spans.len()} scenes."); return 0u8 }
+    for x in bad { tell(x) }
+    1u8
+}
+/// Words that run off the picture, seen by the engine itself in the middle of each scene.
+fn outside(res: str, dir: str, f: FilmState) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Trouble } {
+    let out: Vec<str> = []
+    let live = open_live(job_engine(res, dir), f.path, std.num.min<u32>(f.w, f.h))?
+    let bad: Option<Trouble> = try {
+        for s in f.spans {
+            let (r, _from) = live.ask("seen", s.start + (s.end - s.start) * 0.6)?
+            for x in r.seen {
+                if x.full || x.kind == "media" || x.w <= 0.0 { continue }
+                if x.x < -2.0 || x.y < -2.0 || x.x + x.w > f.w.to_f64() + 2.0 || x.y + x.h > f.h.to_f64() + 2.0 { out.push("${x.scene}: ${x.key} runs off the picture. Make it shorter or smaller.") }
+            }
+        }
+        .None
+    } catch { e => .Some(e) }
+    live.done()
+    if bad is .Some(e) { fail e }
+    out
+}

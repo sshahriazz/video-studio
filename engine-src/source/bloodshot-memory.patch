@@ -1,0 +1,324 @@
+diff --git a/src/host/capture/capture_post.blood b/src/host/capture/capture_post.blood
+index 77ae333..4a9b09a 100644
+--- a/src/host/capture/capture_post.blood
++++ b/src/host/capture/capture_post.blood
+@@ -431,6 +431,7 @@ priv fn capture_scene_gpu_canvas<Rig: Painter>(
+     let scale = spec.scale.factor().to_f32()
+     let lens_on = stage.lens.is_active()
+     check_puppets(stage.puppets)?
++    if !sh.mips.lost.is_empty() { fail err(ErrorKind.Io, "the picture '${sh.mips.lost}' can no longer be read") }
+     bind_video_samples(mut sh.window, sh.target_4x, stage.videos.view_of())?
+ 
+     let n_layers = stage.layers.len()
+diff --git a/src/host/capture/mip_cache.blood b/src/host/capture/mip_cache.blood
+index 157c3da..5b59beb 100644
+--- a/src/host/capture/mip_cache.blood
++++ b/src/host/capture/mip_cache.blood
+@@ -12,12 +12,24 @@ namespace bloodshot
+ priv const MIP_SLOT_MIN: u32 = 66u32
+ priv const MIP_SLOT_MAX: u32 = 256u32
+ 
++/// What a film's pictures may hold together, in bytes: their pixels here, and their textures on the card.
++priv const IMAGE_BUDGET: u64 = 600000000
++/// A texture not drawn for this many passes is in no frame that is still being drawn.
++priv const IMAGE_REST: u64 = 64
++
++/// `rgba` is empty while the picture is put away; it is then read from `path` again. `on_card` is the texture at full
++/// size, made only when a draw needs one.
+ priv struct MipSource {
+     slot: u32
+     width: u32
+     height: u32
+     rgba: Vec<u8>
++    path: str = ""
++    on_card: bool = false
++    last_use: u64 = 0
++    pass_epoch: u64 = 0
+ }
++priv fn MipSource.size(s: MipSource) -> u64 { s.width.to_u64() * s.height.to_u64() * 4 }
+ 
+ @derive(Copy)
+ priv struct MipEntry {
+@@ -38,6 +50,58 @@ priv struct ImageMipCache {
+     clock: u64 = 0
+     epoch: u64 = 0
+     srgb_lut: Vec<f32> = []
++    /// Texture slots given back, and a picture that could be read when the film opened and no longer can.
++    free: Vec<u32> = []
++    lost: str = ""
++}
++priv fn ImageMipCache.held(cache: ImageMipCache) -> u64 {
++    let n = 0u64
++    for s in cache.sources { n += s.rgba.len() + (if s.on_card { s.size() } else { 0 }) }
++    for e in cache.entries { n += e.width.to_u64() * e.height.to_u64() * 4 }
++    n
++}
++/// Puts away what was drawn longest ago until `more` bytes fit. The picture `keep` and everything a frame may still be
++/// drawing stay, even when that is more than the budget.
++priv fn ImageMipCache.make_room(mut cache: ImageMipCache, mut win: ui.Window, target_4x: u64, keep: u64, more: u64) needs { ui.WindowHost, Host } {
++    let held = cache.held()
++    while held + more > IMAGE_BUDGET {
++        // 0: pixels of a source, 1: its texture, 2: a smaller texture.
++        let (what, at, oldest): (u64, u64, u64) = (9, 0, std.u64.MAX)
++        for i in 0..cache.sources.len() {
++            let s = cache.sources[i]
++            if i == keep || s.path.is_empty() || s.last_use >= oldest { continue }
++            if s.rgba.len() > 0 { what = 0; at = i; oldest = s.last_use }
++            else if s.on_card && s.pass_epoch + IMAGE_REST < cache.epoch { what = 1; at = i; oldest = s.last_use }
++        }
++        for i in 0..cache.entries.len() {
++            let e = cache.entries[i]
++            if e.last_use < oldest && e.pass_epoch + IMAGE_REST < cache.epoch { what = 2; at = i; oldest = e.last_use }
++        }
++        if what == 0 { held -= cache.sources[at].rgba.len(); cache.sources[at].rgba = [] }
++        else if what == 1 { held -= cache.sources[at].size(); cache.sources[at].on_card = false; let _ = upload_rgba_slot(mut win, target_4x, cache.sources[at].slot, [0u8, 0u8, 0u8, 0u8], 1u32, 1u32) }
++        else if what == 2 {
++            let e = cache.entries[at]
++            held -= e.width.to_u64() * e.height.to_u64() * 4
++            let _ = upload_rgba_slot(mut win, target_4x, e.gpu_slot, [0u8, 0u8, 0u8, 0u8], 1u32, 1u32)
++            cache.free.push(e.gpu_slot)
++            let rest: Vec<MipEntry> = []
++            for i in 0..cache.entries.len() { if i != at { rest.push(cache.entries[i]) } }
++            cache.entries = rest
++        } else { return }
++    }
++}
++/// Makes sure the pixels of a picture are here.
++priv fn ImageMipCache.wake(mut cache: ImageMipCache, mut win: ui.Window, target_4x: u64, ix: u64) -> bool needs { ui.WindowHost, Host } {
++    if cache.sources[ix].rgba.len() > 0 { return true }
++    let path = cache.sources[ix].path.clone()
++    if path.is_empty() { return false }
++    cache.make_room(mut win, target_4x, ix, cache.sources[ix].size())
++    let dec = try { decode_image_rgba(path)? } catch { _ => { cache.lost = path; return false } }
++    if dec.width != cache.sources[ix].width || dec.height != cache.sources[ix].height { cache.lost = path; return false }
++    let rgba = move dec.rgba
++    bleed_clear_rgb(mut rgba, dec.width.to_u64(), dec.height.to_u64(), cache.srgb_lut.view_of())
++    cache.sources[ix].rgba = move rgba
++    true
+ }
+ 
+ priv fn build_srgb_lut() -> Vec<f32> {
+@@ -356,6 +420,7 @@ priv fn ImageMipCache.acquire_slot(
+ ) -> Option<(u32, bool)> needs { ui.WindowHost, Host } {
+     let src_slot = cache.sources[src_ix].slot
+     cache.clock += 1
++    cache.sources[src_ix].last_use = cache.clock
+     for i in 0..cache.entries.len() {
+         let e = cache.entries[i]
+         if e.src_slot == src_slot && e.width == tw && e.height == th {
+@@ -363,10 +428,14 @@ priv fn ImageMipCache.acquire_slot(
+             return .Some((e.gpu_slot, e.recycled))
+         }
+     }
+-    let fresh = alloc_mip_slot(mut cache)
++    if !cache.wake(mut win, target_4x, src_ix) { return .None }
++    cache.make_room(mut win, target_4x, src_ix, tw.to_u64() * th.to_u64() * 4)
++    // A slot that was given back counts as recycled, so no kept picture is shown in its place.
++    let again = cache.free.len() > 0
++    let fresh = if again { try { Option.Some(cache.free.pop()?) } catch { _ => Option<u32>.None } } else { alloc_mip_slot(mut cache) }
+     let victim_ix: Option<u64> = if fresh.is_some() { .None } else { pick_mip_victim(cache) }
+     let (gpu_slot, recycled) = match fresh {
+-        .Some(s) => (s, false)
++        .Some(s) => (s, again)
+         .None => {
+             let .Some(vi) = victim_ix else { return .None }
+             (cache.entries[vi].gpu_slot, true)
+@@ -407,8 +476,22 @@ priv fn resolve_window_images(
+         let .Some(src_ix) = cache.find_source(im.image) else { continue }
+         let sw = cache.sources[src_ix].width
+         let sh = cache.sources[src_ix].height
+-        let .Some((tw, th)) = target_dims_for(im, sw, sh, scale) else { continue }
+-        let .Some((gpu_slot, rec)) = cache.acquire_slot(mut win, target_4x, src_ix, tw, th) else { continue }
++        let .Some((tw, th)) = target_dims_for(im, sw, sh, scale) else {
++            cache.clock += 1
++            cache.sources[src_ix].last_use = cache.clock
++            cache.sources[src_ix].pass_epoch = cache.epoch
++            if !cache.sources[src_ix].on_card && cache.wake(mut win, target_4x, src_ix) {
++                cache.make_room(mut win, target_4x, src_ix, cache.sources[src_ix].size())
++                cache.sources[src_ix].on_card = upload_rgba_slot(mut win, target_4x, im.image, cache.sources[src_ix].rgba.view_of(), sw, sh)
++                if !cache.sources[src_ix].on_card { cache.lost = cache.sources[src_ix].path.clone() }
++                any_recycled = true
++            }
++            continue
++        }
++        let .Some((gpu_slot, rec)) = cache.acquire_slot(mut win, target_4x, src_ix, tw, th) else {
++            if cache.lost.is_empty() { cache.lost = cache.sources[src_ix].path.clone() }
++            continue
++        }
+         win.core.fb.images[i] = ui.engine.ImageInst { image: gpu_slot, ..im }
+         if rec { any_recycled = true }
+     }
+@@ -420,11 +503,11 @@ priv fn resolve_window_images(
+ priv fn apply_scene_images(
+     mut sh: ui.Window, images: [ImageSpec],
+ ) needs { ui.WindowHost, Host } fails { Error } {
+-    let _ = upload_scene_images(mut sh, 0, images)?
++    let _ = upload_scene_images(mut sh, 0, images, true)?
+ }
+ 
+ priv fn upload_scene_images(
+-    mut sh: ui.Window, target_4x: u64, images: [ImageSpec],
++    mut sh: ui.Window, target_4x: u64, images: [ImageSpec], now: bool = false,
+ ) -> ImageMipCache needs { ui.WindowHost, Host } fails { Error } {
+     let cache = ImageMipCache {}
+     if images.len == 0 { return cache }
+@@ -443,11 +526,14 @@ priv fn upload_scene_images(
+         if !is_symbol {
+             bleed_clear_rgb(mut rgba, w.to_u64(), h.to_u64(), cache.srgb_lut.view_of())
+         }
+-        if !upload_rgba_slot(mut sh, target_4x, spec.slot, rgba.view_of(), w, h) {
++        // Every picture is read once, so a bad one is known now. Its texture waits for a draw, unless `now`.
++        let on_card = now || is_symbol
++        if on_card && !upload_rgba_slot(mut sh, target_4x, spec.slot, rgba.view_of(), w, h) {
+             fail err(ErrorKind.Host, "failed to upload image '${spec.path}' (${w}x${h}) into slot ${spec.slot}")
+         }
+         if !cache.is_reserved(spec.slot) { cache.reserved.push(spec.slot) }
+-        let src = MipSource { slot: spec.slot, width: w, height: h, rgba: move rgba }
++        if !is_symbol && cache.held() + rgba.len() > IMAGE_BUDGET / 2 { rgba = [] }
++        let src = MipSource { slot: spec.slot, width: w, height: h, rgba: move rgba, path: if is_symbol { "" } else { spec.path.clone() }, on_card }
+         match cache.find_source(spec.slot) {
+             .Some(ix) => { cache.sources[ix] = move src }
+             .None => { cache.sources.push(move src) }
+diff --git a/src/mac/pathtrace_oidn_mac.m b/src/mac/pathtrace_oidn_mac.m
+index 030212c..bfcf6a0 100644
+--- a/src/mac/pathtrace_oidn_mac.m
++++ b/src/mac/pathtrace_oidn_mac.m
+@@ -115,6 +115,9 @@ static bool oidn_check_err(const char *what, char *err, size_t cap) {
+ 
+ static bool oidn_set_quality(OidnFilter f, int quality, char *err, size_t cap) {
+     if (!g_oidn.setFilterInt || !f || (g_oidn.version > 0 && g_oidn.version < 20100)) return true;
++    // Without a limit a 1080 by 1920 picture takes 1.7 GB here. With 150 it takes twice as long as with 400, for the same pixels.
++    g_oidn.setFilterInt(f, "maxMemoryMB", 400);
++    (void)g_oidn.getDeviceError(g_oidn.dev, NULL);
+     g_oidn.setFilterInt(f, "quality", quality);
+     const char *msg = NULL;
+     int code = g_oidn.getDeviceError(g_oidn.dev, &msg);
+diff --git a/src/mac/video_reader_internal.h b/src/mac/video_reader_internal.h
+index 3730a3a..11aaef7 100644
+--- a/src/mac/video_reader_internal.h
++++ b/src/mac/video_reader_internal.h
+@@ -6,7 +6,8 @@
+ #include <pthread.h>
+ #include <stdatomic.h>
+ 
+-#define BS_VIDEO_SLOTS 32u
++#define BS_VIDEO_SLOTS 128u
++#define BS_VIDEO_AWAKE 3u // readers that may hold a decoder and pictures at one time
+ #define BS_VIDEO_MAX_SAMPLES (1u << 24)
+ #define BS_VIDEO_PROBE_SAMPLES (1u << 20)
+ #define BS_VIDEO_CODEC_PNG 0x706e6720u // 'png '
+@@ -70,6 +71,7 @@ __attribute__((visibility("hidden")))
+     uint32_t position, run_start, next, last;
+     BsVideoImage images[BS_VIDEO_WINDOW];
+     uint32_t used;
++    uint64_t used_at; // the read this source last took part in, 0 for none
+     atomic_int decode_error;
+     bool failed;
+     bool has_alpha, premultiplied, has_inter, gbr_444, is_png, deep_capable, linear_transfer;
+diff --git a/src/mac/video_reader_mac.m b/src/mac/video_reader_mac.m
+index e54d880..ae3198f 100644
+--- a/src/mac/video_reader_mac.m
++++ b/src/mac/video_reader_mac.m
+@@ -357,6 +357,67 @@ static BsVideoReader *video_lookup(uint64_t handle, bool retire) {
+     return r;
+ }
+ 
++// A decoder and its pictures take up to 350 MB for a 4K source, in the system's decoder process. Only the
++// sources drawn last keep theirs; the others keep their index and open a decoder again when they are drawn.
++static bool video_awake(BsVideoReader *r) { return r->decoder || r->used || r->rotated || r->png_pool; }
++static void video_sleep(BsVideoReader *r) {
++    if (r->take) return;
++    if (r->decoder) {
++        VTDecompressionSessionWaitForAsynchronousFrames(r->decoder);
++        VTDecompressionSessionInvalidate(r->decoder);
++        CFRelease(r->decoder);
++        r->decoder = NULL;
++    }
++    for (uint32_t i = 0; i < r->used; ++i) CVPixelBufferRelease(r->images[i].pixels);
++    r->used = 0;
++    CVPixelBufferRelease(r->rotated);
++    r->rotated = NULL;
++    CVPixelBufferPoolRelease(r->pool);
++    r->pool = NULL;
++    CVPixelBufferPoolRelease(r->png_pool);
++    r->png_pool = NULL;
++    if (r->rotation) {
++        VTPixelRotationSessionInvalidate(r->rotation);
++        CFRelease(r->rotation);
++        r->rotation = NULL;
++    }
++    for (uint32_t i = 0; i < BS_VIDEO_DEEP_RING; ++i) r->deep_ring[i] = nil;
++    r->deep_cur = r->deep_next = 0;
++    r->run_start = r->next = 0;
++    r->last = UINT32_MAX;
++}
++// Call before locking `r`: it locks the sources it puts to sleep, one at a time.
++static void video_make_room(BsVideoReader *r) {
++    static uint64_t reads;
++    static uint32_t room = BS_VIDEO_AWAKE;
++    for (bool counted = false;; counted = true) {
++        BsVideoReader *old = nil;
++        uint32_t awake = 0;
++        pthread_mutex_lock(&g_video_mu);
++        if (!counted) {
++            // A frame that shows more sources than there is room for would open a decoder for each of them again
++            // and again, so the room grows for as long as that goes on.
++            if (!video_awake(r)) room = r->used_at && reads - r->used_at < 8 ? MIN(room + 1, 8u) : BS_VIDEO_AWAKE;
++            r->used_at = ++reads;
++        }
++        for (uint32_t i = 0; i < BS_VIDEO_SLOTS; ++i) {
++            BsVideoReader *x = g_video[i].reader;
++            if (!x || x == r || x->take || !video_awake(x)) continue;
++            ++awake;
++            if (!old || x->used_at < old->used_at) old = x;
++        }
++        pthread_mutex_unlock(&g_video_mu);
++        if (!old || awake < room) return;
++        @synchronized (old) { video_sleep(old); }
++    }
++}
++// Call with `r` locked.
++static bool video_wake(BsVideoReader *r) {
++    if (r->take || r->is_png || r->decoder || !r->format) return true;
++    OSStatus status = bs_video_create_decoder(r, r->decode_format, video_output, &r->decoder);
++    return status ? bs_video_status("could not create video decoder", status) : true;
++}
++
+ // Duration followed by visible picture starts, all in local ns. No handle or decoder.
+ BLOODSHOT_EXPORT uint64_t bloodshot_video_probe(const uint8_t *path, uint64_t len, uint64_t *timeline, uint64_t words) {
+     if (!timeline || words < BS_VIDEO_PROBE_SAMPLES + 1) return bs_video_fail("short picture probe buffer");
+@@ -391,6 +452,7 @@ BLOODSHOT_EXPORT uint64_t bloodshot_video_open_slice(const uint8_t *path, uint64
+         @try {
+             BsVideoReader *r = [BsVideoReader new];
+             if (!bs_video_open(r, path, len, meta, false, video_output)) return 0;
++            video_sleep(r);
+             pthread_mutex_lock(&g_video_mu);
+             for (uint32_t i = 0; i < BS_VIDEO_SLOTS; ++i) {
+                 if (!g_video[i].reader) {
+@@ -414,10 +476,11 @@ BLOODSHOT_EXPORT uint64_t bloodshot_video_frame_bgra_slice(uint64_t handle, uint
+         BsVideoReader *r = video_lookup(handle, false);
+         if (!r) return bs_video_fail("invalid or closed video handle");
+         if (!out || len < (uint64_t)r->width * r->height * 4) return bs_video_fail("short video BGRA buffer");
++        video_make_room(r);
+         @synchronized (r) {
+             if (r->failed) return bs_video_fail("video decoder previously failed");
+             @try {
+-                if (!video_set_deep(r, handle, false)) return 0;
++                if (!video_wake(r) || !video_set_deep(r, handle, false)) return 0;
+                 uint32_t index = frame_at(r, t_ns);
+                 CVPixelBufferRef pixels = video_pixels(r, index, NULL);
+                 if (pixels) return copy_bgra(r, pixels, out) ? index + 1 : 0;
+@@ -518,11 +581,12 @@ BLOODSHOT_EXPORT uint64_t bloodshot_video_bind(
+     @autoreleasepool {
+         BsVideoReader *r = video_lookup(handle, false);
+         if (!r) return bs_video_fail("invalid or closed video handle");
++        video_make_room(r);
+         @synchronized (r) {
+             if (r->failed) return bs_video_fail("video decoder previously failed");
+             @try {
+                 const bool deep_canvas = bs_canvas_deep_active();
+-                if (!video_set_deep(r, handle, deep_canvas)) {
++                if (!video_wake(r) || !video_set_deep(r, handle, deep_canvas)) {
+                     video_forget(handle);
+                     return 0;
+                 }

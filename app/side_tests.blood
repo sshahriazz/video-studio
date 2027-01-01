@@ -1,0 +1,119 @@
+namespace studio
+fn side_test_app() -> App {
+    let a = App { w: 1440.0, h: 900.0, root: "/r", res: "/s", dir: "/r/A", pane: ui.terminal.PaneState.new(4, 10, .Dark) }
+    let _ = a.doc.take("{\"brief\":\"One two\",\"scenes\":[{\"id\":\"a\",\"layout\":\"list\",\"items\":[\"x\",\"y\"],\"text\":{\"title\":\"Hi\"},\"fx\":{\"text.title\":{\"blur\":3}}}]}", 1)
+    a
+}
+fn side_test_draw(a: App, mut v: ui.View<Msg>) { v.col("left", ui.Box { w: .Fixed { pt: 316.0 }, h: .Fill }) { mut v => view_side(a, mut v) } }
+fn side_test_on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> { match msg { .Text { path, v } => a.doc.set(path, json_text(v), 5), .Do { what, arg } => a.send(what, arg), _ => {} }; cmds }
+test "colours survive the trip through hue, saturation and value" {
+    for n in [0xc8391au32, 0xd21440u32, 0xfcfcfcu32, 0u32, 0x00ff00u32, 0x123456u32] { let c = side_hsv(n); assert side_rgb(c.h, c.s, c.v) == n; assert side_hex(side_hex_text(n)) == .Some(n) }
+    assert side_hex("#abc") == .Some(0xaabbccu32)
+    assert side_hex("#12") is .None
+}
+test "typing, composing and selecting in the brief" {
+    provide { std.sys.MemFs, std.sys.SystemProcess, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Stdio.Capture, std.os.Libc, ui.WindowHost, ui.desktop.Host.Memory } {
+        let a = side_test_app()
+        let w = ui.Scene.open<Msg>(4096, 316.0, 900.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(a, mut sh, ui.OutlineText {}, side_test_draw)
+        // A click after the last letter puts the caret there and takes the keyboard.
+        w.input_with(mut a, .Down { x: 200.0, y: 100.0 }, side_test_draw, side_test_on)
+        w.input_with(mut a, .Up { x: 200.0, y: 100.0 }, side_test_draw, side_test_on)
+        side_test_carry(mut a)
+        assert a.side.edit == "brief"
+        assert a.side.caret == 7
+        for step in 0..5u64 {
+            w.invalidate()
+            let _ = w.step_with(a, mut sh, ui.OutlineText {}, side_test_draw)
+            if step == 0 { w.input_with(mut a, .Commit { text: " three" }, side_test_draw, side_test_on) }
+            if step == 1 { w.input_with(mut a, .Key { key: .Enter }, side_test_draw, side_test_on) }
+            if step == 2 { w.input_with(mut a, .Preedit { text: "ক", cursor_start: 3u32, cursor_end: 3u32 }, side_test_draw, side_test_on) }
+            if step == 3 { side_test_carry(mut a); assert a.side.marked == "ক"; assert a.doc.text("brief") == "One two three\n"; w.input_with(mut a, .Commit { text: "কি", composed: true }, side_test_draw, side_test_on) }
+            if step == 4 { w.input_with(mut a, .Key { key: .Backspace, mods: ui.Mods { opt: true } }, side_test_draw, side_test_on) }
+            side_test_carry(mut a)
+            if step == 3 { assert a.doc.text("brief") == "One two three\nকি" }
+        }
+        assert a.doc.text("brief") == "One two three\n"
+        assert a.side.marked == ""
+    }
+}
+fn side_test_carry(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let todo = a.todo.clone()
+    a.todo = []
+    for m in todo { match m { .Do { what, arg } => { let _ = do_side(mut a, what[5..what.len()].clone(), arg) }, _ => {} } }
+}
+test "points, before and after, and reset" {
+    provide { std.sys.MemFs, std.sys.SystemProcess, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Stdio.Capture, std.os.Libc, ui.WindowHost, ui.desktop.Host.Memory } {
+        let a = side_test_app()
+        a.scene = "a"
+        a.key = "text.title"
+        a.now = 10
+        assert do_side(mut a, "item", "down|0")
+        assert a.doc.text("scenes/a/items/0") == "y"
+        assert do_side(mut a, "item", "add|")
+        assert do_side(mut a, "item", "drop|0")
+        assert a.doc.count("scenes/a/items") == 2 && a.doc.text("scenes/a/items/0") == "x"
+        let blur = "scenes/a/fx/text.title/blur"
+        assert do_side(mut a, "before", "on")
+        assert !a.doc.has(blur) && a.doc.saved == a.doc.rev
+        assert do_side(mut a, "before", "off")
+        assert a.doc.num(blur, 0.0) == 3.0 && a.doc.saved != a.doc.rev
+        // A change made while "before" shows is not kept, and nothing of the person's work is lost.
+        assert do_side(mut a, "before", "on")
+        a.doc.set("scenes/a/fx/text.title/glow", std.json.Value.from_f64(1.0), 20)
+        side_before(mut a, false)
+        assert a.doc.num(blur, 0.0) == 3.0 && !a.doc.has("scenes/a/fx/text.title/glow")
+        assert do_side(mut a, "reset", "")
+        assert !a.doc.has(blur)
+        assert a.doc.undo() && a.doc.num(blur, 0.0) == 3.0
+        assert !do_side(mut a, "nothing", "")
+    }
+}
+test "a font tells its name and its letters" {
+    provide { std.sys.SystemFs } {
+        let b = std.sys.Fs.read("../files/fonts/HindSiliguri-Bold.ttf")?
+        assert side_font_name(b) == "Hind Siliguri Bold"
+        let hind = SideFont { path: "h", name: "h", built_in: false, letters: side_letters(b) }
+        assert side_lacks(hind, [0x41u32, 0x995u32, 0x9f3u32]) == ""
+        let g = std.sys.Fs.read("../files/fonts/Gloock-Regular.ttf")?
+        assert side_font_name(g) == "Gloock"
+        let gloock = SideFont { path: "g", name: "g", built_in: false, letters: side_letters(g) }
+        assert side_lacks(gloock, [0x41u32, 0x995u32]) == "Bangla letters"
+        assert side_lacks(gloock, [0x41u32, 0x9f3u32]) == "৳"
+        assert side_font_name([1u8, 2u8, 3u8]) == "" && side_letters([0u8, 1u8, 0u8, 0u8, 255u8, 255u8]).len() == 0
+    }
+}
+test "small pictures wait for a file to be whole, and go back when it does" {
+    provide { std.sys.MemFs, std.sys.SystemProcess, std.sys.Env.Test, std.sys.Clock.Test, std.sys.Stdio.Capture, std.os.Libc, ui.WindowHost, ui.desktop.Host.Memory } {
+        let a = side_test_app()
+        std.sys.Fs.make_dir_all("/r/A/assets")?
+        std.sys.Fs.write("/r/A/assets/a.png", [1u8])?
+        side_look_for(mut a)
+        assert a.side.files.len() == 1 && a.side.files[0].tried
+        let Some(slot) = ui.ExternalSlot.new(PIC) else { assert false; return }
+        a.side.files[0].pic = ui.ImageId.external(slot)
+        // Half copied: asked for only once two looks find the same size.
+        std.sys.Fs.write("/r/A/assets/b.mov", [1u8, 2u8])?
+        side_look_for(mut a)
+        assert !a.side.files[1].tried && a.side.gone.is_empty()
+        std.sys.Fs.write("/r/A/assets/b.mov", [1u8, 2u8, 3u8])?
+        side_look_for(mut a)
+        assert !a.side.files[1].tried
+        // The picture of a changed file goes back to the window, and so do all of them when the project is left.
+        std.sys.Fs.write("/r/A/assets/a.png", [1u8, 2u8])?
+        side_look_for(mut a)
+        assert a.side.files[1].calm && a.side.gone.len() == 1
+        a.side.files[1].pic = a.side.gone[0]
+        side_forget(mut a)
+        assert a.side.gone.len() == 2 && a.side.files.is_empty() && a.side.seen_dir.is_empty()
+    }
+}
+test "a colour behind is offered only where one is drawn" {
+    let a = side_test_app()
+    a.scene = "a"
+    for x in [("text.title", false), ("items.0", true), ("captions", true), ("text.stars", false)] { a.key = x.0.clone(); assert a.side_backed() == x.1 }
+    a.doc.set("scenes/a/layout", json_text("ours"), 5)
+    a.key = "text.title"
+    assert a.side_backed()
+}

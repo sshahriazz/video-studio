@@ -1,0 +1,321 @@
+/// The window: lays the parts out, sends events to them, and runs what they ask for.
+namespace studio
+
+const TOP: f32 = 52.0
+const FOOT: f32 = 28.0
+const BAR: f32 = 34.0
+
+/// Where the picture may go, in window points.
+pub fn App.stage_rect(a: App) -> ui.Rect { ui.Rect.new(a.left_w, TOP, a.w - a.left_w - a.term_w, a.h - TOP - FOOT - a.line_h) }
+pub fn App.pane_rect(a: App) -> ui.Rect { ui.Rect.new(a.w - a.term_w, TOP + BAR, a.term_w, a.h - TOP - BAR - FOOT) }
+
+fn draw(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let base = v.style(ui.Style { bg: .Some(k.chrome), color: .Some(k.ink) })
+    if a.dir.is_empty() { v.stack("root", ui.Box.fill().with_style(base)) { mut v => view_home(a, mut v); view_health(a, mut v) }; return }
+    v.stack("root", ui.Box.fill().with_style(base)) { mut v =>
+        v.col("app", ui.Box.fill()) { mut v =>
+            v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true }, act("doc.undo", ""))
+            v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, act("doc.redo", ""))
+            v.key(.Char { ch: 101u32 }, ui.Mods { cmd: true }, act("jobs.export", ""))
+            v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 8.0, pad: ui.Insets { left: 88.0, right: 14.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+                push_button(mut v, "back", "Videos", .Ghost, act("home.close", ""))
+                head(mut v, "name", short_name(a.doc.text("name")))
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                push_button(mut v, "undo", "Undo", .Ghost, act("doc.undo", ""))
+                push_button(mut v, "redo", "Redo", .Ghost, act("doc.redo", ""))
+                push_button(mut v, "check", "System", .Ghost, act("health.open", ""))
+                push_button(mut v, "export", "Export", .Primary, act("jobs.export", ""))
+            }
+            v.row("mid", ui.Box.fill()) { mut v =>
+                let panel = v.style(ui.Style { bg: .Some(k.panel) })
+                v.col("left", ui.Box { w: .Fixed { pt: a.left_w }, h: .Fill, style: panel }) { mut v => view_side(a, mut v) }
+                v.col("main", ui.Box.fill()) { mut v =>
+                    let r = a.stage_rect()
+                    let st = v.style(ui.Style { bg: .Some(k.stage) })
+                    v.stack("stage", ui.Box { w: .Fill, h: .Fixed { pt: r.h }, style: st }) { mut v => if a.look3.opened { view_look3(a, mut v) } else { view_stage(a, mut v) } }
+                    v.col("line", ui.Box { w: .Fill, h: .Fixed { pt: a.line_h } }) { mut v => view_line(a, mut v) }
+                }
+                let dark = v.style(ui.Style { bg: .Some(k.dark) })
+                v.col("term", ui.Box { w: .Fixed { pt: a.term_w }, h: .Fill, style: dark }) { mut v =>
+                    v.row("bar", ui.Box { h: .Fixed { pt: BAR }, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                        let t = v.style(ui.Style { color: .Some(rgb(0xb8beb9u32)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+                        v.text("t", "Claude Code", t)
+                    }
+                    v.stack("pane", ui.Box.fill()) { mut v => ui.terminal.view_pane(a.pane, mut v) }
+                }
+            }
+            v.row("foot", ui.Box { h: .Fixed { pt: FOOT }, align: .Center, gap: 10.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                let s = v.style(ui.Style { color: .Some(if a.bad { k.bad } else { k.soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+                v.text("note", if a.note.is_empty() { "Ready" } else { a.note.clone() }, s)
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                view_jobs(a, mut v)
+            }
+        }
+        view_health(a, mut v)
+    }
+}
+/// One line in the bar, however long the video's name is.
+fn short_name(s: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in s.chars() { if n == 44 { return "$out…" }; out.push(char_of(c)); n += 1 }
+    out
+}
+fn char_of(c: u32) -> str { std.text.from_scalar(c) }
+/// Edits happen here at once; everything that needs files or programs waits for the main loop.
+fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .None => {}
+        .Num { path, v } => a.doc.set(path, std.json.Value.from_f64(std.f64.round(v * 1000.0) / 1000.0), a.now)
+        .Text { path, v } => a.doc.set(path, json_text(v), a.now)
+        .Flag { path, on } => a.doc.set(path, std.json.Value.Bool { value: on }, a.now)
+        .Seek { t } => a.t = t
+        .Do { what, arg } => if what == "stage.focus" { cmds.focus(if a.home.opened { home_focus() } else { stage_focus(a) }) } else if !stage_now(mut a, what, arg) { a.todo.push(Msg.Do { what, arg }) }
+    }
+    a.dirty = true
+    cmds
+}
+fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let ps: Vec<str> = []
+    for p in what.split(".") { ps.push(p.clone()) }
+    if ps.len() < 2 { return }
+    let rest = ps[1].clone()
+    let done = match ps[0] {
+        "doc" => match rest {
+            "undo" => { if a.doc.undo() { a.say("Undone") } else { a.say("Nothing to undo") }; true }
+            "redo" => { if a.doc.redo() { a.say("Redone") } else { a.say("Nothing to redo") }; true }
+            "drop" => { a.doc.drop(arg, a.now); true }
+            _ => false
+        }
+        "app" => match rest {
+            "play" => { a.playing = !a.playing; true }
+            "tab" => { a.tab = (std.num.parse_f64(arg) ?? 0.0).to_u64(); true }
+            // `SCENE` or `SCENE|KEY`
+            "pick" => { let b: Vec<str> = []; for x in arg.split("|") { b.push(x.clone()) }; a.scene = b[0].clone(); a.key = if b.len() > 1 { b[1].clone() } else { "" }; a.tab = if a.key.is_empty() { 1 } else { 2 }; true }
+            _ => false
+        }
+        "home" => do_home(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg)
+        "sound" => do_sound(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg)
+        _ => false
+    }
+    if !done { a.warn("Nothing answers to $what") }
+    a.dirty = true
+}
+fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    a.now = std.sys.Clock.now()
+    let todo = a.todo.clone()
+    a.todo = []
+    for m in todo { match m { .Do { what, arg } => carry_out(mut a, what, arg), _ => {} } }
+    tick_home(mut a); tick_jobs(mut a); tick_health(mut a)
+    // Before the way out: a video that was closed while playing has to fall silent.
+    tick_sound(mut a)
+    if a.dir.is_empty() { return }
+    if a.film.rev != a.doc.rev { let _ = build_film(mut a) }
+    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_look3(mut a)
+}
+/// Opens the app without a window, does what it is told, and saves a picture: how the interface is checked.
+/// `studio --shot OUT.png RES ROOT SECONDS [WxH] what|arg …`
+fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let (w, h): (f32, f32) = (1440.0, 900.0)
+    if std.sys.Env.var("VS_SIZE") is .Some(z) { let b: Vec<str> = []; for x in z.split("x") { b.push(x.clone()) }; if b.len() == 2 { w = (std.num.parse_f64(b[0]) ?? 1440.0).to_f32(); h = (std.num.parse_f64(b[1]) ?? 900.0).to_f32() } }
+    let sh = ui.Window.open(w, h, "Video Studio", ui.tokens.Theme.Light, ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x })
+    if !sh.is_open() { return 2u8 }
+    if std.sys.Env.var("VS_GUARD") is .Some(x) { start_guard((std.num.parse_f64(x) ?? 1500000.0).to_u64()) }
+    let a = App { w, h, res: g[2].clone(), root: g[3].clone(), pane: ui.terminal.PaneState.new(40, 60, .Dark) }
+    let r = a.pane_rect()
+    let cell = ui.terminal.CellMetrics.default_mono()
+    let grid = cell.grid_for(r.w, r.h)
+    a.pane = ui.terminal.PaneState.new(grid.rows, grid.cols, .Dark)
+    let ns = ((std.num.parse_f64(g[4]) ?? 2.0) * 1000000000.0).to_u64()
+    let scene = ui.Scene.open<Msg>(8192u64, w, h)
+    let link = FilmLink.none()
+    let born = std.sys.Clock.now()
+    // Each action gets half a second, so what one starts is there for the next.
+    let next = 5u64
+    while std.sys.Clock.now() < born + ns || next < g.len() {
+        if next < g.len() && std.sys.Clock.now() > born + (if next > 7 { 1500000000 + (next - 8) * 40000000 } else { (next - 5) * 500000000 }) {
+            let at = 0u64
+            while at < g[next].len() && g[next].byte(at) != 124u8 { at += 1 }
+            let arg = if at < g[next].len() { g[next][at + 1..g[next].len()].clone() } else { "" }
+            let what: str = g[next][0..at].clone()
+            // `in|down|X|Y|MODS`, `in|move|…`, `in|up|…` and `in|type|WORDS` act like the mouse and the keyboard.
+            if what == "in" {
+                let ps: Vec<str> = []
+                for p in arg.split("|") { ps.push(p.clone()) }
+                if ps[0] == "type" { for i in 0..ps[1].len() { let _ = sh.route_event_with(ui.engine.HostEvent { kind: ui.engine.EV_TEXT, mods: 0u32, a: ps[1].byte(i).to_i32(), b: ps[1].byte(i).to_i32(), t_ns: std.sys.Clock.now() }, mut scene, mut a, draw, on) }; next += 1; continue }
+                let kind = if ps[0] == "down" { ui.engine.EV_DOWN } else if ps[0] == "up" { ui.engine.EV_UP } else { ui.engine.EV_MOVE }
+                let ev = ui.engine.HostEvent { kind, mods: if ps.len() > 3 { (std.num.parse_f64(ps[3]) ?? 0.0).to_u32() } else { 0u32 }, a: ((std.num.parse_f64(ps[1]) ?? 0.0) * 16.0).to_i32(), b: ((std.num.parse_f64(ps[2]) ?? 0.0) * 16.0).to_i32(), t_ns: std.sys.Clock.now() }
+                let _ = sh.route_event_with(ev, mut scene, mut a, draw, on)
+            } else { a.send(what, arg) }
+            next += 1
+        }
+        turn(mut a)
+        link.follow(mut a, mut sh)
+        home_pictures(mut a, mut sh)
+        side_pictures(mut a, mut sh)
+        look3_pictures(mut a, mut sh)
+        if a.dirty { scene.invalidate(); a.dirty = false }
+        let kind = scene.step_host_with(a, mut sh, draw)
+        if !(kind is .Idle) { let _ = sh.present_offscreen(mut scene, kind, false) }
+        // A box that has just opened takes the keyboard.
+        if a.stage.focus { a.stage.focus = false; ui.dispatch_with(mut scene, mut a, act("stage.focus", ""), draw, on) }
+        std.sys.Clock.sleep(std.time.millis(link.rest(a).to_i64()))
+    }
+    let ok = sh.screenshot(g[1])
+    leave(mut a)
+    link.close()
+    scene.close()
+    sh.close()
+    if ok { 0u8 } else { 3u8 }
+}
+/// Before the app ends: the jobs stop and clear what they left, the changes are saved, and the sound player goes.
+fn leave(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    stop_jobs(mut a)
+    if !a.dir.is_empty() { let _ = do_home(mut a, "close", "") }
+    sound_hang_up(mut a)
+}
+/// The shell under the terminal. There is always one: in the videos folder until a project is open.
+struct Term { shell: ui.terminal.LocalSession, dir: str, tracker: ui.terminal.InputTracker, actions: Vec<ui.terminal.PaneAction> = [], metrics: ui.terminal.CellMetrics, px: f32 = 0.0, py: f32 = 0.0 }
+/// A login shell, so the person's own `claude` is on the path.
+fn shell_in(a: App, dir: str, metrics: ui.terminal.CellMetrics) -> ui.terminal.LocalSession needs { std.sys.Clock, std.sys.Env, pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let r = a.pane_rect()
+    ui.terminal.LocalSession.spawn("/bin/zsh", ["-l"], dir, metrics.grid_for(r.w, r.h))?
+}
+/// Moves the terminal to the open project's folder and opens Claude Code there.
+fn Term.follow(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Env, pty.PtySys, std.os.Libc } {
+    if a.dir.is_empty() || t.dir == a.dir { return }
+    t.dir = a.dir.clone()
+    let next = try { shell_in(a, a.dir, t.metrics)? } catch { _ => { a.warn("The terminal could not start in this video's folder."); return } }
+    let old = std.mem.replace(mut t.shell, move next)
+    let _ = old.kill_and_close()
+    let r = a.pane_rect()
+    let grid = t.metrics.grid_for(r.w, r.h)
+    a.pane = ui.terminal.PaneState.new(grid.rows, grid.cols, .Dark)
+    a.pane.set_metrics(t.metrics, 12.5)
+    t.type_in("command -v claude >/dev/null && claude\r")
+}
+fn Term.type_in(mut t: Term, text: str) needs { std.os.Libc, pty.PtySys } { t.write(std.bytes.of_str(text)) }
+fn Term.write(mut t: Term, bytes: Vec<u8>) needs { std.os.Libc, pty.PtySys } { let _ = try { t.shell.send(bytes.view_of())?; true } catch { _ => false } }
+/// Moves bytes both ways between the shell and the pane.
+fn Term.pump(mut t: Term, mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Clock, std.os.Libc, pty.PtySys, ui.desktop.Host } {
+    let rx = std.bytes.Bytes.new()
+    let _ = try { let _ = t.shell.poll_read(mut rx)?; true } catch { _ => false }
+    if rx.len() > 0 { a.pane.feed(rx.view_of(), a.now, mut t.actions) }
+    a.pane.tick(a.now, mut t.actions)
+    let todo = t.actions.clone()
+    t.actions.clear()
+    for x in todo {
+        match x {
+            .SendBytes(b) => t.write(b.view_of().to_vec())
+            .ResizePty { size, pixels } => { let _ = try { t.shell.resize(size, pixels)?; true } catch { _ => false } }
+            .CopyText(c) => { let _ = sh.clipboard_write(c) }
+            _ => {}
+        }
+    }
+    if a.pane.dirty { a.pane.dirty = false; a.dirty = true }
+}
+/// True when the event belongs to the terminal and it took it.
+fn Term.event(mut t: Term, mut a: App, mut sh: ui.Window, ev: ui.engine.HostEvent) -> bool needs { ui.WindowHost } {
+    let pointer = ev.kind == ui.engine.EV_MOVE || ev.kind == ui.engine.EV_DOWN || ev.kind == ui.engine.EV_UP
+    if pointer { t.px = ev.a.to_f32() / 16.0; t.py = ev.b.to_f32() / 16.0 }
+    if a.dir.is_empty() { a.in_term = false; return false }
+    let r = a.pane_rect()
+    let inside = t.px >= r.x && t.py >= r.y && t.py < r.y + r.h && !a.covered()
+    if ev.kind == ui.engine.EV_DOWN { a.in_term = inside; a.dirty = true }
+    let keys = ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_MODS || ev.kind == ui.engine.EV_KEY_UP || ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT
+    let resize = ev.kind == ui.engine.EV_RESIZE
+    if !(resize || (keys && a.in_term) || ((pointer || ev.kind == ui.engine.EV_SCROLL) && inside)) { return false }
+    let e = if pointer { ui.engine.HostEvent { a: ev.a - (r.x * 16.0).to_i32(), b: ev.b - (r.y * 16.0).to_i32(), ..ev } }
+        else if resize { ui.engine.HostEvent { a: (r.w * 16.0).to_i32(), b: (r.h * 16.0).to_i32(), ..ev } } else { ev }
+    let ime = if ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT { ui.field_ime_text(sh.host_handle(), ev) } else { "" }
+    let ctx = ui.terminal.InputContext { has_selection: a.pane.selection is .Some(_) }
+    if ui.terminal.translate_host_event(e, a.pane.metrics, a.pane.term.size(), t.px - r.x, t.py - r.y, ctx, ime, mut t.tracker) is .Some(inp) { a.pane.handle_input(inp, a.now, mut t.actions) }
+    !resize
+}
+/// Something lies over the whole window, so a click there is not for the terminal.
+fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.opened }
+
+/// Closes the app when it takes far more memory than it ever needs (about 300 MB), before that can slow the whole Mac.
+/// It is a program of its own, because an app that hangs cannot stop itself. It ends when the app ends.
+///
+/// `ps` is quick but leaves out what the Mac has compressed, moved to disk or given to the graphics card, so every two
+/// seconds the Mac is asked for the real sum. A preview engine far above its use goes too; the app starts a new one.
+const GUARD: str = "app=$$1; limit=$$2; n=0; real() { footprint --noCategories -f bytes \"$$@\" 2>/dev/null | awk '/phys_footprint:/ { s += $$2 } END { printf \"%d\", s / 1024 }'; }; while kill -0 $$app 2>/dev/null; do used=$$(ps -o rss= -p $$app); n=$$((n + 1)); if [ $$((n % 5)) = 0 ]; then all=$$(real -p $$app); [ \"$${all:-0}\" -gt \"$${used:-0}\" ] && used=$$all; for film in $$(pgrep -P $$app -x film); do all=$$(real -p $$film); [ \"$${all:-0}\" -gt 2500000 ] && kill -9 $$film; done; fi; if [ \"$${used:-0}\" -gt $$limit ]; then kill -9 $$app; osascript -e 'display alert \"Video Studio was closed\" message \"It was using too much memory, so it was closed to protect your Mac. Your saved changes are safe.\"'; exit; fi; sleep 0.4; done"
+const MOST_KB: u64 = 1200000
+fn start_guard(most: u64) needs { std.sys.Process } { let _ = home_run("/bin/sh", ["-c", "(/bin/sh -c \"$$0\" guard \"$$1\" \"$$2\") >/dev/null 2>&1 </dev/null &", GUARD, "${std.sys.Process.pid()}", "$most"]) }
+
+fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host, pty.PtySys } {
+    let (w, h): (f32, f32) = (1440.0, 900.0)
+    let sh = ui.Window.open(w, h, "Video Studio", ui.tokens.Theme.Light, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 1180.0, min_h_pt: 700.0 })
+    if !sh.is_open() { return 2u8 }
+    start_guard(MOST_KB)
+    let cell = ui.terminal.CellMetrics.default_mono()
+    let mw = sh.measure_text("MMMMMMMMMM", 12.5, ui.FACE_MONO, "")
+    let metrics = ui.terminal.CellMetrics { cell_w: if mw > 20.0 { mw / 10.0 } else { cell.cell_w }, scale_factor: 2.0, ..cell }
+    let a = App { w, h, res: res.clone(), root: root.clone(), pane: ui.terminal.PaneState.new(24, 80, .Dark), now: std.sys.Clock.now() }
+    if !first.is_empty() { a.send("home.open", first) }
+    let shell = try { shell_in(a, root, metrics)? } catch { _ => { sh.close(); return 3u8 } }
+    let term = Term { shell: move shell, dir: root.clone(), tracker: ui.terminal.InputTracker.new(), metrics }
+    let link = FilmLink.none()
+    let scene = ui.Scene.open<Msg>(8192u64, w, h)
+    let evs = std.buf.filled<ui.engine.HostEvent>(64u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let alive = true
+    while alive {
+        turn(mut a)
+        term.follow(mut a)
+        link.follow(mut a, mut sh)
+        home_pictures(mut a, mut sh)
+        side_pictures(mut a, mut sh)
+        look3_pictures(mut a, mut sh)
+        // What the person asked Claude for in a panel goes to the terminal as if it was typed.
+        for text in [a.stage.ask.clone(), a.side.ask.clone(), a.health.ask.clone()] { if !text.is_empty() { term.type_in("\u{1b}[200~$text\u{1b}[201~\r"); a.in_term = true } }
+        a.stage.ask = ""
+        a.side.ask = ""
+        a.health.ask = ""
+        term.pump(mut a, mut sh)
+        if a.dirty { scene.invalidate(); a.dirty = false }
+        let kind = scene.step_host_with(a, mut sh, draw)
+        if !(kind is .Idle) || sh.has_pending_submit() { let _ = sh.present(mut scene, kind, a.playing) }
+        // A box that has just opened takes the keyboard.
+        if a.stage.focus { a.stage.focus = false; ui.dispatch_with(mut scene, mut a, act("stage.focus", ""), draw, on) }
+        let into = std.buf.slice_mut<ui.engine.HostEvent>(mut evs, 0, 64)
+        let n = sh.poll(link.rest(a), mut into)
+        for i in 0..n {
+            let ev = evs.get(i)
+            if ev.kind == ui.engine.EV_RESIZE { a.w = ev.a.to_f32() / 16.0; a.h = ev.b.to_f32() / 16.0; a.dirty = true }
+            if term.event(mut a, mut sh, ev) { continue }
+            if !sh.route_event_with(ev, mut scene, mut a, draw, on) { alive = false; break }
+        }
+    }
+    leave(mut a)
+    link.close()
+    let Term { shell, .. } = move term
+    let _ = shell.kill_and_close()
+    scene.close()
+    sh.close()
+    0u8
+}
+/// The files that come with the app: next to the program in the bundle, or named by VIDEO_STUDIO_RES while building it.
+fn resources() -> str needs { std.sys.Env, std.sys.Process } {
+    if std.sys.Env.var("VIDEO_STUDIO_RES") is .Some(p) { return p.clone() }
+    let me = try { std.sys.Process.self_path()? } catch { _ => "" }
+    let cut = me.len()
+    let up: u64 = 0
+    while cut > 0 && up < 2 { cut -= 1; if me.byte(cut) == 47u8 { up += 1 } }
+    "${me[0..cut]}/Resources"
+}
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.sys.Clock.Live, std.os.Libc, pty.PtySys, ui.WindowHost, ui.desktop.DesktopSys } {
+        provide { ui.desktop.Host.Live } {
+            let g = std.os.args()
+            if g.len() > 4 && g[0] == "--shot" { return shot(g) }
+            let res = resources()
+            if g.len() > 1 { let rest: Vec<str> = []; for i in 2..g.len() { rest.push(g[i].clone()) }; return command(res, g[0], g[1], rest) }
+            let home = std.sys.Env.var("HOME") ?? ""
+            let root = "$home/Movies/Video Studio"
+            let _ = try { std.sys.Fs.make_dir_all(root)?; true } catch { _ => false }
+            run(res, root, "")
+        }
+    }
+}

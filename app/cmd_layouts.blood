@@ -1,0 +1,114 @@
+/// Layouts made for one video. `scenes.blood` is built into the project's own film engine, `.studio/film/film`, by
+/// `./studio layouts` and by the app itself when the file changes.
+namespace studio
+
+/// A short number for a text, the same everywhere: to tell whether something is still what it was.
+fn lay_sum(h: u64, b: [u8]) -> u64 { let x = h; for i in 0..b.len { x = (x ^ b[i].to_u64()).wrapping_mul(0x100000001b3u64) }; x }
+const LAY_START: u64 = 0xcbf29ce484222325u64
+/// Names the engine source that comes with this version of the app. An engine built from another one may not read the film file.
+fn lay_mark(res: str) -> str needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for e in try { std.sys.Fs.list("$res/engine-src/source")? } catch { _ => [] } { if !e.name.starts_with(".") { names.push(e.name.clone()) } }
+    names.sort()
+    let h = LAY_START
+    for n in names { let b = std.bytes.Bytes.new(); let _ = try { std.sys.Fs.read_into("$res/engine-src/source/$n", mut b)?; true } catch { _ => false }; h = lay_sum(h, b.view_of()) }
+    "$h"
+}
+/// The code without comments and empty lines.
+fn lay_bare(text: str) -> str { let out = ""; for l in text.split("\n") { let x = l.trim(); if !x.is_empty() && !x.starts_with("//") { out.push(x); out.push("\n") } }; out }
+/// The project's own layouts, or nothing while scenes.blood is only the starter that every project gets.
+pub fn layouts_code(res: str, dir: str) -> str needs { std.sys.Fs } {
+    let code = lay_bare(home_read("$dir/scenes.blood"))
+    if code == lay_bare(home_read("$res/template/scenes.blood")) { "" } else { code }
+}
+/// True when the project has a film engine of its own that this app can use. It stays in use while a newer one is built.
+pub fn own_engine(res: str, dir: str) -> bool needs { std.sys.Fs } { is_there("$dir/.studio/film/film") && home_read("$dir/.studio/film/source") == lay_mark(res) && !layouts_code(res, dir).is_empty() }
+/// True when the project's layouts have to be built.
+pub fn layouts_due(res: str, dir: str) -> bool needs { std.sys.Fs } {
+    if layouts_code(res, dir).is_empty() { return false }
+    home_stamp("$dir/.studio/film/film") < home_stamp("$dir/scenes.blood") || !own_engine(res, dir)
+}
+/// What is missing on this Mac to build layouts, in words for the person. Empty when it can be done.
+pub fn layouts_need() -> str needs { std.sys.Fs, std.sys.Env } {
+    let src = "${engines_dir()}/bloodshot"
+    if !is_there("$src/src/package.blood") || !is_there("$src/.toolchain") { return "The scene layouts made for this video need Bloodshot 3D. Open System and install it." }
+    ""
+}
+/// Puts the app's film engine files into the installed Bloodshot, when this version of the app brings other ones.
+fn lay_source(res: str, src: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let now = lay_mark(res)
+    if home_read("$src/.studio-source") == now { return }
+    run_tool("/bin/zsh", ["$res/engine-src/apply.sh", src.clone()], src, tool_env(res, []), .Quiet)?
+    let _ = try { std.sys.Fs.write_atomic("$src/.studio-source", std.bytes.of_str(now).view_of())?; true } catch { _ => false }
+    if is_there("$src/$SHOT_BEFORE") { mark("$src/$SHOT_READY") }
+}
+/// `./studio layouts`.
+pub fn layouts_command(res: str, dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    if !is_there("$dir/scenes.blood") { fail Trouble { why: "There is no scenes.blood in this project. AGENTS.md says how to write one, under Custom layouts." } }
+    if layouts_code(res, dir).is_empty() { tell("scenes.blood has no layouts of its own yet. The built-in ones need no build."); return }
+    if !layouts_due(res, dir) { tell("The layouts are up to date."); return }
+    let need = layouts_need()
+    if !need.is_empty() { fail Trouble { why: need } }
+    let src = "${engines_dir()}/bloodshot"
+    let first = home_read("$src/.studio-source") != lay_mark(res)
+    lay_source(res, src)?
+    tell(if first { "Building the layouts. The first time takes about a minute." } else { "Building the layouts" })
+    let bad = try { run_long("/bin/zsh", ["$res/engine-src/build-project.sh", dir.clone(), src], dir, tool_env(res, ["VS_SOURCE_MARK=${lay_mark(res)}"]), .Quiet, 400)?; "" } catch { e => e.why }
+    if !bad.is_empty() { fail Trouble { why: "${lay_plain(bad)}${if own_engine(res, dir) { " The video keeps its last working layouts." } else { "" }}" } }
+    tell("The layouts are ready.")
+}
+/// The compiler's words, one mistake at a time. The first mistake comes last, because a job shows its last line.
+fn lay_plain(said: str) -> str {
+    let found: Vec<(str, str)> = []
+    let lines = said.split("\n")
+    for i in 0..lines.len() {
+        let l = lines[i].trim()
+        if !l.starts_with("[") || !l.contains("] rejected ") { continue }
+        let what: str = l[try { std.text.find(l, "] rejected ")? } catch { _ => continue } + 11..l.len()].clone()
+        // `kind: words (where.it.is) at scenes.blood line N (expr 3)`
+        let words: str = what[(try { std.text.find(what, ": ")? + 2 } catch { _ => 0 })..what.len()].clone()
+        for end in [" (bloodshot.", " at scenes.blood", " scenes.blood line"] { words = words[0..try { std.text.find(words, end)? } catch { _ => words.len() }].clone() }
+        let n = lay_number(what)
+        let code = ""
+        for k in i + 1..std.num.min<u64>(i + 4, lines.len()) { let c = lines[k].trim(); if c.starts_with("$n | ") { code = c[n.len() + 3..c.len()].trim() } }
+        let where_ = if n.is_empty() { "scenes.blood" } else { "scenes.blood line $n" }
+        if found.len() < 20 { found.push(("$where_: $words", code)) }
+    }
+    // Something else went wrong, a full disk for example: its own words, without the closing line.
+    if found.is_empty() { let own = said.trim(); return if own.starts_with("ERROR ") && !own.contains("\n") { "${own[6..own.len()]}${if own.ends_with(".") { "" } else { "." }}" } else { "The layouts could not be built. ${said.replace("ERROR ", "")}" } }
+    let out = ""
+    let i = found.len()
+    while i > 0 { i -= 1; if !found[i].1.is_empty() { out.push("  ${found[i].1}\n") }; out.push(found[i].0); if i > 0 { out.push("\n") } }
+    out.push(".")
+    out
+}
+fn lay_number(l: str) -> str {
+    let at = try { std.text.find(l, "scenes.blood line ")? + 18 } catch { _ => return "" }
+    let end = at
+    while end < l.len() && l.byte(end) >= 48u8 && l.byte(end) <= 57u8 { end += 1 }
+    l[at..end].clone()
+}
+/// For commands that draw the film: builds the layouts first when they changed.
+pub fn fresh_layouts(res: str, dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } { if layouts_due(res, dir) { layouts_command(res, dir)? } }
+
+/// Builds the layouts when scenes.blood changed and has rested for a moment. A failed build waits for the next change.
+fn tick_layouts(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.dir.is_empty() || a.now < a.jobs.lay_at + 500000000 { return }
+    a.jobs.lay_at = a.now
+    let now = "${a.dir}|${home_stamp("${a.dir}/scenes.blood")}|${home_stamp("${a.dir}/.studio/film/film")}"
+    if now == a.jobs.lay_done || a.busy("layouts") { return }
+    if now != a.jobs.lay_seen { a.jobs.lay_seen = now; return }
+    a.jobs.lay_done = now
+    if !layouts_due(a.res, a.dir) { return }
+    let need = layouts_need()
+    if !need.is_empty() { a.warn(need); return }
+    a.start_job("layouts", "Building this video's layouts", ["layouts"])
+}
+
+test "layouts: the compiler's words become plain" {
+    let said = "[check] rejected dot_call: no method `.txet` on `Pen` (bloodshot.project.candy_hits) at scenes.blood line 35 (expr 44)\n  --> scenes.blood line 35\n35 |         let _ = p.txet(f)\n[check] rejected unknown_field: no `uu` field on Film (13 fields) (bloodshot.project.x) at scenes.blood line 41 (expr 45)\n  --> scenes.blood line 41\n41 |     f.uu\nerror: 2 definition(s) refused\nERROR scenes.blood does not build."
+    assert lay_plain(said) == "  f.uu\nscenes.blood line 41: no `uu` field on Film (13 fields)\n  let _ = p.txet(f)\nscenes.blood line 35: no method `.txet` on `Pen`."
+    let broken = "[load] rejected syntax_error: expected `:`, found `bloodshot` scenes.blood line 76\n  --> scenes.blood line 76\n76 | pub fn layouts(f Film)\nERROR x"
+    assert lay_plain(broken) == "  pub fn layouts(f Film)\nscenes.blood line 76: expected `:`, found `bloodshot`."
+    assert lay_bare("// a\nnamespace project\n\n  x\n") == "namespace project\nx\n"
+}

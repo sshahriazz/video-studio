@@ -1,0 +1,1022 @@
+/// The person's videos: the start screen, opening and making a project, saving it, and bringing files in.
+namespace studio
+
+/// One video on the start screen, and how its small picture is painted.
+@derive(Eq)
+pub struct Card { dir: str, name: str = "", format: str = "9:16", len: f64 = 0.0, scenes: u64 = 0, changed: i64 = 0
+    /// Why it cannot be opened, and whether there is an earlier version to go back to.
+    problem: str = "", good: bool = false
+    title: str = "", media: str = "", back: str = "#f6f1e7", ink: str = "#1d1b18", accent: str = "#e4572e" }
+/// A starting point from templates.json.
+@derive(Eq)
+pub struct Start { id: str, title: str, about: str }
+@derive(Eq)
+struct HomeLot { dir: str, to: str, files: Vec<str> }
+struct HomePic { dir: str, stamp: i64, image: ui.ImageId }
+/// A file in the project's `assets/`. `kind` is image, video, audio, font or file.
+@derive(Eq)
+pub struct Asset { path: str, name: str, kind: str, size: u64 = 0, changed: i64 = 0 }
+
+pub struct Home {
+    /// The New video dialog. Its fields are kept in the scratch document under `new/`.
+    opened: bool = false, error: str = ""
+    /// The name of the video being copied, when the dialog was opened to copy one.
+    of: str = ""
+    cards: Vec<Card> = [], starts: Vec<Start> = [], listed: bool = false
+    files: Vec<Asset> = []
+    /// Small pictures of the videos, the one to look at next, and the ones being made.
+    pics: Vec<HomePic> = [], pic_next: u64 = 0, pic_at: u64 = 0, pic_asked: Vec<str> = []
+    /// The one ffmpeg is writing now, and since when: never two at once.
+    pic_part: str = "", pic_since: u64 = 0
+    /// The time of day, for "2 hours ago".
+    wall: i64 = 0
+    /// When the list of videos, project.json and `assets/` were last looked at.
+    looked: u64 = 0, checked: u64 = 0, walked: u64 = 0
+    /// project.json as last read or written, and its time on disk.
+    disk: str = "", stamp: i64 = 0
+    /// A project.json with a mistake in it, seen once: it may be half written.
+    half: str = ""
+    /// The newest change by hand, to save shortly after it.
+    rev: u64 = 0, rev_at: u64 = 0, first_at: u64 = 0
+    /// project.json as it was before each save of the last seconds: what a slow tool may have started from.
+    before: Vec<(u64, str)> = []
+    /// Files waiting to be brought in, and where in the document the first of each lot goes; then the lot being done.
+    waiting: Vec<HomeLot> = [], lot: Option<HomeLot> = .None
+    /// What stands between a video made with the old app and this one. Nothing for all others.
+    old: Option<OldFilm> = .None
+}
+
+// ---------- reading a project
+
+fn home_field(v: std.json.Value, key: str) -> std.json.Value { if v.get_view(key) is .Some(x) { x.to_owned() } else { std.json.Value.Null } }
+fn home_word(v: std.json.Value, key: str) -> str { home_field(v, key).as_str() ?? "" }
+fn home_items(v: std.json.Value) -> Vec<std.json.Value> { let out: Vec<std.json.Value> = []; match v { .List { items } => { for i in 0..items.len() { out.push(items[i].clone()) } }, _ => {} }; out }
+/// Width and height for a format's name, or 0 x 0 when there is no such format.
+pub fn format_size(format: str) -> (u32, u32) { match format { "9:16" => (1080u32, 1920u32), "4:5" => (1080u32, 1350u32), "1:1" => (1080u32, 1080u32), "16:9" => (1920u32, 1080u32), _ => (0u32, 0u32) } }
+fn home_letter(b: u8) -> bool { (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
+fn home_id_ok(id: str) -> bool {
+    if id.is_empty() || !home_letter(id.byte(0)) { return false }
+    for i in 0..id.len() { let b = id.byte(i); if !home_letter(b) && b != 45u8 && b != 95u8 { return false } }
+    true
+}
+/// What is wrong with the text of a project.json, in plain words. Empty when it can be opened.
+pub fn project_problem(text: str) -> str {
+    if text.trim().is_empty() { return "project.json is empty or cannot be read." }
+    let v = try { std.json.Value.parse(text)? } catch { std.json.Bad { at, .. } => {
+        let line: u64 = 1
+        for i in 0..std.num.min<u64>(at, text.len()) { if text.byte(i) == 10u8 { line += 1 } }
+        return "project.json has a mistake on line $line."
+    } }
+    if !home_field(v, "scenes").is_array() { return "project.json needs a \"scenes\" list." }
+    if format_size(home_word(v, "format")).0 == 0u32 { return "\"format\" in project.json must be 9:16, 4:5, 1:1 or 16:9." }
+    let seen: Vec<str> = []
+    let n: u64 = 0
+    for s in home_items(home_field(v, "scenes")) {
+        n += 1
+        let id = home_word(s, "id")
+        if !home_id_ok(id) { return "Scene $n in project.json needs an \"id\" made of letters, numbers, - or _." }
+        for x in seen { if x == id { return "Two scenes in project.json have the id \"$id\"." } }
+        seen.push(id)
+        // Usually milliseconds by mistake. The timeline cannot draw a scene that long.
+        if (home_field(s, "duration").as_f64() ?? 0.0) > 3600.0 { return "Scene $n in project.json lasts more than an hour. Its \"duration\" is in seconds." }
+    }
+    ""
+}
+fn home_read(path: str) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text(path)? } catch { _ => "" } }
+fn home_stamp(path: str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { _ => 0 } }
+fn home_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
+/// project.json as it was when the app last read or wrote it, for a day when a tool leaves it damaged.
+const HOME_GOOD: str = ".studio/last-good.json"
+fn home_keep_good(dir: str, text: str) needs { std.sys.Fs } { let _ = try { home_refresh("$dir/$HOME_GOOD", text)?; true } catch { _ => false } }
+/// How long a video is, close enough for a list: the timeline has the exact number.
+fn home_length(dir: str, v: std.json.Value) -> f64 needs { std.sys.Fs } {
+    let sum: f64 = 0.0
+    for s in home_items(home_field(v, "scenes")) {
+        let words = home_word(s, "say").split_whitespace().len()
+        let voice: f64 = 0.0
+        if words > 0 {
+            let rec = try { std.json.Value.parse(home_read("$dir/voice/${home_word(s, "id")}.json"))? } catch { _ => std.json.Value.Null }
+            let d = home_field(rec, "dur").as_f64() ?? 0.0
+            if d > 0.0 { voice = d + 0.7 }
+        }
+        let guess: f64 = if voice > 0.0 { voice } else if words == 0 { 3.0 } else { 1.1 + words.to_f64() * 0.36 }
+        sum += std.num.max<f64>(std.num.max<f64>(home_field(s, "duration").as_f64() ?? guess, voice), 0.5)
+    }
+    sum
+}
+fn home_card(root: str, name: str) -> Card needs { std.sys.Fs } {
+    let dir = "$root/$name"
+    let text = home_read("$dir/project.json")
+    let c = Card { dir: name.clone(), name: name.clone(), changed: home_stamp("$dir/project.json"), problem: project_problem(text), good: home_there("$dir/$HOME_GOOD") }
+    let v = try { std.json.Value.parse(text)? } catch { _ => return c }
+    let brand = home_field(v, "brand")
+    let scenes = home_items(home_field(v, "scenes"))
+    if !home_word(v, "name").is_empty() { c.name = home_word(v, "name") }
+    if !home_word(v, "format").is_empty() { c.format = home_word(v, "format") }
+    c.scenes = scenes.len()
+    c.len = home_length(dir, v)
+    for s in scenes { let k = asset_kind(home_word(s, "media")); if c.media.is_empty() && (k == "image" || k == "video") { c.media = home_word(s, "media") } }
+    if c.scenes > 0 { c.title = home_word(home_field(scenes[0], "text"), "title") }
+    if home_word(brand, "background").len() == 7 { c.back = home_word(brand, "background") }
+    if home_word(brand, "text").len() == 7 { c.ink = home_word(brand, "text") }
+    if home_word(brand, "accent").len() == 7 { c.accent = home_word(brand, "accent") }
+    c
+}
+/// The videos in the person's folder, last changed first.
+fn home_cards(root: str) -> Vec<Card> needs { std.sys.Fs } {
+    let out: Vec<Card> = []
+    for e in try { std.sys.Fs.list(root)? } catch { _ => [] } {
+        if e.name.starts_with(".") || !(e.kind is .Dir) || !home_there("$root/${e.name}/project.json") { continue }
+        out.push(home_card(root, e.name))
+    }
+    out.sort_by_key { c: Card => -c.changed }
+    out
+}
+fn home_templates(res: str) -> Vec<std.json.Value> needs { std.sys.Fs } { home_items(try { std.json.Value.parse(home_read("$res/templates.json"))? } catch { _ => std.json.Value.Null }) }
+
+// ---------- making a project
+
+/// A folder name from what the person typed. Letters of every script stay.
+fn home_slug(name: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let some = false
+    for c in name.chars() {
+        if b.len() > 120 { break }
+        let word = c > 127u32 || home_letter(c.to_u8())
+        if !word && !(some && (c == 32u32 || c == 45u32 || c == 95u32)) { continue }
+        some = true
+        let _ = b.push_scalar(c)
+    }
+    (b.to_str() ?? "").trim()
+}
+/// Copies a folder or file. On the Mac's own disk the copy shares its space with the original, so big videos copy at once.
+fn home_copy(from: str, to: str) -> bool needs { std.sys.Process } {
+    let c = std.sys.command("/bin/cp")
+    c.args = ["-Rcp", from.clone(), to.clone()]
+    try { std.sys.Process.run_status(c)?.status == std.sys.Exit.Code { code: 0u8 } } catch { _ => false }
+}
+fn home_write(path: str, v: std.json.Value) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.write_atomic(path, std.bytes.of_str(home_pretty(v)))?; true } catch { _ => false }
+}
+fn home_pretty(v: std.json.Value) -> str { let raw = v.encode(); let s = try { std.json.format_pretty(raw)? } catch { _ => raw }; s.push("\n"); s }
+fn home_put(v: std.json.Value, key: str, x: std.json.Value) -> std.json.Value { let d = Doc { root: v.clone() }; d.set(key, x, 0); d.root.clone() }
+/// Makes a video. `from` is empty for a blank one, `template:ID`, or `copy:FOLDER`. Returns what went wrong, or nothing;
+/// the new folder is `ROOT/home_slug(name)`.
+fn home_make(root: str, res: str, name: str, from: str, format: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let slug = home_slug(name)
+    if slug.is_empty() { return "Give the video a name with at least one letter or number." }
+    if home_there("$root/$slug") { return "You already have a video called \"$slug\". Pick another name." }
+    // Built out of sight, so a copy that fails never leaves half a project behind.
+    let tmp = "$root/.new-$slug"
+    let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+    let bad = home_fill(root, res, tmp, name.trim(), from, format)
+    let moved = bad.is_empty() && try { std.sys.Fs.rename(tmp, "$root/$slug")?; true } catch { _ => false }
+    if !moved { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false } }
+    if bad.is_empty() && !moved { return "The video could not be made in $root. Check that the disk has room." }
+    bad
+}
+fn home_fill(root: str, res: str, to: str, name: str, from: str, format: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !(try { std.sys.Fs.make_dir_all(to)?; true } catch { _ => false }) { return "The folder $root cannot be written to." }
+    let p = try { std.json.Value.parse(home_read("$res/template/project.json"))? } catch { _ => return "A file that comes with the app is missing. Install Video Studio again." }
+    if from.starts_with("template:") {
+        let id: str = from[9..from.len()].clone()
+        let found = false
+        for t in home_templates(res) {
+            if home_word(t, "id") != id { continue }
+            found = true
+            match home_field(t, "project") { .Object { keys, values } => { for i in 0..keys.len() { p = home_put(p, keys[i], values[i]) } }, _ => {} }
+        }
+        if !found { return "That starting point is no longer there." }
+        p = home_put(p, "template", json_text(id))
+    } else if from.starts_with("copy:") {
+        let old: str = from[5..from.len()].clone()
+        let src = "$root/$old"
+        if old.contains("/") || old.starts_with(".") || !home_there("$src/project.json") { return "That video is no longer there." }
+        p = try { std.json.Value.parse(home_read("$src/project.json"))? } catch { _ => return "\"$old\" cannot be copied: its project.json has a mistake." }
+        for e in try { std.sys.Fs.list(src)? } catch { _ => [] } {
+            // Finished videos and the app's own working files stay behind.
+            if e.name == "exports" || e.name == ".studio" || e.name == ".DS_Store" || e.name == "project.json" { continue }
+            if !home_copy("$src/${e.name}", "$to/${e.name}") { return "${e.name} could not be copied. Check that the disk has room." }
+        }
+    }
+    if format_size(format).0 > 0u32 { p = home_put(p, "format", json_text(format)) }
+    p = home_put(p, "name", json_text(name))
+    if home_write("$to/project.json", p) { "" } else { "The video could not be saved. Check that the disk has room." }
+}
+/// Makes the project's folders and brings the files the app owns up to date: the guides for Claude and the `./studio` command.
+pub fn prepare_project(res: str, dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    try {
+        for d in ["assets", "assets/fonts", "voice", "clips", "exports", ".studio", ".claude/skills/bloodshot"] { std.sys.Fs.make_dir_all("$dir/$d")? }
+        for f in [("template/AGENTS.md", "AGENTS.md"), ("template/CLAUDE.md", "CLAUDE.md"), ("template/studio", "studio"), ("bloodshot-skill.md", ".claude/skills/bloodshot/SKILL.md")] { home_refresh("$dir/${f.1}", home_read("$res/${f.0}"))? }
+        // `./studio` starts this very program, wherever it is now, with the files that come with it.
+        home_refresh("$dir/.studio/app", "${std.sys.Process.self_path()?}\n$res\n")?
+        for f in [".claude/settings.json", "scenes.blood"] { if !home_there("$dir/$f") { let _ = std.sys.Fs.copy_file("$res/template/$f", "$dir/$f")? } }
+        let fd = std.sys.Fs.open("$dir/studio", .Read)?
+        let ok = try { std.sys.set_file_mode(fd, 493u32)?; true } catch { _ => false }
+        std.sys.close_quiet(move fd)
+        ok
+    } catch { _ => false }
+}
+/// Writes a file only when it says something new, so its date keeps its meaning.
+fn home_refresh(file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { if !text.is_empty() && text != home_read(file) { std.sys.Fs.write_atomic(file, std.bytes.of_str(text))? } }
+fn home_or(x: str, other: str) -> str { if x.trim().is_empty() { other.clone() } else { x.trim() } }
+/// `brief.md`: what the person asked for and chose in the app, for Claude Code to read first.
+fn home_brief(a: App) needs { std.sys.Fs } {
+    let d = a.doc
+    let start = if d.count("scenes") == 0 { "Blank. Plan the scenes, look and pace yourself." }
+        else if unfilled(a.res, d).is_empty() { "The project already has ${home_scenes(d.count("scenes"))}. Keep what the brief does not ask to change." }
+        else { "The \"${d.text("template")}\" template. Follow its scene order, and replace or remove every [placeholder]." }
+    let files = ""
+    for x in a.home.files { files.push("- ${x.path} (${x.kind})\n") }
+    let text = "# Brief for \"${d.text("name")}\"\n\n${home_or(d.text("brief"), "(empty)")}\n\n## Starting point\n\n$start\n\n## Settings chosen in the app\n\n- Format: ${d.text("format")}\n- Voice: ${home_or(d.text("voice/name"), "af_heart")}, ${home_or(d.text("voice/engine"), "fast")}\n- Music: ${home_or(d.text("music/file"), "none yet")}\n- Captions: ${if d.flag("captions/on", true) { "on" } else { "off" }}\n\n## Files provided\n\n${home_or(files, "None yet")}\n"
+    let _ = try { home_refresh("${a.dir}/brief.md", text)?; true } catch { _ => false }
+}
+
+// ---------- open, save, and changes from outside
+
+/// Reads project.json and makes sure the project's folders and helper files are there. False when it cannot be opened.
+pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let file = "$dir/project.json"
+    if !home_there(file) { a.warn("That video is no longer there."); return false }
+    let text = home_read(file)
+    let bad = project_problem(text)
+    if !bad.is_empty() { a.warn("This video cannot be opened. $bad"); return false }
+    if !a.dir.is_empty() { save_project(mut a) }
+    // The number goes on counting, so nothing made from the last document looks up to date for this one.
+    a.doc = Doc { rev: a.doc.rev }
+    let _ = a.doc.take(text, a.now)
+    if a.doc.text("name").trim().is_empty() { a.doc.root = home_put(a.doc.root, "name", json_text(try { std.path.file_name(dir)? } catch { _ => "" })) }
+    a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone(), disk: text, stamp: home_stamp(file), rev: a.doc.rev }
+    if !prepare_project(a.res, dir) { a.warn("Some helper files could not be written, so Claude Code may not know how to edit this video.") }
+    home_keep_good(dir, a.home.disk)
+    a.dir = dir.clone()
+    a.key = ""; a.tab = 0; a.t = 0.0; a.playing = false; a.scene = ""
+    home_pick_scene(mut a)
+    a.home.files = list_assets(dir)
+    home_brief(a)
+    a.home.old = old_film(a.res, dir, a.doc)
+    // Told at once, because the picture lacks something the person knows was there.
+    a.home.opened = a.home.old is .Some(_)
+    a.dirty = true
+    true
+}
+/// Keeps the picked scene one that exists.
+fn home_pick_scene(mut a: App) {
+    let all = a.doc.scenes()
+    for s in all { if s == a.scene { return } }
+    a.scene = if all.is_empty() { "" } else { all[0].clone() }
+    if a.key != "captions" { a.key = "" }
+}
+/// Writes the document now if it has changes. Changes made on disk meanwhile are kept as well.
+pub fn save_project(mut a: App) needs { std.sys.Fs } {
+    if a.dir.is_empty() || a.doc.rev == a.doc.saved { return }
+    let file = "${a.dir}/project.json"
+    let text = ""
+    // Another tool may write while the text is being made: then its change is taken in first.
+    for _again in 0..4 {
+        home_from_disk(mut a, true)
+        text = home_pretty(a.doc.root)
+        if home_stamp(file) == a.home.stamp { break }
+    }
+    if !(try { std.sys.Fs.write_atomic(file, std.bytes.of_str(text))?; true } catch { _ => false }) { a.warn("Your last change could not be saved. Check that the disk has room."); a.home.rev_at = a.now; a.home.first_at = a.now; return }
+    a.doc.saved = a.doc.rev
+    a.home.before.push((a.now, a.home.disk.clone()))
+    a.home.disk = text
+    home_keep_good(a.dir, a.home.disk)
+    // The date is only trusted when the file still is what was just written.
+    let stamp = home_stamp(file)
+    a.home.stamp = if home_read(file) == a.home.disk { stamp } else { 1 }
+    home_brief(a)
+}
+/// How long after a save a tool may still write a copy of the file it had read before that save.
+const HOME_SLOW: u64 = 5000000000
+/// The file with the person's last saved changes put back where a tool wrote over them with what was there before. What
+/// the tool did change stays as the tool wrote it.
+fn home_keep(before: Vec<(u64, str)>, now: u64, mine: std.json.Value, file: std.json.Value) -> std.json.Value {
+    let out = file.clone()
+    for b in before {
+        if now > b.0 + HOME_SLOW { continue }
+        let base = try { std.json.Value.parse(b.1)? } catch { _ => continue }
+        out = home_merge(base, out, mine)
+    }
+    out
+}
+const HOME_UNUSED: str = "The last change to the file was not used."
+/// Takes project.json when something else changed it. `now` skips the wait for a file that may be half written.
+fn home_from_disk(mut a: App, now: bool) needs { std.sys.Fs } {
+    let file = "${a.dir}/project.json"
+    let stamp = home_stamp(file)
+    if stamp == a.home.stamp || stamp == 0 { return }
+    let text = home_read(file)
+    if text == a.home.disk { a.home.stamp = stamp; return }
+    let bad = project_problem(text)
+    if !bad.is_empty() {
+        // A tool can be in the middle of writing it: only a file that stays wrong is worth a word.
+        if a.home.checked != 0 && !now && a.home.half != text { a.home.half = text; return }
+        a.home.stamp = stamp
+        a.home.half = ""
+        let _ = try { std.sys.Fs.write_atomic("${a.dir}/.studio/project-not-used.json", std.bytes.of_str(text))?; true } catch { _ => false }
+        a.warn("$HOME_UNUSED $bad")
+        return
+    }
+    a.home.half = ""
+    if a.note.starts_with(HOME_UNUSED) { a.say("") }
+    if a.doc.rev == a.doc.saved {
+        let file = try { std.json.Value.parse(text)? } catch { _ => return }
+        let kept = home_keep(a.home.before, a.now, a.doc.root, file)
+        let _ = a.doc.take(kept.encode(), a.now)
+        a.home.rev = a.doc.rev
+        if kept != file { a.doc.saved = 0; a.home.first_at = 1 }
+    } else {
+        let base = try { std.json.Value.parse(a.home.disk)? } catch { _ => std.json.Value.Null }
+        let theirs = try { std.json.Value.parse(text)? } catch { _ => return }
+        let both = home_merge(base, a.doc.root, theirs)
+        let _ = a.doc.take(both.encode(), a.now)
+        // To be written at once: the file has only the other half.
+        a.doc.saved = 0
+        a.home.first_at = 1
+    }
+    a.home.disk = text
+    home_keep_good(a.dir, a.home.disk)
+    a.home.stamp = stamp
+    a.dirty = true
+}
+fn home_keyed(v: std.json.Value) -> bool { let all = home_items(v); if all.is_empty() { return false }; for x in all { if home_word(x, "id").is_empty() { return false } }; true }
+fn home_ids(v: std.json.Value) -> Vec<str> { let out: Vec<str> = []; for x in home_items(v) { out.push(home_word(x, "id")) }; out }
+fn home_by_id(v: std.json.Value, id: str) -> Option<std.json.Value> { for x in home_items(v) { if home_word(x, "id") == id { return .Some(x.clone()) } }; .None }
+/// Two sets of changes to the same document put together. Where both changed the same thing, `ours` wins.
+fn home_merge(base: std.json.Value, ours: std.json.Value, theirs: std.json.Value) -> std.json.Value {
+    if ours == base { return theirs.clone() }
+    if theirs == base || ours == theirs { return ours.clone() }
+    if ours.is_object() && theirs.is_object() {
+        let names: Vec<str> = []
+        for v in [theirs.clone(), ours.clone()] { match v { .Object { keys, .. } => { for i in 0..keys.len() { if !home_in(names, keys[i]) { names.push(keys[i].clone()) } } }, _ => {} } }
+        let o = std.json.object()
+        for k in names { if home_pair(home_got(base, k), home_got(ours, k), home_got(theirs, k)) is .Some(x) { o.push(k, x) } }
+        return o.finish()
+    }
+    // Scenes and other lists whose items have an id are matched by it, so a moved scene keeps the edits made to it.
+    if home_keyed(ours) && home_keyed(theirs) {
+        let (mine, first): (Vec<str>, Vec<str>) = (home_ids(ours), home_ids(theirs))
+        let order = if mine == home_ids(base) { first.clone() } else { mine.clone() }
+        for id in (if order == mine { first } else { mine }) { if !home_in(order, id) { order.push(id.clone()) } }
+        let out: Vec<std.json.Value> = []
+        for id in order { if home_pair(home_by_id(base, id), home_by_id(ours, id), home_by_id(theirs, id)) is .Some(x) { out.push(x.clone()) } }
+        return json_list(out)
+    }
+    ours.clone()
+}
+fn home_join(all: Vec<str>, sep: str) -> str { let s = ""; for i in 0..all.len() { if i > 0 { s.push(sep) }; s.push(all[i]) }; s }
+fn home_in(all: Vec<str>, x: str) -> bool { for y in all { if y == x { return true } }; false }
+fn home_got(v: std.json.Value, k: str) -> Option<std.json.Value> { if v.get_view(k) is .Some(x) { .Some(x.to_owned()) } else { .None } }
+fn home_pair(b: Option<std.json.Value>, o: Option<std.json.Value>, t: Option<std.json.Value>) -> Option<std.json.Value> {
+    if o == b { return t.clone() }
+    if t == b { return o.clone() }
+    if o is .Some(x) { if t is .Some(y) { return .Some(home_merge(b.clone() ?? std.json.Value.Null, x, y)) }; return .Some(x.clone()) }
+    t.clone()
+}
+/// Runs on every turn of the main loop.
+pub fn tick_home(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.dir.is_empty() {
+        if a.home.listed && a.now < a.home.looked + 3000000000 { return }
+        a.home.looked = a.now
+        a.home.wall = std.time.wall_ns()
+        let all = home_cards(a.root)
+        if all != a.home.cards || !a.home.listed { a.home.cards = move all; a.dirty = true }
+        a.home.listed = true
+        return
+    }
+    if a.doc.rev != a.home.rev {
+        if a.doc.saved == a.home.rev || a.home.first_at == 0 { a.home.first_at = a.now }
+        a.home.rev = a.doc.rev
+        a.home.rev_at = a.now
+        home_pick_scene(mut a)
+    }
+    // Shortly after the last change, and every two seconds during a long drag.
+    if a.doc.rev != a.doc.saved && (a.now > a.home.rev_at + 400000000 || a.now > a.home.first_at + 2000000000) { save_project(mut a); a.home.first_at = 0 }
+    if a.now > a.home.checked + 250000000 { home_from_disk(mut a, false); a.home.checked = a.now; while a.home.before.len() > 0 && a.now > a.home.before[0].0 + HOME_SLOW { let _ = try { let _ = a.home.before.remove(0)?; true } catch { _ => false } } }
+    home_next_lot(mut a)
+    if a.now > a.home.walked + 1500000000 {
+        a.home.walked = a.now
+        let all = list_assets(a.dir)
+        if all != a.home.files { a.home.files = move all; a.dirty = true; home_brief(a) }
+        // Claude Code may have finished the layouts meanwhile.
+        if a.home.old is .Some(_) && !a.home.opened { a.home.old = old_film(a.res, a.dir, a.doc) }
+    }
+}
+
+// ---------- files
+
+fn home_ext(name: str) -> str { std.text.lower(try { std.path.extension(name)? } catch { _ => "" }) }
+/// image, video, audio, font or file, from the name.
+pub fn asset_kind(name: str) -> str {
+    match home_ext(name) {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "heic" | "heif" | "tif" | "tiff" | "avif" | "bmp" | "svg" => "image"
+        "mp4" | "mov" | "m4v" | "webm" | "mkv" | "avi" => "video"
+        "mp3" | "wav" | "m4a" | "aac" | "ogg" | "opus" | "flac" | "aif" | "aiff" | "caf" => "audio"
+        "ttf" | "otf" | "ttc" | "woff" | "woff2" => "font"
+        _ => "file"
+    }
+}
+fn home_walk(dir: str, at: str, depth: u64, mut out: Vec<Asset>) needs { std.sys.Fs } {
+    for e in try { std.sys.Fs.list("$dir/$at")? } catch { _ => [] } {
+        if e.name.starts_with(".") { continue }
+        let path = "$at/${e.name}"
+        if e.kind is .Dir { if depth < 3 { home_walk(dir, path, depth + 1, mut out) }; continue }
+        let st = try { std.sys.Fs.stat("$dir/$path")? } catch { _ => continue }
+        out.push(Asset { path, name: e.name.clone(), kind: asset_kind(e.name), size: st.len, changed: st.modified.ns })
+    }
+}
+/// The files in the project's `assets/`, by path. `a.home.files` is the same list, kept up to date.
+pub fn list_assets(dir: str) -> Vec<Asset> needs { std.sys.Fs } { let out: Vec<Asset> = []; home_walk(dir, "assets", 0, mut out); out }
+/// The open project's files of one kind.
+pub fn App.assets(a: App, kind: str) -> Vec<Asset> { let out: Vec<Asset> = []; for x in a.home.files { if x.kind == kind { out.push(x.clone()) } }; out }
+/// A size in the units Finder uses.
+pub fn size_text(bytes: u64) -> str {
+    if bytes < 1000 { return "$bytes bytes" }
+    if bytes < 1000000 { return "${bytes / 1000} KB" }
+    if bytes < 1000000000 { return "${bytes / 1000000}.${bytes / 100000 % 10} MB" }
+    "${bytes / 1000000000}.${bytes / 100000000 % 10} GB"
+}
+fn home_stem(path: str) -> str {
+    let name = try { std.path.file_name(path)? } catch { _ => "file" }
+    let ext = try { std.path.extension(name)? } catch { _ => "" }
+    let stem: str = if ext.is_empty() { name.clone() } else { name[0..name.len() - ext.len() - 1].clone() }
+    let b = std.bytes.Bytes.new()
+    for c in stem.chars() {
+        let ok = c > 127u32 || home_letter(c.to_u8()) || c == 46u32 || c == 45u32 || c == 95u32
+        if b.len() == 0 && (!ok || c == 46u32 || c == 45u32) { continue }
+        if ok { let _ = b.push_scalar(c) } else if b.view_of()[b.len() - 1] != 45u8 { b.push_byte(45u8) }
+    }
+    let s = b.to_str() ?? ""
+    while s.ends_with("-") { s = s[0..s.len() - 1].clone() }
+    if s.is_empty() { "file" } else { s }
+}
+/// Read whole, because a damaged font would stop every frame from being drawn.
+fn home_is_font(file: str) -> bool needs { std.sys.Fs } { let b = try { std.sys.Fs.read(file)? } catch { _ => return false }; fk_font_whole(b.view_of()) }
+/// What a picture really is, `jpg` or `png`, whatever its name says: pictures saved from the web often have the wrong ending.
+fn home_true_ext(file: str) -> str needs { std.sys.Fs } { let b = try { std.sys.Fs.read(file)? } catch { _ => return "" }; home_says(b.view_of()) }
+fn home_says(b: [u8]) -> str { if fk_picture_size(b) is .None { "" } else if b[0] == 0xffu8 { "jpg" } else if b[0] == 0x89u8 { "png" } else { "" } }
+struct HomeRun { ok: bool, out: str }
+fn home_run(program: str, args: Vec<str>) -> HomeRun needs { std.sys.Process } {
+    let c = std.sys.command(program)
+    c.args = args.clone()
+    try { let o = std.sys.Process.run_status(c)?; HomeRun { ok: o.status == std.sys.Exit.Code { code: 0u8 }, out: o.stderr.clone() } } catch { _ => HomeRun { ok: false, out: "$program could not be started" } }
+}
+/// What ffmpeg says about a file.
+fn home_about(res: str, file: str) -> str needs { std.sys.Process } { home_run("$res/bin/ffmpeg", ["-hide_banner", "-nostdin", "-i", file.clone()]).out }
+fn home_video_line(about: str) -> str { for l in about.split("\n") { if l.contains("Stream ") && l.contains("Video:") { return l.clone() } }; "" }
+fn home_seconds(about: str) -> f64 {
+    let at = try { std.text.find(about, "Duration: ")? } catch { _ => return 0.0 }
+    let rest: str = about[at + 10..about.len()].clone()
+    let sum: f64 = 0.0
+    for p in rest.split(",")[0].split(":") { sum = sum * 60.0 + (std.num.parse_f64(p.trim()) ?? 0.0) }
+    sum
+}
+/// True when the engine can step through this video frame by frame as it is: 8-bit H.264, upright, a key frame every second.
+fn home_video_ready(res: str, file: str, about: str) -> bool needs { std.sys.Process } {
+    let v = home_video_line(about)
+    let ext = home_ext(file)
+    if ext != "mp4" && ext != "mov" && ext != "m4v" { return false }
+    if !v.contains("Video: h264") || !(v.contains("yuv420p(") || v.contains("yuv420p,")) || v.contains("bt2020") || about.contains("displaymatrix") { return false }
+    let keys = home_run("$res/bin/ffmpeg", ["-hide_banner", "-nostdin", "-skip_frame", "nokey", "-i", file.clone(), "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "null", "-"]).out.split("frame=")
+    let n = if keys.len() < 2 { 0.0 } else { let w = keys[keys.len() - 1].split_whitespace(); if w.is_empty() { 0.0 } else { std.num.parse_f64(w[0]) ?? 0.0 } }
+    n > 0.0 && home_seconds(about) / n <= 1.1
+}
+/// How far an import is, for the one who waits: `part` of the whole when this file starts, and the `share` it is of it.
+struct HomeStep { loud: bool = false, name: str = "", part: f64 = 0.0, share: f64 = 1.0 }
+/// Runs ffmpeg and passes on how far it is in a video of so many seconds, with the time left.
+fn home_watch(ff: str, args: Vec<str>, seconds: f64, step: HomeStep) -> HomeRun needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    if !step.loud || seconds < 1.0 { return home_run(ff, args) }
+    let cmd = std.sys.command(ff)
+    cmd.args = ["-progress", "pipe:1"]
+    for x in args { cmd.args.push(x.clone()) }
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => return HomeRun { ok: false, out: "" } }
+    let got = std.bytes.Bytes.new()
+    let t0 = std.sys.Clock.now()
+    while (try { kid.read_stdout_some(mut got)? } catch { _ => 0 }) > 0 {
+        let text = std.text.from_utf8_lossy(got.view_of())
+        got.clear()
+        let at = (std.num.parse_f64(between(text, "out_time_us=", "\n")) ?? 0.0) / 1000000.0 / seconds
+        if at > 0.0 { tell_part(step.part + step.share * std.num.min<f64>(at, 1.0), "Converting ${step.name}${time_left((std.sys.Clock.now() - t0).to_f64() / 1000000000.0, std.num.min<f64>(at, 1.0))}") }
+    }
+    HomeRun { ok: ends_well(try { kid.wait()? } catch { _ => std.sys.Exit.Unknown }), out: "" }
+}
+fn home_to_video(res: str, from: str, about: str, to: str, step: HomeStep) -> HomeRun needs { std.sys.Process, std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let v = home_video_line(about)
+    let fps: f64 = 30.0
+    for x in v.split(",") { let t = x.trim(); if t.ends_with(" fps") { fps = std.num.clamp<f64>(std.num.parse_f64(t[0..t.len() - 4]) ?? 30.0, 1.0, 60.0) } }
+    let vf = "scale=w='trunc(if(gt(iw,ih),min(iw,2560),min(iw,2560*iw/ih))/2)*2':h=-2:flags=lanczos+accurate_rnd"
+    // Phone HDR brought to normal brightness; everything else keeps its colours.
+    if v.contains("arib-std-b67") || v.contains("smpte2084") { vf.push(",zscale=transfer=linear:npl=203,format=gbrpf32le,zscale=primaries=709,tonemap=mobius:desat=1,zscale=transfer=709:matrix=709:range=limited:dither=error_diffusion") }
+    vf.push(",format=yuv420p")
+    // Few threads and a short look ahead: each one holds whole frames. A 4K video takes 0.8 GB so, and 1.3 GB without this.
+    // The Mac's video chip unpacks the original; where it cannot, two threads do.
+    home_watch("$res/bin/ffmpeg", ["-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "2", "-hwaccel", "videotoolbox", "-filter_threads", "4", "-i", from.clone(), "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf, "-fps_mode", "cfr", "-r", "$fps", "-g", "15",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-x264-params", "aq-mode=3:aq-strength=0.9:deblock=-1,-1:threads=8:rc-lookahead=15", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+        "-c:a", "aac_at", "-b:a", "256k", "-movflags", "+faststart", to.clone()], home_seconds(about), step)
+}
+/// The ending a file gets in the project: its own when the engine reads it as it is.
+fn home_new_ext(res: str, file: str, kind: str, about: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let e = home_ext(file)
+    match kind {
+        "image" => match e { "jpg" | "jpeg" | "png" => { let is = home_true_ext(file); if !is.is_empty() { is } else if e == "png" { "png" } else { "jpg" } }, "heic" | "heif" => "jpg", "gif" => if home_seconds(home_about(res, file)) > 0.15 { "mp4" } else { "png" }, _ => "png" }
+        "video" => if home_video_ready(res, file, about) { e } else { "mp4" }
+        "audio" => "wav"
+        _ => e
+    }
+}
+/// Copies files into `assets/`, converting what the engine cannot read. Returns the new project paths.
+pub fn import_files(res: str, dir: str, files: Vec<str>) -> Vec<str> needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } { import_all(res, dir, files, false).0 }
+/// The same, with what went wrong for each file that is not in the result. `loud` writes progress for a job.
+pub fn import_all(res: str, dir: str, files: Vec<str>, loud: bool) -> (Vec<str>, Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let done: Vec<str> = []
+    let bad: Vec<str> = []
+    for i in 0..files.len() {
+        let f = files[i].clone()
+        let name = try { std.path.file_name(f)? } catch { _ => f.clone() }
+        let (part, n) = (i.to_f64() / files.len().to_f64(), done.len())
+        if loud { tell_part(part, "Adding $name") }
+        let why = home_import_one(res, dir, f, mut done, HomeStep { loud, name: name.clone(), part, share: 1.0 / files.len().to_f64() })
+        // Ready to use now, not when the last file is.
+        if in_job() && done.len() > n { tell("%%made ${done[n]}") }
+        if !why.is_empty() { bad.push("$name could not be added. $why") }
+    }
+    (done, bad)
+}
+/// `studio DIR import FILES…`: brings files in from a job or from the terminal, and names what it made.
+pub fn import_command(res: str, dir: str, files: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let (done, bad) = import_all(res, dir, files, true)
+    let said = ""
+    if in_job() && !done.is_empty() { said.push("%%data ${home_join(done, "|")}\n") }
+    for x in done { said.push("Added $x\n") }
+    for x in bad { said.push("ERROR $x\n") }
+    // A job shows its last line, so that one has to say it all.
+    if in_job() && bad.is_empty() { tell_part(1.0, if done.len() == 1 { "Added ${done[0]}" } else { "Added ${done.len()} files" }) }
+    if in_job() && !bad.is_empty() { said.push("${if done.is_empty() { "" } else { "Added ${done.len()} of ${files.len()} files. " }}${bad[0]}${if bad.len() > 1 { " Last job names the others." } else { "" }}\n") }
+    if files.is_empty() { said = "ERROR Name the files to add: ./studio import \"/path/to/photo.jpg\"\n" }
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(said))?; true } catch { _ => false }
+    if done.is_empty() || !bad.is_empty() { 1u8 } else { 0u8 }
+}
+fn home_import_one(res: str, dir: str, file: str, mut done: Vec<str>, step: HomeStep) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let st = try { std.sys.Fs.stat(try { std.sys.Fs.resolve(file)? } catch { _ => file.clone() })? } catch { _ => return "The file is not there." }
+    if !(st.kind is .File) { return "It is a folder. Add the files in it." }
+    if st.len == 0 { return "The file is empty." }
+    let kind = asset_kind(file)
+    let ext = home_ext(file)
+    if ext == "woff" || ext == "woff2" || ext == "ttc" { return "Use a .ttf or .otf file of this font." }
+    if kind == "font" && !home_is_font(file) { return "It is not a font file, or it is damaged." }
+    let into = if kind == "font" { "assets/fonts" } else { "assets" }
+    if !(try { std.sys.Fs.make_dir_all("$dir/$into")?; std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }) { return "The project folder cannot be written to." }
+    let about = if kind == "video" { home_about(res, file) } else { "" }
+    // A recording saved as .mp4 has only sound.
+    if kind == "video" && home_video_line(about).is_empty() { if about.contains("Audio:") { kind = "audio" } else { return "There is no picture in it that the app can read." } }
+    let new = home_new_ext(res, file, kind, about)
+    let stem = home_stem(file)
+    let dot = if new.is_empty() { "" } else { ".$new" }
+    let name = "$stem$dot"
+    // Shows up in the project only when it is complete.
+    let tmp = "$dir/.studio/import-$name"
+    let ff = "$res/bin/ffmpeg"
+    let quiet: Vec<str> = ["-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", file.clone()]
+    let r = match kind {
+        "image" => {
+            if new == "mp4" { home_to_video(res, file, home_about(res, file), tmp, step) }
+            else if home_true_ext(file) == new { HomeRun { ok: home_copy(file, tmp), out: "" } }
+            else if new == "jpg" { home_run("/usr/bin/sips", ["-s", "format", "jpeg", "-s", "formatOptions", "94", "-m", "/System/Library/ColorSync/Profiles/sRGB Profile.icc", file.clone(), "--out", tmp.clone()]) }
+            else {
+                let r = home_run("/usr/bin/sips", ["-s", "format", "png", file.clone(), "--out", tmp.clone()])
+                // ffmpeg knows a few kinds that macOS does not.
+                if r.ok && home_size(tmp) > 0 { r } else { let args = quiet.clone(); for x in ["-frames:v", "1", tmp.clone()] { args.push(x.clone()) }; home_run(ff, args) }
+            }
+        }
+        "video" => if home_video_ready(res, file, about) { HomeRun { ok: home_copy(file, tmp), out: "" } } else { home_to_video(res, file, about, tmp, step) }
+        "audio" => { let args = quiet.clone(); for x in ["-map", "0:a:0", "-ar", "48000", "-c:a", "pcm_s16le", tmp.clone()] { args.push(x.clone()) }; home_run(ff, args) }
+        _ => HomeRun { ok: home_copy(file, tmp), out: "" }
+    }
+    if r.ok && kind == "image" && new != "mp4" { home_shrink(tmp) }
+    // The same file added twice stays one file.
+    let k: u64 = 2
+    while r.ok && home_there("$dir/$into/$name") {
+        if home_run("/usr/bin/cmp", ["-s", tmp.clone(), "$dir/$into/$name"]).ok { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }; done.push("$into/$name"); return "" }
+        name = "$stem-$k$dot"; k += 1
+    }
+    let ok = r.ok && home_size(tmp) > 0 && try { std.sys.Fs.rename(tmp, "$dir/$into/$name")?; true } catch { _ => false }
+    if !ok {
+        let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+        return if r.ok { "Check that the disk has room." } else { "The app cannot read it." }
+    }
+    done.push("$into/$name")
+    ""
+}
+/// The longest side a picture needs for a 4K video. The engine holds every picture unpacked, so a 48 MP photo would cost 400 MB.
+const HOME_LONGEST: u64 = 3840
+fn home_shrink(file: str) needs { std.sys.Fs, std.sys.Process } {
+    let bytes = try { std.sys.Fs.read(file)? } catch { _ => return }
+    if fk_picture_size(bytes.view_of()) is .Some(d) { if std.num.max<u64>(d.0, d.1) > HOME_LONGEST { let _ = home_run("/usr/bin/sips", ["-s", "formatOptions", "94", "-Z", "$HOME_LONGEST", file.clone()]) } }
+}
+fn home_size(path: str) -> u64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.len } catch { _ => 0 } }
+
+// ---------- words left over from a template
+
+fn home_slots(v: std.json.Value, mut out: Vec<str>) {
+    match v {
+        .Str { value } => {
+            let parts = value.split("[")
+            for i in 1..parts.len() { if parts[i].contains("]") { out.push("[${parts[i].split("]")[0]}]") } }
+        }
+        .List { items } => { for i in 0..items.len() { home_slots(items[i], mut out) } }
+        .Object { values, .. } => { for i in 0..values.len() { home_slots(values[i], mut out) } }
+        _ => {}
+    }
+}
+/// Template words in [brackets] nobody has replaced yet, a line for each scene. Brackets the person wrote are left alone.
+pub fn unfilled(res: str, doc: Doc) -> Vec<str> needs { std.sys.Fs } {
+    let known: Vec<str> = []
+    let id = doc.text("template")
+    if id.is_empty() { return [] }
+    for t in home_templates(res) { if home_word(t, "id") == id { home_slots(home_field(home_field(t, "project"), "scenes"), mut known) } }
+    let out: Vec<str> = []
+    for s in home_items(doc.get("scenes")) {
+        let here: Vec<str> = []
+        for k in ["text", "items", "say"] { home_slots(home_field(s, k), mut here) }
+        let left: Vec<str> = []
+        for x in here { if home_in(known, x) && !home_in(left, x) { left.push(x.clone()) } }
+        if !left.is_empty() { out.push("${home_word(s, "id")}: replace ${home_join(left, ", ")}") }
+    }
+    out
+}
+
+// ---------- actions
+
+/// Carries out `home.*` actions. `what` comes without the prefix. False when there is no such action.
+pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    // The form for a new video is kept in the open document. With a video open it would replace that video.
+    if !a.dir.is_empty() && (what == "new" || what == "copy" || what == "from" || what == "create") { return true }
+    match what {
+        "open" => {
+            if arg.is_empty() || arg.contains("/") || arg.starts_with(".") { a.warn("That video is no longer there."); return true }
+            if open_project(mut a, "${a.root}/$arg") && !a.bad { a.say("") }
+        }
+        "close" => { save_project(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" } }
+        // The argument is where to start from: nothing, `template:ID` or `copy:FOLDER`.
+        "new" => home_ask(mut a, "", arg)
+        "copy" => home_ask(mut a, home_free_name(a.root, home_card(a.root, arg).name), "copy:$arg")
+        // Another starting point in the open dialog. A copy keeps the format of its original until the person picks another.
+        "from" => {
+            a.doc.set("new/from", json_text(arg), a.now)
+            if arg.starts_with("copy:") { let old: str = arg[5..arg.len()].clone(); a.doc.set("new/format", json_text(home_card(a.root, old).format), a.now) }
+        }
+        "restore" => home_restore(mut a, arg)
+        "cancel" => { a.home.opened = false; a.home.error = "" }
+        // With an argument, `NAME|FORMAT|START`, it needs no dialog.
+        "create" => {
+            if !arg.is_empty() { let p = arg.split("|"); home_ask(mut a, p[0], if p.len() > 2 { p[2] } else { "" }); if p.len() > 1 { a.doc.set("new/format", json_text(p[1]), a.now) } }
+            let name = a.doc.text("new/name")
+            let bad = home_make(a.root, a.res, name, a.doc.text("new/from"), a.doc.text("new/format"))
+            if bad.is_empty() { let _ = open_project(mut a, "${a.root}/${home_slug(name)}") } else { a.home.error = bad }
+        }
+        "reveal" => {
+            let path = if arg.is_empty() { a.dir.clone() } else if arg.starts_with("/") { arg.clone() } else if a.dir.is_empty() { "${a.root}/$arg" } else { "${a.dir}/$arg" }
+            if !(try { ui.desktop.reveal_file(path)?; true } catch { _ => false }) { a.warn("Finder could not show it. It may have been moved.") }
+        }
+        "import" => {
+            if a.dir.is_empty() { a.warn("Open a video first, then add files to it."); return true }
+            let files: Vec<str> = []
+            if arg.is_empty() {
+                let got = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some("Add files"), prompt: .Some("Add"), allows_multiple: true })? } catch { _ => { a.warn("The file window could not be opened."); return true } }
+                if got is .Some(all) { files = all.clone() }
+            } else { for f in arg.split("|") { if !f.is_empty() { files.push(f.clone()) } } }
+            if !files.is_empty() { home_bring(mut a, files, "") }
+        }
+        // The first line says where in the document the first file goes, such as `scenes/hook/media`, or is empty.
+        // The other lines are full paths.
+        "bring" => {
+            let lines = arg.split("\n")
+            let files: Vec<str> = []
+            for i in 1..lines.len() { if !lines[i].is_empty() { files.push(lines[i].clone()) } }
+            if !a.dir.is_empty() && !files.is_empty() { home_bring(mut a, files, lines[0]) }
+        }
+        "move" => move_old(mut a)
+        "old" => a.home.opened = a.home.old is .Some(_)
+        // Files copied in Finder.
+        "paste" => {
+            if a.dir.is_empty() { a.warn("Open a video first, then add files to it."); return true }
+            let files = try { ui.desktop.clipboard_read_files()? } catch { _ => [] }
+            if files.is_empty() { a.say("Copy files in Finder first, then paste them here.") } else { home_bring(mut a, files, "") }
+        }
+        _ => return false
+    }
+    true
+}
+fn home_free_name(root: str, name: str) -> str needs { std.sys.Fs } {
+    let k: u64 = 2
+    let out = "$name copy"
+    while home_there("$root/${home_slug(out)}") { out = "$name copy $k"; k += 1 }
+    out
+}
+/// Puts the last version that worked back in place of a damaged project.json, which is kept beside it.
+fn home_restore(mut a: App, name: str) needs { std.sys.Fs } {
+    let dir = "${a.root}/$name"
+    let good = home_read("$dir/$HOME_GOOD")
+    if name.is_empty() || name.contains("/") || !project_problem(good).is_empty() { a.warn("There is no earlier version of this video to go back to."); return }
+    let ok = try { std.sys.Fs.rename("$dir/project.json", "$dir/project-damaged.json")?; std.sys.Fs.write_atomic("$dir/project.json", std.bytes.of_str(good))?; true } catch { _ => false }
+    if ok { a.say("Restored the last version that worked. The damaged file is kept as project-damaged.json.") } else { a.warn("The video could not be restored. Check that the disk has room.") }
+    a.home.listed = false
+}
+/// The name box of the New video dialog, for the main loop to give the keyboard to when it opens.
+pub fn home_focus() -> ui.Id { ui.key("root").child("new").child("center").child("middle").child("panel").child("name").child("f") }
+fn home_ask(mut a: App, name: str, from: str) needs { std.sys.Fs } {
+    a.home.starts = []
+    for t in home_templates(a.res) { a.home.starts.push(Start { id: home_word(t, "id"), title: home_word(t, "title"), about: home_word(t, "about") }) }
+    let format = "9:16"
+    a.home.of = ""
+    if from.starts_with("copy:") { let old: str = from[5..from.len()].clone(); let c = home_card(a.root, old); format = c.format.clone(); a.home.of = c.name.clone() }
+    a.doc = Doc { rev: a.doc.rev }
+    a.doc.set_all([("new/name", json_text(name)), ("new/format", json_text(format)), ("new/from", json_text(from))], "", a.now)
+    a.home.opened = true
+    a.home.error = ""
+    a.stage.focus = true
+}
+/// Small pictures and fonts are in at once. Everything else comes in as a job. `to` is the place in
+/// the document that gets the first file, or empty.
+fn home_bring(mut a: App, files: Vec<str>, to: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    // Big photos and other kinds are converted, which would hold up the window.
+    let sum: u64 = 0
+    let quick = true
+    for f in files { sum += home_size(f); let k = asset_kind(f); let e = home_ext(f); if k != "font" && k != "file" && e != "png" && e != "jpg" && e != "jpeg" { quick = false } }
+    if files.len() > 8 || sum > 3000000 { quick = false }
+    if !quick { a.home.waiting.push(HomeLot { dir: a.dir.clone(), to: to.clone(), files: files.clone() }); home_next_lot(mut a); return }
+    let (done, bad) = import_all(a.res, a.dir, files, false)
+    a.home.files = list_assets(a.dir)
+    if !to.is_empty() && !done.is_empty() { a.doc.set(to, json_text(done[0]), a.now) }
+    if !bad.is_empty() { a.warn(home_join(bad, " ")) } else if done.len() == 1 { a.say("Added ${done[0]}") } else { a.say("Added ${done.len()} files") }
+}
+/// Starts the next lot of files when the one before is done.
+fn home_next_lot(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.home.waiting.is_empty() || a.busy("import") { return }
+    let lot = try { a.home.waiting.remove(0)? } catch { _ => return }
+    let args: Vec<str> = ["import"]
+    for f in lot.files { args.push(f.clone()) }
+    a.start_job("import", if lot.files.len() == 1 { "Adding a file" } else { "Adding ${lot.files.len()} files" }, args)
+    a.home.lot = .Some(lot)
+}
+/// One file of an import is ready: it can be used while the others come in, and the first goes where it was asked for.
+fn home_one_in(mut a: App, path: str) needs { std.sys.Fs } {
+    a.home.files = list_assets(a.dir)
+    let to = ""
+    if a.home.lot is .Some(l) { to = l.to.clone(); a.home.lot = .Some(HomeLot { to: "", ..l.clone() }) }
+    if !to.is_empty() { a.doc.set(to, json_text(path), a.now) }
+}
+/// An import job ended.
+fn home_brought(mut a: App, j: Job) needs { std.sys.Fs } {
+    let lot = std.mem.replace(mut a.home.lot, Option.None)
+    if j.dir != a.dir { return }
+    a.home.files = list_assets(a.dir)
+    if lot is .Some(l) { if !l.to.is_empty() && !j.data.is_empty() { a.doc.set(l.to, json_text(j.data.split("|")[0]), a.now) } }
+}
+
+// ---------- the start screen
+
+fn home_ago(now: i64, then: i64) -> str {
+    let s = (now - then) / 1000000000
+    let n = if s < 3600 { s / 60 } else if s < 86400 { s / 3600 } else { s / 86400 }
+    if s < 60 { return "just now" }
+    if s < 3600 { return if n == 1 { "1 minute ago" } else { "$n minutes ago" } }
+    if s < 86400 { return if n == 1 { "1 hour ago" } else { "$n hours ago" } }
+    if n < 60 { return if n == 1 { "yesterday" } else { "$n days ago" } }
+    "${n / 30} months ago"
+}
+fn home_colour(hex: str) -> ui.Color { rgb(side_hex(hex) ?? 0xffffffu32) }
+/// "28 s" or "2 min 5 s": next to a format such as 9:16, "0:28" would read as one too.
+fn home_span(s: f64) -> str { let n = (s + 0.5).to_u64(); if n < 60 { return "$n s" }; if n % 60 == 0 { "${n / 60} min" } else { "${n / 60} min ${n % 60} s" } }
+fn home_scenes(n: u64) -> str { if n == 1 { "1 scene" } else { "$n scenes" } }
+/// What a video looks like: its newest export, or else the first picture or video in it.
+fn home_look(root: str, c: Card) -> (str, i64) needs { std.sys.Fs } {
+    let (path, stamp): (str, i64) = ("", 0)
+    for e in try { std.sys.Fs.list("$root/${c.dir}/exports")? } catch { _ => [] } {
+        let at = if e.name.ends_with(".mp4") && !e.name.starts_with(".") { home_stamp("$root/${c.dir}/exports/${e.name}") } else { 0 }
+        if at > stamp { path = "$root/${c.dir}/exports/${e.name}"; stamp = at }
+    }
+    if path.is_empty() && !c.media.is_empty() && !c.media.contains("..") { path = "$root/${c.dir}/${c.media}"; stamp = home_stamp(path) }
+    (path, stamp)
+}
+/// Puts small pictures of the videos in the window, one at a time. ffmpeg makes them in the background, and they are kept
+/// in the project's `.studio/` until the video changes.
+pub fn home_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs, std.sys.Process } {
+    if !a.dir.is_empty() || !a.home.listed || a.now < a.home.pic_at + 60000000 { return }
+    a.home.pic_at = a.now
+    // Pictures of videos that are gone give their memory back.
+    let kept: Vec<HomePic> = []
+    for p in a.home.pics { let here = false; for c in a.home.cards { if c.dir == p.dir { here = true } }; if here { kept.push(p.clone()) } else { sh.release_image(p.image) } }
+    if kept.len() != a.home.pics.len() { a.home.pics = kept }
+    if a.home.pic_asked.len() > 500 { a.home.pic_asked = [] }
+    if !a.home.pic_part.is_empty() && a.now < a.home.pic_since + 10000000000 && home_there(a.home.pic_part) { return }
+    if a.home.cards.is_empty() { return }
+    a.home.pic_next = (a.home.pic_next + 1) % a.home.cards.len()
+    let c = a.home.cards[a.home.pic_next].clone()
+    let (from, stamp) = home_look(a.root, c)
+    if stamp == 0 { return }
+    let old = ui.ImageId.none()
+    for p in a.home.pics { if p.dir == c.dir { if p.stamp == stamp { return }; old = p.image } }
+    let (fw, fh) = format_size(c.format)
+    if fw == 0u32 { return }
+    let h: u64 = 408
+    let w: u64 = h * fw.to_u64() / fh.to_u64()
+    let file = "${a.root}/${c.dir}/.studio/card-$w.rgba"
+    if home_size(file) == w * h * 4 && home_stamp(file) >= stamp {
+        let pixels = try { std.sys.Fs.read(file)? } catch { _ => return }
+        let image = if old.is_none() { sh.upload_image(pixels, w, h) } else { sh.replace_image(old, pixels, w, h) }
+        let next: Vec<HomePic> = []
+        for p in a.home.pics { if p.dir != c.dir { next.push(p.clone()) } }
+        next.push(HomePic { dir: c.dir.clone(), stamp, image })
+        a.home.pics = next
+        a.dirty = true
+        return
+    }
+    // Asked for once: a file ffmpeg cannot read keeps its painted card.
+    let key = "$from $stamp $w"
+    if home_in(a.home.pic_asked, key) { return }
+    a.home.pic_asked.push(key)
+    let _ = try { std.sys.Fs.make_dir_all("${a.root}/${c.dir}/.studio")?; true } catch { _ => return }
+    // Made here, so it is there for the next look even when the shell is slow to start.
+    a.home.pic_part = "$file.part"
+    a.home.pic_since = a.now
+    let _ = try { std.sys.Fs.write_atomic(a.home.pic_part, std.bytes.of_str(""))?; true } catch { _ => return }
+    let args: Vec<str> = ["-c", "f=\"$$1\"; shift; (\"$$0\" \"$$@\" \"$$f.part\" && mv \"$$f.part\" \"$$f\" || rm -f \"$$f.part\") >/dev/null 2>&1 </dev/null &", "${a.res}/bin/ffmpeg", file, "-y", "-nostdin", "-loglevel", "error", "-threads", "1", "-filter_threads", "1"]
+    // A moment in, because most videos start with something still coming on screen.
+    if asset_kind(from) == "video" { for x in ["-ss", "1.2"] { args.push(x.clone()) } }
+    for x in ["-i", from.clone(), "-frames:v", "1", "-vf", "scale=$w:$h:force_original_aspect_ratio=increase:flags=lanczos,crop=$w:$h", "-pix_fmt", "rgba", "-f", "rawvideo"] { args.push(x.clone()) }
+    let _ = home_run("/bin/sh", args)
+}
+const CARD_W: f32 = 236.0
+const CARD_PIC: f32 = 232.0
+fn home_poster(mut v: ui.View<Msg>, c: Card, pics: Vec<HomePic>) {
+    let (fw, fh) = format_size(c.format)
+    let shape: f32 = if fw == 0u32 { 0.5625 } else { fw.to_f32() / fh.to_f32() }
+    let h: f32 = std.num.min<f32>(CARD_PIC - 28.0, (CARD_W - 28.0) / shape)
+    for p in pics {
+        if p.dir != c.dir { continue }
+        let st = v.style(ui.Style { radius: 5.0, shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.16 })
+        v.image_styled("still", ui.Size { w: h * shape, h }, p.image, st)
+        return
+    }
+    let paper = v.style(ui.Style { bg: .Some(home_colour(c.back)), radius: 5.0, clip_children: true, shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.16 })
+    v.col("paper", ui.Box { w: .Fixed { pt: h * shape }, h: .Fixed { pt: h }, justify: .Center, gap: 8.0, pad: ui.Insets.all(12.0), style: paper }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(home_colour(c.accent)), radius: 1.5 })
+        v.rect("bar", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 3.0 }, style: bar })
+        let t = v.style(ui.Style { color: .Some(home_colour(c.ink)), font: ui.Font.sized(13.0, ui.FACE_BOLD) })
+        v.text_box("title", if c.title.is_empty() { c.name.clone() } else { c.title.clone() }, .Fill, .Hug, t)
+    }
+}
+fn home_draw_card(mut v: ui.View<Msg>, i: u64, c: Card, now: i64, pics: Vec<HomePic>) {
+    let k = look()
+    let edge = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), hover_border: .Some(k.soft), border_w: 1.0, radius: 10.0, clip_children: true })
+    v.col_ix(i, ui.Box { w: .Fixed { pt: CARD_W }, h: .Hug, style: edge }) { mut v =>
+        let back = v.style(ui.Style { bg: .Some(k.stage), radii: .Some(ui.CornerRadii { tl: 9.0, tr: 9.0 }) })
+        v.stack("pic", ui.Box { w: .Fill, h: .Fixed { pt: CARD_PIC }, style: back }) { mut v =>
+            v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); home_poster(mut v, c, pics) }
+            let clear = v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), hover_bg: .Some(k.ink.with_alpha(0.05)), pressed_bg: .Some(k.ink.with_alpha(0.10)) })
+            v.button_box("open", "Open ${c.name}", .Fill, .Fill, clear, act("home.open", c.dir))
+        }
+        v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 4.0 } }) { mut v =>
+            head(mut v, "name", c.name)
+            if c.problem.is_empty() { small(mut v, "facts", if c.scenes == 0 { "${c.format}, no scenes yet" } else { "${c.format}, ${home_span(c.len)}, ${home_ago(now, c.changed)}" }) }
+            else { let red = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("facts", "${c.problem} ${if c.good { "Restore brings back the last version that worked." } else { "Show it in Finder to fix that file." }}", .Fill, .Hug, red) }
+        }
+        v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 8.0 } }) { mut v =>
+            if c.problem.is_empty() { push_button(mut v, "open", "Open", .Ghost, act("home.open", c.dir)); push_button(mut v, "copy", "Copy", .Ghost, act("home.copy", c.dir)) }
+            else if c.good { push_button(mut v, "back", "Restore", .Ghost, act("home.restore", c.dir)) }
+            push_button(mut v, "show", "Show in Finder", .Ghost, act("home.reveal", c.dir))
+        }
+    }
+}
+/// Draws this part. Never changes the app.
+pub fn view_home(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    v.col("home", ui.Box.fill()) { mut v =>
+        v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 8.0, pad: ui.Insets { left: 88.0, right: 20.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+            head(mut v, "name", "Video Studio")
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(mut v, "check", "System", .Ghost, act("health.open", ""))
+        }
+        let paper = v.style(ui.Style { bg: .Some(k.panel) })
+        v.scroll("list", ui.Box { w: .Fill, h: .Fill, style: paper }) { mut v =>
+            v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 20.0, pad: ui.Insets { left: 32.0, right: 32.0, top: 28.0, bottom: 32.0 } }) { mut v =>
+                v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    let big = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD) })
+                    v.text("title", "Your videos", big)
+                    v.describe_heading()
+                    v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                    ui.kit.button(mut v, "new", "New video", ui.kit.ButtonStyle { kind: .Primary, size: .Md }, .Light, act("home.new", ""))
+                }
+                if a.home.listed && a.home.cards.is_empty() { ui.kit.empty_state(mut v, "none", "", "No videos yet", "Make one, then tell Claude Code what it should say.", "", .Light, .None) }
+                let n = std.num.max<u64>(((a.w - 64.0 + 18.0) / (CARD_W + 18.0)).to_u64(), 1)
+                let at: u64 = 0
+                while at < a.home.cards.len() {
+                    let end = std.num.min<u64>(at + n, a.home.cards.len())
+                    v.row_at("r", at, ui.Box { w: .Fill, h: .Hug, gap: 18.0 }) { mut v => for i in at..end { home_draw_card(mut v, i, a.home.cards[i], a.home.wall, a.home.pics) } }
+                    at = end
+                }
+            }
+        }
+        v.row("foot", ui.Box { h: .Fixed { pt: FOOT }, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            let s = v.style(ui.Style { color: .Some(if a.bad { k.bad } else { k.soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            v.text("note", if a.note.is_empty() { "Kept in ${a.root}" } else { a.note.clone() }, s)
+        }
+    }
+    ui.kit.dialog(mut v, "new", a.home.opened, if a.home.of.is_empty() { "New video" } else { "Copy ${a.home.of}" }, .Light, act("home.cancel", "")) { mut v => home_new(a, mut v) }
+}
+const HOME_FORMATS: [str; 4] = ["9:16", "4:5", "1:1", "16:9"]
+fn home_new(a: App, mut v: ui.View<Msg>) {
+    let name = a.doc.text("new/name")
+    v.col("name", ui.Box { gap: 4.0 }) { mut v =>
+        small(mut v, "l", "Name")
+        let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, color: .Some(if name.is_empty() { look().soft } else { look().ink }), pad: ui.Insets.xy(9.0, 0.0) })
+        v.field("f", "Name of the video", name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: "new/name", v: move s } })
+        v.key(.Enter, ui.Mods {}, act("home.create", ""))
+    }
+    v.col("format", ui.Box { gap: 4.0 }) { mut v =>
+        small(mut v, "l", "Format")
+        let now = a.doc.text("new/format")
+        let at: u64 = 0
+        for i in 0..4 { if HOME_FORMATS[i] == now { at = i } }
+        ui.kit.segments(mut v, "s", HOME_FORMATS, at, 378.0, .Light, |i: u64| -> Msg { Msg.Text { path: "new/format", v: HOME_FORMATS[i].clone() } })
+        small(mut v, "about", match at { 0 => "Reels, TikTok and Shorts", 1 => "Instagram and Facebook feed", 2 => "Square posts", _ => "YouTube and websites" })
+    }
+    if !a.home.of.is_empty() { small(mut v, "same", "The copy gets the scenes, files and voice. Finished videos stay with the original.") }
+    else { v.col("from", ui.Box { gap: 4.0 }) { mut v =>
+        small(mut v, "l", "Start from")
+        let edge = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0 })
+        v.scroll("all", ui.Box { w: .Fill, h: .Fixed { pt: 236.0 }, style: edge }) { mut v =>
+            v.col("in", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(4.0) }) { mut v =>
+                let from = a.doc.text("new/from")
+                home_start(mut v, "blank", "Blank", "Start with no scenes", "", from)
+                for t in a.home.starts { home_start(mut v, "t-${t.id}", t.title, t.about, "template:${t.id}", from) }
+                for c in a.home.cards { if c.problem.is_empty() { home_start(mut v, "c-${c.dir}", "Copy of ${c.name}", "${c.format}, ${home_scenes(c.scenes)}", "copy:${c.dir}", from) } }
+            }
+        }
+    } }
+    if !a.home.error.is_empty() { let red = v.style(ui.Style { color: .Some(look().bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.home.error, .Fill, .Hug, red) }
+    v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Secondary }, .Light, act("home.cancel", ""))
+        ui.kit.button(mut v, "make", if a.home.of.is_empty() { "Create" } else { "Make a copy" }, ui.kit.ButtonStyle { kind: .Primary, disabled: name.trim().is_empty() }, .Light, act("home.create", ""))
+    }
+}
+fn home_start(mut v: ui.View<Msg>, key: str, title: str, about: str, value: str, now: str) {
+    let k = look()
+    let on = value == now
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 42.0 } }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { ui.Color.clear() }), hover_bg: .Some(if on { k.tint } else { k.panel }), color: .Some(ui.Color.clear()), radius: 5.0 })
+        v.button_box("pick", "$title. $about", .Fill, .Fill, st, act("home.from", value))
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.decorative()
+            head(mut v, "t", title)
+            small(mut v, "a", about)
+        }
+    }
+}
+
+test "home: changes by hand and on disk are put together" {
+    let base = std.json.Value.parse("{\"name\":\"A\",\"scenes\":[{\"id\":\"a\",\"say\":\"one\"},{\"id\":\"b\",\"say\":\"two\"}]}")?
+    let ours = std.json.Value.parse("{\"name\":\"A\",\"scenes\":[{\"id\":\"a\",\"say\":\"mine\"},{\"id\":\"b\",\"say\":\"two\"}]}")?
+    let theirs = std.json.Value.parse("{\"name\":\"B\",\"scenes\":[{\"id\":\"b\",\"say\":\"theirs\"},{\"id\":\"a\",\"say\":\"one\"},{\"id\":\"c\",\"say\":\"new\"}]}")?
+    assert home_merge(base, ours, theirs).encode() == "{\"name\":\"B\",\"scenes\":[{\"id\":\"b\",\"say\":\"theirs\"},{\"id\":\"a\",\"say\":\"mine\"},{\"id\":\"c\",\"say\":\"new\"}]}"
+    let fewer = std.json.Value.parse("{\"name\":\"A\",\"scenes\":[{\"id\":\"a\",\"say\":\"one\"}]}")?
+    assert home_merge(base, ours, fewer).encode() == "{\"name\":\"A\",\"scenes\":[{\"id\":\"a\",\"say\":\"mine\"}]}"
+}
+test "home: a tool that saves an old copy does not undo a change by hand" {
+    let was = "{\"title\":\"A\",\"music\":{\"volume\":0.9},\"n\":1}"
+    let mine = std.json.Value.parse("{\"title\":\"A\",\"music\":{},\"n\":2}")?
+    // The tool read the file before the save and changed only the title.
+    assert home_keep([(1, was.clone())], 2, mine, std.json.Value.parse("{\"title\":\"B\",\"music\":{\"volume\":0.9},\"n\":1}")?).encode() == "{\"title\":\"B\",\"music\":{},\"n\":2}"
+    // It read the new file and set the same field to something else: that counts.
+    assert home_keep([(1, was.clone())], 2, mine, std.json.Value.parse("{\"title\":\"A\",\"music\":{},\"n\":3}")?).encode() == "{\"title\":\"A\",\"music\":{},\"n\":3}"
+    // Long after the save the file is taken as it is.
+    assert home_keep([(1, was.clone())], 9000000000, mine, std.json.Value.parse(was)?).encode() == was
+}
+test "home: a picture is what its first bytes say" {
+    let webp: Vec<u8> = [0x52u8, 0x49u8, 0x46u8, 0x46u8, 0u8, 0u8, 0u8, 0u8, 0x57u8, 0x45u8, 0x42u8, 0x50u8, 0x56u8, 0x50u8, 0x38u8, 0x58u8]
+    let png: Vec<u8> = [0x89u8, 0x50u8, 0x4eu8, 0x47u8]
+    while webp.len() < 40 { webp.push(0u8) }
+    while png.len() < 40 { png.push(0u8) }
+    assert home_says(webp) == "" && home_says(png) == "png"
+    assert home_says(std.bytes.of_str("hello, this is not a picture at all, only words")) == ""
+}
+test "home: names and mistakes" {
+    assert home_slug("  ../New: one! ") == "New one"
+    assert home_slug("ভিডিও ক্লিপ") == "ভিডিও ক্লিপ"
+    assert home_slug("../..").is_empty()
+    assert home_stem("/x/.My photo (1).HEIC") == "My-photo-1"
+    assert project_problem("{\"format\":\"9:16\",\"scenes\":[]}").is_empty()
+    assert project_problem("{\n\"format\":,}").contains("line 2")
+    assert project_problem("{\"format\":\"9:16\",\"scenes\":[{\"id\":\"a\"},{\"id\":\"a\"}]}").contains("Two scenes")
+    assert project_problem("").contains("empty")
+    assert project_problem("{\"format\":\"9:16\",\"scenes\":[{\"id\":\"a\",\"duration\":5000}]}").contains("an hour")
+    // One odd colour in one video once kept the whole app from starting.
+    assert home_colour("#!!!!!!") == rgb(0xffffffu32)
+    assert home_span(28.2) == "28 s" && home_span(125.0) == "2 min 5 s"
+    assert home_seconds("  Duration: 00:01:02.50, start") == 62.5
+}

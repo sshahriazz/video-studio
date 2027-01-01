@@ -1,0 +1,203 @@
+/// `studio DIR probe` looks at what the app needs, and `studio DIR install PART` puts it there. Both run as jobs, so the
+/// window never waits for them.
+namespace studio
+
+const BLOODSHOT_REPO: str = "https://github.com/anomalyco/bloodshot.git"
+const BLOODSHOT_SHA: str = "ac8069bf77b0170f6466c7a34c805a3b1c2de61f"
+
+/// Set when Bloodshot has everything this app adds: the 3D editor's changes and the film engine's files. The second is
+/// from the version before, which had only the first.
+const SHOT_READY: str = ".ready-ac8069bf7-studio1"
+const SHOT_BEFORE: str = ".ready-ac8069bf7-look1"
+
+/// One thing the app needs. `state` is `ready`, `missing`, `broken`, `optional` or `old`, which works but can be updated; `act` is `install`, `repair`,
+/// `update`, `remove`, `apple`, `guide`, `signin` or nothing. `size` is what it takes now and `expect` what it will take, in bytes.
+@derive(std.Json) pub struct Need { pub id: str, pub name: str, pub why: str, pub state: str = "ready", pub note: str = "", pub act: str = "", pub size: u64 = 0, pub expect: u64 = 0 }
+@derive(std.Json) pub struct Check { pub needs_of: Vec<Need> = [], pub free: u64 = 0, pub videos: u64 = 0, pub used: u64 = 0 }
+
+/// An app opened from Finder gets a short PATH, so the login shell is asked for the person's own.
+fn login_path() -> str needs { std.sys.Env, std.sys.Process } {
+    let sh = std.sys.Env.var("SHELL") ?? "/bin/zsh"
+    let said = ask_tool(sh, ["-lic", "printf '__P__%s__P__' \"$$PATH\""], "", [], 8)
+    let home = std.sys.home_dir() ?? ""
+    "${between(said.text, "__P__", "__P__")}:$home/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+}
+fn find_tool(path: str, name: str) -> str needs { std.sys.Fs } { for d in path.split(":") { if !d.is_empty() && is_there("$d/$name") { return "$d/$name" } }; "" }
+/// Bytes on disk of some folders below the engines folder.
+fn disk_size(paths: Vec<str>) -> u64 needs { std.sys.Fs, std.sys.Process } {
+    let a: Vec<str> = ["-sk"]
+    for p in paths { if is_there(p) { a.push(p.clone()) } }
+    if a.len() == 1 { return 0 }
+    let sum = 0u64
+    for l in ask_tool("/usr/bin/du", a, "", [], 120).text.split("\n") { for w in l.replace("\t", " ").split(" ") { sum += std.num.parse_u64(w) ?? 0; break } }
+    sum * 1024
+}
+fn below(root: str, names: [str]) -> Vec<str> { let out: Vec<str> = []; for n in names { out.push("$root/$n") }; out }
+
+/// Looks at everything for real. Takes a few seconds.
+pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let root = engines_dir()
+    let c = Check { free: free_space(std.sys.home_dir() ?? "/") }
+    let path = login_path()
+
+    let claude = Need { id: "claude", name: "Claude Code", why: "Writes and changes your video. It runs in the terminal with your own Claude account." }
+    let bin = find_tool(path, "claude")
+    if bin.is_empty() { claude.state = "missing"; claude.note = "Not installed on this Mac. Install it once, then press Check again."; claude.act = "guide" }
+    else {
+        // Only the yes or no is used. The rest of the answer is about the person's account and is dropped here.
+        let env = tool_env(res, [])
+        for i in 0..env.len() { if env[i].starts_with("PATH=") { env[i] = "PATH=$path" } }
+        let said = ask_tool(bin, ["auth", "status"], "", env, 20)
+        let out = try { let v = std.json.Value.parse(said.text)?; if v.get_view("loggedIn") is .Some(x) { !(x.as_bool() ?? true) } else { false } } catch { _ => false }
+        if out { claude.state = "broken"; claude.note = "Installed, but not signed in."; claude.act = "signin" } else { claude.note = "Installed and signed in" }
+    }
+    c.needs_of.push(claude)
+
+    let engine = Need { id: "film", name: "Picture and video engine", why: "Draws every frame, mixes the sound and writes the finished file. It comes inside the app.", size: file_len("$res/bin/film") + file_len("$res/bin/ffmpeg") + file_len("$res/bin/player") }
+    let enc = ask_tool("$res/bin/ffmpeg", ["-version"], "", [], 20)
+    let drawer = ask_tool("$res/bin/film", [], "", [], 20)
+    if !enc.ok || !drawer.text.contains("usage: film") { engine.state = "broken"; engine.note = "It does not start. Download Video Studio again and replace the app." }
+    else if !is_there("$res/bin/player") { engine.state = "broken"; engine.note = "The part that plays sound is missing, so previews are silent. Download Video Studio again and replace the app." }
+    c.needs_of.push(engine)
+
+    let voice = Need { id: "voice", name: "Voice", why: "Speaks your lines and composes music on this Mac. Nothing you write is sent to a voice service.", expect: 1500000000, size: disk_size(below(root, ["voice", "python", "models/huggingface", "cache/uv"])) }
+    if !is_there("$root/voice/bin/python") { voice.state = "missing"; voice.act = "install" }
+    else {
+        let look = "import sys, importlib.util as u; sys.exit(any(u.find_spec(m) is None for m in ('kokoro', 'soundfile', 'chatterbox', 'en_core_web_sm', 'torch')))"
+        if !ask_tool("$root/voice/bin/python", ["-c", look], "", tool_env(res, ["PYTHONDONTWRITEBYTECODE=1"]), 60).ok { voice.state = "broken"; voice.note = "Some of its parts are missing."; voice.act = "repair" }
+        else if disk_size(below(root, ["models/huggingface"])) < 300000000 { voice.state = "broken"; voice.note = "The voice itself is missing."; voice.act = "repair" }
+    }
+    c.needs_of.push(voice)
+
+    let more = Need { id: "expressive", name: "Expressive voice", why: "Performs English lines with more emotion. Only needed when you choose the Expressive delivery.", expect: 3600000000, size: disk_size(below(root, ["models/expressive"])) }
+    let whole = true
+    for f in ["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt", "torch"] { if !is_there("$root/models/expressive/$f") { whole = false } }
+    if whole { more.act = "remove" } else if more.size > 1000000 { more.state = "broken"; more.note = "The download is not complete."; more.act = "repair" } else { more.state = "optional"; more.act = "install" }
+    c.needs_of.push(more)
+
+    let tools = Need { id: "tools", name: "Apple Command Line Tools", why: "Bloodshot needs them to build 3D shots and your own scene layouts. Free, from Apple, and shared with other apps." }
+    let has_tools = ask_tool("/usr/bin/xcode-select", ["-p"], "", [], 10).ok
+    if !has_tools { tools.state = "missing"; tools.note = "Everything except 3D shots and own layouts works without them."; tools.act = "apple" }
+    c.needs_of.push(tools)
+
+    let shot = Need { id: "bloodshot", name: "Bloodshot 3D", why: "Builds 3D shots such as products, glass and liquid, and scene layouts made for one video.", expect: 1300000000, size: disk_size(below(root, ["bloodshot", "cache/blood"])) }
+    let source = is_there("$root/bloodshot/scripts/bloodshot")
+    let chain = is_there("$root/bloodshot/.toolchain")
+    if !source && !chain { shot.state = "missing"; shot.act = "install" }
+    else if !source || !chain || !(is_there("$root/bloodshot/$SHOT_READY") || is_there("$root/bloodshot/$SHOT_BEFORE")) { shot.state = "broken"; shot.note = if !chain { "Its compiler is missing." } else { "The setup did not finish." }; shot.act = "repair" }
+    else if !is_there("$root/bloodshot/$SHOT_READY") { shot.state = "old"; shot.note = "Set up by an older version of this app. The update takes a moment and downloads nothing."; shot.act = "update" }
+    c.needs_of.push(shot)
+
+    let shade = Need { id: "shaders", name: "3D shaders", why: "Bloodshot prepares these for this Mac's graphics chip. Without them the first 3D shot takes minutes longer.", expect: 8000000, size: disk_size(below(root, ["cache/bloodshot"])) }
+    let n = 0u64
+    let found = try { std.sys.Fs.list("$root/cache/bloodshot")? } catch { _ => [] }
+    for e in found { if e.name.ends_with(".metallib") { n += 1 }; if e.kind == .Dir { let inner = try { std.sys.Fs.list("$root/cache/bloodshot/${e.name}")? } catch { _ => [] }; for x in inner { if x.name.ends_with(".metallib") { n += 1 } } } }
+    if n == 0 { shade.state = "optional"; if source && chain { shade.act = "install" } else { shade.note = "Install Bloodshot 3D first." } } else { shade.note = "$n prepared" }
+    c.needs_of.push(shade)
+
+    let disk = Need { id: "disk", name: "Free space", why: "Videos, voices and exports are saved on this Mac.", note: "${gb(c.free)} free" }
+    if c.free > 0 && c.free < 3000000000 { disk.state = "broken"; disk.note = "Only ${gb(c.free)} is free, so exports and downloads may fail. Free some space on this Mac." }
+    c.needs_of.push(disk)
+    c.videos = if videos.is_empty() { 0 } else { disk_size([videos.clone()]) }
+    for x in c.needs_of { if x.id != "film" { c.used += x.size } }
+    // What needs the person comes first, so it is never below the fold.
+    let order: Vec<Need> = []
+    for now in [true, false] { for x in c.needs_of { if (x.state != "ready" && x.state != "optional") == now { order.push(x.clone()) } } }
+    c.needs_of = order
+    c
+}
+
+/// The end of an error, led by what a person can do about it.
+fn plain_trouble(why: str) -> str {
+    let low = std.text.ascii_lower_str(why)
+    if low.contains("no space left") { return "The disk is full. Free some space, then try again." }
+    for w in ["resolve host", "connection", "timed out", "network", "dns", "offline"] { if low.contains(w) { return "The download server could not be reached. Check the internet connection, then try again." } }
+    let parts: Vec<str> = []
+    for l in why.split("\n") { parts.push(l.clone()) }
+    "Setup did not finish. Try again. (${parts[parts.len() - 1]})"
+}
+/// `install voice`, `expressive`, `bloodshot` or `shaders`. Doing it again repairs what is there and keeps what is good.
+pub fn install_command(res: str, part: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let root = engines_dir()
+    let want: u64 = match part { "voice" => 3000000000, "expressive" => 5000000000, "bloodshot" => 2000000000, "shaders" => 100000000, _ => fail Trouble { why: "Parts are voice, expressive, bloodshot and shaders." } }
+    let _ = try { std.sys.Fs.make_dir_all(root)?; true } catch { _ => false }
+    let have = free_space(root)
+    if have > 0 && have < want { fail Trouble { why: "This needs about ${gb(want)} of free space while it installs, and ${gb(have)} is free. Free some space, then try again." } }
+    try {
+        match part {
+            "voice" => install_voice(res, root)?
+            "expressive" => {
+                if !is_there("$root/voice/bin/python") { install_voice(res, root)? }
+                tell("Downloading the Expressive voice, about 3.6 GB. This can take a while.")
+                run_tool("$root/voice/bin/python", ["-u", "$res/voice.py", "get-expressive"], root, tool_env(res, []), .Quiet)?
+                mark("$root/models/expressive/.ready-1")
+            }
+            "bloodshot" => install_bloodshot(res, root)?
+            _ => prepare_shaders(res, root)?
+        }
+    } catch { e => fail Trouble { why: if e.why.ends_with("again.") { e.why } else { plain_trouble(e.why) } } }
+    tell_part(1.0, "Ready")
+}
+fn mark(path: str) needs { std.sys.Fs } { let none: [u8] = []; let _ = try { std.sys.Fs.write_atomic(path, none)?; true } catch { _ => false } }
+fn install_voice(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let env = tool_env(res, [])
+    let uv = find_tool(login_path(), "uv")
+    if uv.is_empty() { uv = "$root/uv" }
+    if !is_there(uv) {
+        tell_part(0.02, "Downloading the Python installer")
+        run_tool("/usr/bin/curl", ["-fsSL", "https://astral.sh/uv/install.sh", "-o", "$root/uv-install.sh"], root, env, .Quiet)?
+        run_tool("/bin/sh", ["$root/uv-install.sh"], root, tool_env(res, ["UV_INSTALL_DIR=$root", "UV_NO_MODIFY_PATH=1"]), .Quiet)?
+    }
+    let py = "$root/voice/bin/python"
+    tell_part(0.05, "Preparing Python")
+    if !ask_tool(py, ["--version"], "", env, 30).ok { run_tool(uv, ["venv", "--clear", "--python", "3.11", "$root/voice"], root, env, .Quiet)? }
+    tell_part(0.1, "Downloading the voice parts, about 1.1 GB")
+    let a: Vec<str> = ["pip", "install", "-p", py.clone()]
+    for x in ["kokoro==0.9.4", "chatterbox-tts==0.1.7", "soundfile==0.14.0", "numpy==1.26.4", "setuptools==80.10.2", "pip", "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"] { a.push(x.clone()) }
+    run_tool(uv, a, root, env, .Quiet)?
+    // What the installer leaves behind is over 1 GB.
+    let _ = try { std.sys.Fs.remove_tree("$root/cache/uv")?; true } catch { _ => false }
+    tell_part(0.8, "Downloading the voice, about 330 MB")
+    warm_voice(res)?
+    mark("$root/voice/.ready-2")
+}
+fn install_bloodshot(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    if !ask_tool("/usr/bin/xcode-select", ["-p"], "", [], 10).ok {
+        let _ = ask_tool("/usr/bin/xcode-select", ["--install"], "", [], 10)
+        fail Trouble { why: "macOS is asking to install its Command Line Tools. Accept that, wait until it is done, then try again." }
+    }
+    let dir = "$root/bloodshot"
+    let env = tool_env(res, [])
+    if is_there("$dir/$SHOT_BEFORE") && is_there("$dir/.toolchain") && !is_there("$dir/$SHOT_READY") {
+        tell_part(0.5, "Adding the film engine's files")
+        lay_source(res, dir)?
+        mark("$dir/$SHOT_READY")
+        return
+    }
+    let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+    tell_part(0.05, "Downloading Bloodshot")
+    if !is_there("$dir/.git") {
+        run_tool("/usr/bin/git", ["init", "-q"], dir, env, .Quiet)?
+        run_tool("/usr/bin/git", ["remote", "add", "origin", BLOODSHOT_REPO.clone()], dir, env, .Quiet)?
+    }
+    // Already here when only our own addition is new, so an update works offline.
+    if !ask_tool("/usr/bin/git", ["cat-file", "-e", "${BLOODSHOT_SHA}^{commit}"], dir, env, 30).ok { run_tool("/usr/bin/git", ["fetch", "-q", "--depth", "1", "origin", BLOODSHOT_SHA.clone()], dir, env, .Quiet)? }
+    run_tool("/usr/bin/git", ["checkout", "-q", "--force", BLOODSHOT_SHA.clone()], dir, env, .Quiet)?
+    let _ = try { std.sys.Fs.remove("$dir/.studio-source")?; true } catch { _ => false }
+    lay_source(res, dir)?
+    tell_part(0.2, "Downloading the 3D compiler")
+    run_tool("$dir/scripts/bloodshot", ["setup"], dir, env, .Quiet)?
+    prepare_shaders(res, root)?
+    mark("$dir/$SHOT_READY")
+}
+fn prepare_shaders(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    if !is_there("$root/bloodshot/scripts/bloodshot") { fail Trouble { why: "Install Bloodshot 3D first, then try again." } }
+    tell_part(0.6, "Preparing 3D shaders by building a sample. This takes a few minutes.")
+    run_tool("$root/bloodshot/scripts/bloodshot", ["verify", "copper_relay"], "$root/bloodshot", tool_env(res, []), .Quiet)?
+}
+/// Frees the space of the one part that is a choice.
+pub fn remove_command(part: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Trouble } {
+    if part != "expressive" { fail Trouble { why: "Only the Expressive voice can be removed." } }
+    try { std.sys.Fs.remove_tree("${engines_dir()}/models/expressive")? } catch { _ => fail Trouble { why: "The Expressive voice could not be removed." } }
+    tell("Removed the Expressive voice")
+}

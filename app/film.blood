@@ -1,0 +1,809 @@
+/// The picture side: turns the document into the film file, and keeps the engine open to draw it.
+namespace studio
+
+/// One scene on the timeline, in seconds. `min` is the shortest it can be, because its voice line has to fit.
+pub struct Span { id: str, start: f64, end: f64, min: f64 = 0.5
+    /// `none`, `ok`, `stale` (the words changed since it was recorded) or `missing`.
+    voice: str = "none", voice_file: str = "", voice_at: f64 = 0.0, voice_len: f64 = 0.0 }
+/// An element on screen at the moment shown, in film pixels: what a click can pick.
+@derive(std.Json) pub struct Seen { pub scene: str, pub key: str, pub kind: str, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub full: bool }
+/// What is known about one file. Good until its size or date changes, and kept in `.studio/media.json`.
+@derive(std.Json) pub struct MediaInfo { pub path: str, pub len: u64, pub date: i64, pub ok: bool = false, pub video: bool = false, pub audio: bool = false, pub w: f64 = 0.0, pub h: f64 = 0.0, pub dur: f64 = 0.0 }
+pub struct FilmState {
+    spans: Vec<Span> = [], dur: f64 = 0.0, w: u32 = 1080u32, h: u32 = 1920u32, fps: u32 = 30u32
+    /// The film file as written, and the document revision it was made from.
+    path: str = "", rev: u64 = 0
+    /// Files the project names that are not there, or that can not be used.
+    missing: Vec<str> = []
+    /// What is on screen now, newest answer from the engine.
+    seen: Vec<Seen> = []
+    ready: bool = false, has_pic: bool = false, error: str = ""
+    /// The window image that holds the picture on screen.
+    pic: u32 = PIC
+    /// Said under the picture: no new one is drawn because an export needs the memory, or it is less sharp while it plays.
+    resting: bool = false, small: bool = false
+    /// The project this belongs to.
+    dir: str = ""
+    /// About how many bytes an engine needs for the pictures and videos of the film.
+    weight: f64 = 0.0,
+    /// Goes up when the picture has to be loaded again. A change of sound alone does not count.
+    made: u64 = 0
+    /// The words of each scene's voice line, in film seconds.
+    words: Vec<Vec<FkSaid>> = []
+    media: Vec<MediaInfo> = [], media_new: bool = false
+    /// Files that still have to be looked at with ffmpeg.
+    unknown: Vec<str> = []
+    /// The engine to run. `engine_mark` changes when it, or a file it holds open, was replaced on disk.
+    engine: str = "", engine_date: i64 = 0, swaps: u64 = 0, engine_mark: str = ""
+    /// Whether the project has an engine of its own, and its layouts' code, looked at again when a file changed.
+    own: bool = false, own_code: str = "", own_key: str = ""
+    /// The film file without its sound, as last written, and everything it was made from that can change on disk.
+    body: str = "", whole: str = "", watch: Vec<(str, i64)> = []
+}
+/// The first of the window's images that the engine draws into. `fk_slot` names the others.
+pub const PIC: u32 = 1u32
+const LEAD: f64 = 0.25
+const TAIL: f64 = 0.45
+/// No scene is longer, whatever the file says: an hour.
+const LONGEST: f64 = 3600.0
+/// Above this a film gets one engine at a time.
+const HEAVY: f64 = 500000000.0
+/// The layouts the app's own engine knows.
+fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" | "quote" | "offer" | "cta" => true, _ => false } }
+
+// ---------- the film file: the same fields as `src/studio/film.blood` in the engine
+
+@derive(std.Json) struct FkPair { pub k: str, pub v: str }
+@derive(std.Json) struct FkPlace { pub k: str, pub x: f64, pub y: f64, pub s: f64, pub px: f64, pub py: f64, pub aim: bool }
+@derive(std.Json) struct FkFx {
+    pub opacity: f64, pub turn: f64, pub blur: f64, pub glow: f64, pub shadow: f64, pub round: f64
+    pub exposure: f64, pub contrast: f64, pub saturation: f64, pub warmth: f64, pub tint: f64, pub key: f64, pub key_edge: f64, pub hidden: bool
+}
+@derive(std.Json) struct FkStyle { pub k: str, pub font: str, pub color: str, pub fill: str, pub screen: str, pub blend: str, pub fx: FkFx }
+@derive(std.Json) pub struct FkSaid { pub w: str, pub s: f64, pub e: f64 }
+@derive(std.Json) struct FkScene {
+    pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64, pub media: str, pub media_start: f64, pub captions: bool
+    pub speed: f64, pub freeze: f64, pub transition_len: f64, pub vignette: f64, pub grain: f64
+    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>
+}
+@derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64 }
+@derive(std.Json) struct FkFonts { pub display: str, pub body: str, pub bold: str, pub more: Vec<str> }
+@derive(std.Json) struct FkFile { pub name: str, pub path: str, pub video: bool, pub w: f64, pub h: f64, pub dur: f64 }
+/// `loudness` and `sound` are added as text, because they never change the picture.
+@derive(std.Json) struct FkFilm {
+    pub title: str, pub width: u32, pub height: u32, pub fps: u32, pub dur: f64, pub brand: FkBrand, pub fonts: FkFonts
+    pub captions: bool, pub caption_place: Vec<FkPlace>, pub caption_style: Vec<FkStyle>, pub files: Vec<FkFile>, pub scenes: Vec<FkScene>
+}
+/// A voice recording's own file, `voice/ID.json`.
+@derive(std.Json) struct FkVoice { pub key: str = "", pub text: str = "", pub dur: f64 = 0.0, pub words: Vec<FkSaid> = [] }
+
+// ---------- reading the document without copying it
+
+fn fk_sub(v: std.json.Value, k: str) -> std.json.Value { if v.get_view(k) is .Some(x) { return x.to_owned() }; std.json.Value.Null }
+fn fk_str(v: std.json.Value, k: str) -> str { if v.get_view(k) is .Some(x) { x.as_str() ?? "" } else { "" } }
+fn fk_or(v: std.json.Value, k: str, other: str) -> str { let s = fk_str(v, k); if s.is_empty() { other.clone() } else { s } }
+fn fk_num(v: std.json.Value, k: str, other: f64) -> f64 { if v.get_view(k) is .Some(x) { x.as_f64() ?? other } else { other } }
+fn fk_flag(v: std.json.Value, k: str, other: bool) -> bool { if v.get_view(k) is .Some(x) { x.as_bool() ?? other } else { other } }
+fn fk_has(v: std.json.Value, k: str) -> bool { if v.get_view(k) is .Some(x) { !x.is_null() } else { false } }
+/// A single value as the words a layout shows.
+fn fk_word(v: std.json.Value) -> str { if v.is_null() { "" } else { v.as_str() ?? v.encode() } }
+fn fk_ms(x: f64) -> f64 { (x * 1000.0 + 0.5).to_i64().to_f64() / 1000.0 }
+fn fk_ext(f: str) -> str {
+    let i = f.len()
+    while i > 0 && f.byte(i - 1) != 46u8 && f.byte(i - 1) != 47u8 { i -= 1 }
+    if i == 0 || f.byte(i - 1) != 46u8 { return "" }
+    let b = std.bytes.Bytes.new()
+    for k in i..f.len() { let c = f.byte(k); b.push_byte(if c >= 65u8 && c <= 90u8 { c + 32u8 } else { c }) }
+    b.to_str() ?? ""
+}
+/// `image`, `video`, `audio`, `font`, or nothing.
+pub fn file_kind(f: str) -> str {
+    match fk_ext(f) {
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif" | "heic" | "svg" => "image"
+        "mp4" | "mov" | "m4v" | "webm" => "video"
+        "mp3" | "wav" | "m4a" | "aac" | "ogg" | "flac" | "aif" | "aiff" => "audio"
+        "ttf" | "otf" | "ttc" | "woff" | "woff2" => "font"
+        _ => ""
+    }
+}
+/// A path of the project in full, or nothing when it would leave the project's folder.
+pub fn inside(dir: str, rel: str) -> Option<str> {
+    if rel.is_empty() || rel.starts_with("/") { return .None }
+    for p in rel.split("/") { if p == ".." { return .None } }
+    .Some("$dir/$rel")
+}
+fn fk_words(text: str) -> Vec<str> { let out: Vec<str> = []; for l in text.replace("\t", " ").split("\n") { for w in l.split(" ") { if !w.trim().is_empty() { out.push(w.trim()) } } }; out }
+/// Words shared out over a span by their length: for a line that has no recording yet.
+fn fk_spread(line: str, dur: f64) -> Vec<FkSaid> {
+    let ws = fk_words(line)
+    let total = 0u64
+    for w in ws { for _ in w.chars() { total += 1 }; total += 2 }
+    let out: Vec<FkSaid> = []
+    let t: f64 = 0.0
+    for w in ws {
+        let n = 2u64
+        for _ in w.chars() { n += 1 }
+        let d = dur * n.to_f64() / total.to_f64()
+        out.push(FkSaid { w: w.clone(), s: t, e: t + d * 0.92 })
+        t += d
+    }
+    out
+}
+fn fk_three(x: f64) -> str {
+    let n = (x * 1000.0 + 0.5).to_u64()
+    let part = "${n % 1000}"
+    while part.len() < 3 { part = "0$part" }
+    "${n / 1000}.$part"
+}
+/// Tells whether a recording still says what the scene says, in the voice picked now. `voice/ID.json` holds it as `key`.
+pub fn voice_key(doc: Doc, say: str) -> str {
+    let v = fk_sub(doc.root, "voice")
+    let text = "${fk_or(v, "engine", "fast")}|${fk_or(v, "name", "af_heart")}|${fk_three(fk_num(v, "speed", 1.0))}|${say.trim()}"
+    let h = 0xcbf29ce484222325u64
+    for i in 0..text.len() { h = (h ^ text.byte(i).to_u64()).wrapping_mul(0x100000001b3u64) }
+    let hex = "0123456789abcdef"
+    let out = ""
+    for i in 0..16u64 { let d = (h >> (60 - 4 * i)) & 15; out.push(hex[d..d + 1]) }
+    out
+}
+
+// ---------- what the files are
+
+fn fk_stat(path: str) -> Option<(u64, i64)> needs { std.sys.Fs } { try { let s = std.sys.Fs.stat(path)?; Option.Some((s.len, s.modified.ns)) } catch { _ => Option.None } }
+fn fk_be(b: [u8], at: u64, n: u64) -> u64 { let x = 0u64; for i in 0..n { if at + i < b.len { x = x * 256 + b[at + i].to_u64() } }; x }
+fn fk_le(b: [u8], at: u64, n: u64) -> u64 { let x = 0u64; let i = n; while i > 0 { i -= 1; if at + i < b.len { x = x * 256 + b[at + i].to_u64() } }; x }
+/// The size of a PNG, JPEG, GIF or WebP, read from the file itself. Nothing for any other kind.
+fn fk_picture_size(b: [u8]) -> Option<(u64, u64)> {
+    if b.len < 30 { return .None }
+    if fk_be(b, 0, 4) == 0x89504e47u64 { return .Some((fk_be(b, 16, 4), fk_be(b, 20, 4))) }
+    if fk_be(b, 0, 4) == 0x47494638u64 { return .Some((fk_le(b, 6, 2), fk_le(b, 8, 2))) }
+    if fk_be(b, 0, 4) == 0x52494646u64 && fk_be(b, 8, 4) == 0x57454250u64 {
+        let kind = fk_be(b, 12, 4)
+        if kind == 0x56503858u64 { return .Some((fk_le(b, 24, 3) + 1, fk_le(b, 27, 3) + 1)) }
+        if kind == 0x5650384cu64 { let n = fk_le(b, 21, 4); return .Some(((n & 0x3fff) + 1, ((n >> 14) & 0x3fff) + 1)) }
+        if kind == 0x56503820u64 { return .Some((fk_le(b, 26, 2) & 0x3fff, fk_le(b, 28, 2) & 0x3fff)) }
+        return .None
+    }
+    if fk_be(b, 0, 2) != 0xffd8u64 { return .None }
+    let i = 2u64
+    while i + 9 < b.len {
+        if b[i] != 0xffu8 { i += 1; continue }
+        let m = b[i + 1]
+        if m >= 0xc0u8 && m <= 0xcfu8 && m != 0xc4u8 && m != 0xc8u8 && m != 0xccu8 { return .Some((fk_be(b, i + 7, 2), fk_be(b, i + 5, 2))) }
+        if m == 0xffu8 || m == 0x00u8 || (m >= 0xd0u8 && m <= 0xd9u8) { i += if m == 0xffu8 { 1 } else { 2 } } else { i += 2 + fk_be(b, i + 2, 2) }
+    }
+    .None
+}
+/// True when a font has the tables that letters are drawn from, and none of them runs past the end of the file.
+fn fk_font_whole(b: [u8]) -> bool {
+    let h = fk_be(b, 0, 4)
+    if h == 0x74746366u64 { return b.len > 1000 }
+    if h != 0x00010000u64 && h != 0x4f54544fu64 && h != 0x74727565u64 { return false }
+    let (need, shapes): (u64, u64) = (0, 0)
+    for i in 0..fk_be(b, 4, 2) {
+        let at = 12 + i * 16
+        if at + 16 > b.len || fk_be(b, at + 8, 4) + fk_be(b, at + 12, 4) > b.len { return false }
+        // cmap, head, hhea, hmtx, maxp; then glyf, CFF or CFF2.
+        match fk_be(b, at, 4) { 0x636d6170 | 0x68656164 | 0x68686561 | 0x686d7478 | 0x6d617870 => need += 1, 0x676c7966 | 0x43464620 | 0x43464632 => shapes += 1, _ => {} }
+    }
+    need == 5 && shapes > 0
+}
+/// Fills in what `ffmpeg -i` says about a file.
+fn fk_read_probe(mut m: MediaInfo, said: str) {
+    let turned = false
+    for l in said.lines() {
+        let x = l.trim()
+        if x.starts_with("Duration: ") {
+            let p = x.replace("Duration: ", "").replace(",", ":").split(":")
+            if p.len() >= 3 { m.dur = (std.num.parse_f64(p[0]) ?? 0.0) * 3600.0 + (std.num.parse_f64(p[1]) ?? 0.0) * 60.0 + (std.num.parse_f64(p[2]) ?? 0.0) }
+        }
+        if x.starts_with("Stream #") && x.contains("Audio:") { m.audio = true; m.ok = true }
+        if x.starts_with("Stream #") && x.contains("Video:") && m.w == 0.0 {
+            for q in x.split(" ") {
+                let d = q.replace(",", "").split("x")
+                if d.len() != 2 { continue }
+                let (w, h): (f64, f64) = (std.num.parse_f64(d[0]) ?? 0.0, std.num.parse_f64(d[1]) ?? 0.0)
+                if w >= 2.0 && h >= 2.0 { m.w = w; m.h = h; m.ok = true; break }
+            }
+        }
+        // A phone writes its films lying down, with a note to turn them.
+        if x.contains("rotation of 90") || x.contains("rotation of -90") { turned = true }
+    }
+    if turned { let w = m.w; m.w = m.h; m.h = w }
+}
+fn fk_probe_start(res: str, path: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
+    let cmd = std.sys.command("$res/bin/ffmpeg")
+    cmd.args = ["-hide_banner", "-nostdin", "-i", path.clone()]
+    try { Option.Some(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true })?) } catch { _ => Option.None }
+}
+fn fk_note(mut s: FilmState, move m: MediaInfo) {
+    s.media_new = true
+    for i in 0..s.media.len() { if s.media[i].path == m.path { s.swaps += 1; s.media[i] = move m; return } }
+    s.media.push(move m)
+}
+/// What is known about a file, or nothing when it is not there. A video ffmpeg has not seen yet goes on the `unknown`
+/// list, unless `wait` is set: then this waits for the answer.
+fn fk_media(mut s: FilmState, res: str, path: str, wait: bool) -> Option<MediaInfo> needs { std.sys.Fs, std.sys.Process } {
+    let Some(st) = fk_stat(path) else { s.watch.push((path.clone(), 0)); return .None }
+    s.watch.push((path.clone(), st.1))
+    for m in s.media { if m.path == path && m.len == st.0 && m.date == st.1 { return .Some(m.clone()) } }
+    let kind = file_kind(path)
+    let m = MediaInfo { path: path.clone(), len: st.0, date: st.1, video: kind == "video" }
+    if kind == "image" || kind == "font" {
+        let b = std.bytes.Bytes.new()
+        let _ = try { std.sys.Fs.read_into(path, mut b)?; true } catch { _ => false }
+        if kind == "font" { m.ok = fk_font_whole(b.view_of()); fk_note(mut s, m.clone()); return .Some(move m) }
+        if fk_picture_size(b.view_of()) is .Some(d) { m.ok = d.0 > 0 && d.1 > 0; m.w = d.0.to_f64(); m.h = d.1.to_f64(); fk_note(mut s, m.clone()); return .Some(move m) }
+    }
+    if !wait { if !s.unknown.contains(path) { s.unknown.push(path.clone()) }; return .Some(move m) }
+    let said = std.bytes.Bytes.new()
+    let .Some(kid) = fk_probe_start(res, path) else { return .Some(move m) }
+    loop { let n = try { kid.read_stdout_within(mut said, 10000000000)? } catch { _ => 0 }; if n == 0 { break } }
+    kid.abort()
+    fk_read_probe(mut m, said.to_str() ?? "")
+    fk_note(mut s, m.clone())
+    .Some(move m)
+}
+
+// ---------- fonts
+
+/// The files of a font that comes with the app: for titles, for text and for bold text.
+fn fk_builtin(res: str, name: str) -> Option<(str, str, str)> {
+    let f = match name {
+        "Bricolage Grotesque" => ("BricolageGrotesque-ExtraBold", "BricolageGrotesque-ExtraBold", "BricolageGrotesque-ExtraBold")
+        "DM Sans" => ("DMSans-Bold", "DMSans-Medium", "DMSans-Bold")
+        "Hind Siliguri" => ("HindSiliguri-Bold", "HindSiliguri-Medium", "HindSiliguri-Bold")
+        "Gloock" => ("Gloock-Regular", "Gloock-Regular", "Gloock-Regular")
+        _ => return Option.None
+    }
+    .Some(("$res/fonts/${f.0}.ttf", "$res/fonts/${f.1}.ttf", "$res/fonts/${f.2}.ttf"))
+}
+/// The files of a font the person picked: a name from the list above, or a file of the project. Nothing, and a line in
+/// `missing`, when it can not be used.
+fn fk_font(mut s: FilmState, res: str, dir: str, place: str, font: str) -> Option<(str, str, str)> needs { std.sys.Fs, std.sys.Process } {
+    if font.is_empty() { return .None }
+    if fk_builtin(res, font) is .Some(f) { return .Some(f.clone()) }
+    let Some(path) = inside(dir, font) else { s.missing.push("$place: the font \"$font\" is not in this project"); return .None }
+    let Some(m) = fk_media(mut s, res, path, true) else { s.missing.push("$place: \"$font\" not found"); return .None }
+    if !m.ok { s.missing.push("$place: the font \"$font\" is damaged or not a TTF or OTF file, so another font is shown"); return .None }
+    // Bold text takes the bold file of the same family when the person added that too.
+    let bold = path.clone()
+    for w in ["-Regular.", "-Medium.", "-Light.", "-Book."] { if path.contains(w) { let b = path.replace(w, "-Bold."); if fk_stat(b) is .Some(_) { bold = b; break } } }
+    .Some((path.clone(), path.clone(), bold))
+}
+
+// ---------- scenes
+
+fn fk_places(v: std.json.Value) -> Vec<FkPlace> {
+    let out: Vec<FkPlace> = []
+    match v {
+        .Object { keys, values } => for i in 0..keys.len() {
+            let p = values[i].clone()
+            if !p.is_object() { continue }
+            out.push(FkPlace { k: keys[i].clone(), x: fk_num(p, "x", 0.0), y: fk_num(p, "y", 0.0), s: fk_num(p, "s", 1.0), px: fk_num(p, "px", 50.0), py: fk_num(p, "py", 50.0), aim: fk_has(p, "px") || fk_has(p, "py") })
+        }
+        _ => {}
+    }
+    out
+}
+fn fk_styles(mut s: FilmState, res: str, dir: str, place: str, v: std.json.Value, mut more: Vec<str>) -> Vec<FkStyle> needs { std.sys.Fs, std.sys.Process } {
+    let out: Vec<FkStyle> = []
+    match v {
+        .Object { keys, values } => for i in 0..keys.len() {
+            let x = values[i].clone()
+            if !x.is_object() { continue }
+            let font = ""
+            if fk_font(mut s, res, dir, place, fk_str(x, "font")) is .Some(f) {
+                font = f.0.clone()
+                if !more.contains(font) && more.len() < 200 { more.push(font.clone()) }
+            }
+            out.push(FkStyle { k: keys[i].clone(), font, color: fk_str(x, "color"), fill: fk_str(x, "fill"), screen: fk_str(x, "screen"), blend: fk_str(x, "blend"), fx: FkFx {
+                opacity: fk_num(x, "opacity", 1.0), turn: fk_num(x, "turn", 0.0), blur: fk_num(x, "blur", 0.0), glow: fk_num(x, "glow", 0.0), shadow: fk_num(x, "shadow", 0.0), round: fk_num(x, "round", 0.0)
+                exposure: fk_num(x, "exposure", 0.0), contrast: fk_num(x, "contrast", 1.0), saturation: fk_num(x, "saturation", 1.0), warmth: fk_num(x, "warmth", 0.0), tint: fk_num(x, "tint", 0.0)
+                key: fk_num(x, "key", 0.0), key_edge: fk_num(x, "key_edge", 0.2), hidden: fk_flag(x, "hidden", false)
+            } })
+        }
+        _ => {}
+    }
+    out
+}
+fn fk_pairs(v: std.json.Value, path: str, mut out: Vec<FkPair>) {
+    match v {
+        .Object { keys, values } => for i in 0..keys.len() { fk_pairs(values[i], if path.is_empty() { keys[i].clone() } else { "$path.${keys[i]}" }, mut out) }
+        .List { items } => for i in 0..items.len() { fk_pairs(items[i], if path.is_empty() { "$i" } else { "$path.$i" }, mut out) }
+        .Null => {}
+        _ => out.push(FkPair { k: path.clone(), v: fk_word(v) })
+    }
+}
+/// Adds a picture or video to the film's files. `place` is who asks for it, for the message when it is not there.
+fn fk_file(mut s: FilmState, res: str, dir: str, place: str, rel: str, wait: bool, mut files: Vec<FkFile>) needs { std.sys.Fs, std.sys.Process } {
+    if rel.is_empty() { return }
+    for f in files { if f.name == rel { return } }
+    let Some(path) = inside(dir, rel) else { s.missing.push("$place: \"$rel\" is not in this project"); return }
+    let Some(m) = fk_media(mut s, res, path, wait) else { s.missing.push("$place: \"$rel\" not found"); return }
+    if m.ok && fk_ext(rel) != "webm" { files.push(FkFile { name: rel.clone(), path, video: m.video, w: m.w, h: m.h, dur: m.dur }) }
+    else if !s.unknown.contains(path) { s.missing.push("$place: \"$rel\" can not be shown. Use a PNG, JPG, WebP, MP4 or MOV file.") }
+}
+/// Music and effects do not go in the film's files, but one that is gone has to be told, and seen when it changes.
+fn fk_heard(mut s: FilmState, dir: str, place: str, rel: str) needs { std.sys.Fs } {
+    if rel.is_empty() { return }
+    let at = if inside(dir, rel) is .Some(path) { let x = fk_stat(path); s.watch.push((path.clone(), if x is .Some(y) { y.1 } else { 0 })); x is .Some(_) } else { false }
+    if !at { s.missing.push("$place: \"$rel\" not found") }
+}
+/// Where the scene's voice line is, and its words from the start of the recording.
+fn fk_voice(mut s: FilmState, res: str, dir: str, doc: Doc, sc: std.json.Value, wait: bool) -> (Span, Vec<FkSaid>) needs { std.sys.Fs, std.sys.Process } {
+    let id = fk_str(sc, "id")
+    let say: str = fk_str(sc, "say").trim()
+    let o = Span { id: id.clone(), start: 0.0, end: 0.0 }
+    let own = fk_str(sc, "voiceFile")
+    if !own.is_empty() {
+        if inside(dir, own) is .Some(path) { if fk_media(mut s, res, path, wait) is .Some(m) { return (Span { voice: "ok", voice_file: own.clone(), voice_len: m.dur, ..o }, fk_spread(say, m.dur)) } }
+        s.missing.push("$id: \"$own\" not found")
+    }
+    if say.is_empty() { return (move o, []) }
+    let (json, wav) = ("$dir/voice/$id.json", "$dir/voice/$id.wav")
+    let (at, there) = (fk_stat(json), fk_stat(wav))
+    s.watch.push((json.clone(), if at is .Some(x) { x.1 } else { 0 }))
+    s.watch.push((wav, if there is .Some(x) { x.1 } else { 0 }))
+    if at is .None || there is .None { return (Span { voice: "missing", ..o }, []) }
+    let r = try { std.json.decode<FkVoice>(std.sys.Fs.read_text(json)?)? } catch { _ => return (Span { voice: "missing", ..o }, []) }
+    let state = if r.key == voice_key(doc, say) { "ok" } else { "stale" }
+    let words = if r.words.len() == 0 { fk_spread(r.text, r.dur) } else { r.words.clone() }
+    (Span { voice: state, voice_file: "voice/$id.wav", voice_len: r.dur, ..o }, words)
+}
+/// The width and height of a format, in pixels.
+pub fn film_size(format: str) -> (u32, u32) { match format { "4:5" => (1080u32, 1350u32), "1:1" => (1080u32, 1080u32), "16:9" => (1920u32, 1080u32), _ => (1080u32, 1920u32) } }
+
+/// `old` is what is known already. With `wait`, new videos are looked at before this returns.
+fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> FilmState needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let s = move old
+    if s.dir != dir {
+        s = FilmState { dir: dir.clone(), path: "$dir/.studio/film.json" }
+        s.media = try { std.json.decode<Vec<MediaInfo>>(std.sys.Fs.read_text("$dir/.studio/media.json")?)? } catch { _ => [] }
+    }
+    s.rev = doc.rev; s.spans = []; s.words = []; s.missing = []; s.unknown = []; s.watch = []
+    fk_engine(mut s, res, dir)
+    let brand = fk_sub(doc.root, "brand")
+    let caps = fk_sub(doc.root, "captions")
+    let size = film_size(fk_str(doc.root, "format"))
+    s.w = size.0; s.h = size.1
+    s.fps = std.num.clamp<f64>(fk_num(doc.root, "fps", 30.0), 10.0, 60.0).to_u32()
+    let files: Vec<FkFile> = []
+    let more: Vec<str> = []
+    let scenes: Vec<FkScene> = []
+    let all = fk_sub(doc.root, "scenes")
+    let usual = fk_or(doc.root, "transition", "fade")
+    let t: f64 = 0.0
+    match all {
+        .List { items } => for i in 0..items.len() {
+            let sc = items[i].clone()
+            let id = fk_str(sc, "id")
+            if id.is_empty() { continue }
+            // The voice line has to fit, with a breath before and after.
+            let (span, said) = fk_voice(mut s, res, dir, doc, sc, wait)
+            let say = fk_str(sc, "say")
+            let need: f64 = if span.voice_file.is_empty() { 0.0 } else { LEAD + span.voice_len + TAIL }
+            let usual_len: f64 = if say.trim().is_empty() { 3.0 } else { LEAD + fk_words(say).len().to_f64() * 0.36 + 0.4 + TAIL }
+            let dur = std.num.clamp<f64>(if fk_has(sc, "duration") { std.num.max<f64>(fk_num(sc, "duration", usual_len), need) } else if need > 0.0 { need } else { usual_len }, 0.5, LONGEST)
+            if span.voice_file.is_empty() && !say.trim().is_empty() { said = fk_spread(say, std.num.max<f64>(dur - LEAD - TAIL, 0.2)) }
+            let at = t + LEAD
+            for w in mut said { w.s = fk_ms(at + w.s); w.e = fk_ms(at + w.e) }
+            span.start = fk_ms(t); span.end = fk_ms(t + dur); span.min = fk_ms(std.num.max<f64>(need, 0.5)); span.voice_at = fk_ms(at)
+            let media = fk_str(sc, "media")
+            fk_file(mut s, res, dir, id, media, wait, mut files)
+            match fk_sub(sc, "sounds") { .List { items } => for k in 0..items.len() { fk_heard(mut s, dir, "$id sound", fk_str(items[k], "file")) }, _ => {} }
+            let text: Vec<FkPair> = []
+            fk_pairs(fk_sub(sc, "text"), "", mut text)
+            let data: Vec<FkPair> = []
+            fk_pairs(fk_sub(sc, "data"), "", mut data)
+            for d in data { if d.v.starts_with("assets/") { let k = file_kind(d.v); if k == "image" || k == "video" { fk_file(mut s, res, dir, id, d.v, wait, mut files) } } }
+            let lines: Vec<str> = []
+            match fk_sub(sc, "items") { .List { items } => for k in 0..items.len() { lines.push(fk_word(items[k])) }, _ => {} }
+            let style = fk_styles(mut s, res, dir, id, fk_sub(sc, "fx"), mut more)
+            let layout = fk_or(sc, "layout", "title")
+            if !fk_built_in(layout) {
+                if !s.own_code.contains("\"$layout\"") { s.missing.push("$id: the layout \"$layout\" is not in scenes.blood") }
+                else if !s.own { s.missing.push("$id: the layout \"$layout\" is not built yet") }
+            }
+            scenes.push(FkScene {
+                id, layout, transition: fk_or(sc, "transition", usual), start: span.start, end: span.end
+                media, media_start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), captions: fk_flag(sc, "captions", true)
+                speed: std.num.clamp<f64>(fk_num(sc, "speed", 1.0), 0.05, 20.0), freeze: fk_num(sc, "freeze", -1.0), transition_len: std.num.clamp<f64>(fk_num(sc, "transitionLen", 0.45), 0.05, 3.0)
+                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone()
+            })
+            s.words.push(said)
+            s.spans.push(span)
+            t += dur
+        }
+        _ => {}
+    }
+    s.dur = fk_ms(t)
+    let logo = fk_str(brand, "logo")
+    fk_file(mut s, res, dir, "logo", logo, wait, mut files)
+    fk_heard(mut s, dir, "music", fk_str(fk_sub(doc.root, "music"), "file"))
+    s.weight = 0.0
+    for f in files { s.weight += f.w * f.h * (if f.video { 42.0 } else { 8.0 }) }
+    let title_font = fk_or(brand, "font", "Bricolage Grotesque")
+    let display = if fk_font(mut s, res, dir, "title font", title_font) is .Some(f) { f.0.clone() } else { "$res/fonts/BricolageGrotesque-ExtraBold.ttf" }
+    let (body, bold) = if fk_font(mut s, res, dir, "text font", fk_or(brand, "bodyFont", "DM Sans")) is .Some(f) { (f.1.clone(), f.2.clone()) } else { ("$res/fonts/DMSans-Medium.ttf", "$res/fonts/DMSans-Bold.ttf") }
+    let caption_style = fk_styles(mut s, res, dir, "captions", fk_sub(caps, "fx"), mut more)
+    let film = FkFilm {
+        title: fk_str(doc.root, "name"), width: s.w, height: s.h, fps: s.fps, dur: s.dur
+        // The app's own title font is drawn for letters a little closer together. Other fonts keep the spacing they came with.
+        brand: FkBrand { background: fk_or(brand, "background", "#f6f1e7"), text: fk_or(brand, "text", "#1d1b18"), accent: fk_or(brand, "accent", "#e4572e"), on_accent: "", logo, tracking: fk_num(brand, "tracking", if display.ends_with("/BricolageGrotesque-ExtraBold.ttf") { -0.03 } else { 0.0 }) }
+        fonts: FkFonts { display, body, bold, more }
+        captions: fk_flag(caps, "on", true), caption_place: fk_places(fk_sub(caps, "place")), caption_style, files, scenes
+    }
+    let text = std.json.encode(film)
+    let sound = sound_pieces(res, dir, doc, s.spans)
+    let loud = std.num.clamp<f64>(fk_num(fk_sub(doc.root, "mix"), "loudness", -14.0), -30.0, -8.0)
+    let whole = "${text[0..text.len() - 1]},\"loudness\":${std.json.encode(loud)},\"sound\":${if sound.is_empty() { "[]" } else { sound }}}"
+    if whole != s.whole {
+        let _ = try { std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }
+        let kept = try { std.sys.Fs.write_atomic(s.path, std.bytes.of_str(whole).view_of())?; true } catch { _ => false }
+        if !kept { s.error = "The film file could not be saved in ${dir}/.studio. Check that the disk is not full."; return s }
+        s.whole = whole
+        if s.error.starts_with("The film file could") { s.error = "" }
+    }
+    if text != s.body { s.body = text; s.made += 1; s.ready = false; s.error = "" }
+    // The engine keeps files open by their path, so a new file under an old name needs a new engine.
+    s.engine_mark = "${s.engine}|${s.engine_date}|${s.swaps}"
+    if s.media_new { s.media_new = false; let _ = try { std.sys.Fs.write_atomic("$dir/.studio/media.json", std.bytes.of_str(std.json.encode(s.media)).view_of())?; true } catch { _ => false } }
+    s
+}
+/// Picks the engine: the project's own when it has layouts of its own, or the one that came with the app.
+fn fk_engine(mut s: FilmState, res: str, dir: str) needs { std.sys.Fs } {
+    let (usual, own, code) = ("$res/bin/film", "$dir/.studio/film/film", "$dir/scenes.blood")
+    let dates: Vec<i64> = []
+    for f in [usual.clone(), own.clone(), code] { let at: i64 = if fk_stat(f) is .Some(x) { x.1 } else { 0 }; dates.push(at); s.watch.push((f.clone(), at)) }
+    let key = "${dates[1]}|${dates[2]}"
+    if key != s.own_key { s.own_key = key; s.own_code = layouts_code(res, dir); s.own = own_engine(res, dir) }
+    s.engine = if s.own { own } else { usual }
+    s.engine_date = if s.own { dates[1] } else { dates[0] }
+}
+/// Writes the film file when the document changed. False when it could not be made; `a.film.error` says why.
+/// Quick enough for every step of a slider: a file is only looked at again when it changed.
+pub fn build_film(mut a: App) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.dir.is_empty() || a.doc.root.is_null() { return false }
+    let old = std.mem.replace(mut a.film, FilmState {})
+    a.film = fk_make(a.res, a.dir, a.doc, move old, false)
+    a.dirty = true
+    a.film.error.is_empty()
+}
+/// Works out the timeline and writes the film file. Needs no window, so commands use it too.
+pub fn make_film(res: str, dir: str, doc: Doc) -> FilmState needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } { fk_make(res, dir, doc, FilmState {}, true) }
+
+// ---------- the running engine
+
+/// Pictures kept ready while it plays: a quarter of a second, because the first picture of a scene with a large photo or a
+/// video takes that long. One more window image than that is in use, the one on screen; each is about 3 MB.
+const AHEAD: u64 = 8
+/// Questions on their way at once, so that a jump does not wait for many old answers.
+const ASKED: u64 = 3
+/// The window's images for the picture. Those in between belong to the 3D panel.
+fn fk_slot(i: u64) -> u32 { if i == 0 { PIC } else { 6u32 + i.to_u32() } }
+/// A question on its way to the engine. `era` tells whether its picture is still wanted when it arrives; a `loose` one is
+/// shown at once in any case, so the picture keeps moving under a drag on a slow Mac.
+struct FilmAsk { what: str, frame: i64 = -1, era: u64 = 0, loose: bool = false, at: u64 }
+/// The engine, kept open on one film file at one picture size. It answers in the order it was asked.
+struct FilmKid {
+    io: std.sys.IoChild, short: u32, w: u32, h: u32
+    /// The film it was told to load last, `a.film.made`, and whether it refused that film.
+    made: u64, refused: bool = false
+    asked: Vec<FilmAsk> = [], got: std.bytes.Bytes = std.bytes.Bytes.new(), head: u64 = 0, reply: FkReply = FkReply {}
+    drawn: u64 = 0, last: u64 = 0
+    /// How long a picture takes, evened out, in nanoseconds.
+    pace: f64 = 0.0
+}
+@derive(std.Json) struct FkReply { pub ok: bool = false, pub bytes: u64 = 0, pub w: u64 = 0, pub h: u64 = 0, pub error: str = "", pub seen: Vec<Seen> = [] }
+struct FilmProbe { io: std.sys.IoChild, path: str, got: std.bytes.Bytes = std.bytes.Bytes.new() }
+/// Keeps the picture at the playhead: call `follow` on every turn of the main loop, and `close` at the end.
+///
+/// The picture is drawn at the size it has on screen, so it is as sharp as the screen and costs no more than that. While it
+/// plays, the next pictures are asked for early and wait as images of the window; a jump or an edit throws them away.
+pub struct FilmLink {
+    /// `next` draws at another size; it takes the place of `kid` with its first picture.
+    kid: Option<FilmKid>, next: Option<FilmKid>, probe: Option<FilmProbe>
+    /// Pictures that are drawn but not due yet: frame and window image.
+    ready: Vec<(i64, u32)> = [], era: u64 = 0
+    /// The frame on screen, the last one asked for, the one whose elements are known, and the one wanted at the last turn.
+    shown: i64 = -1, sent: i64 = -1, seen: i64 = -1, want: i64 = 0
+    /// The size wanted, and since when; and since when nothing has changed.
+    short: u32 = 0u32, short_at: u64 = 0, still: u64 = 0
+    dir: str = "", mark: str = "", made: u64 = 0, looked: u64 = 0
+    /// After a crash the engine starts again a little later each time, and after a few waits for the next edit.
+    tries: u64 = 0, retry_at: u64 = 0
+    /// Playing was late, so playing uses a smaller picture until the Mac has had a rest.
+    slow: bool = false, slow_at: u64 = 0, late: u64 = 0
+    edited_at: u64 = 0, reload_ns: u64 = 0
+}
+pub fn FilmLink.none() -> FilmLink { FilmLink { kid: .None, next: .None, probe: .None } }
+fn fk_end(move k: Option<FilmKid>) needs { std.sys.Process } { match move k { .Some(x) => { let FilmKid { io, .. } = move x; io.abort() }, .None => {} } }
+fn fk_end_probe(move p: Option<FilmProbe>) needs { std.sys.Process } { match move p { .Some(x) => { let FilmProbe { io, .. } = move x; io.abort() }, .None => {} } }
+/// Ends the engine and, with it, everything it holds in memory. The last picture stays on screen.
+fn FilmLink.stop(mut l: FilmLink) needs { std.sys.Process } {
+    fk_end(std.mem.replace(mut l.kid, Option.None))
+    fk_end(std.mem.replace(mut l.next, Option.None))
+    l.jump()
+}
+pub fn FilmLink.close(move l: FilmLink) needs { std.sys.Process } {
+    let FilmLink { kid, next, probe, .. } = move l
+    fk_end(move kid)
+    fk_end(move next)
+    fk_end_probe(move probe)
+}
+/// What was asked for early is of no use any more.
+fn FilmLink.jump(mut l: FilmLink) { l.era += 1; l.ready = []; l.sent = -1 }
+fn FilmLink.asking(l: FilmLink) -> bool { if l.kid is .Some(k) { k.asked.len() > 0 } else { false } }
+/// How long the main loop may wait for the person, in milliseconds: until the next picture is due or may have arrived.
+pub fn FilmLink.rest(l: FilmLink, a: App) -> u64 {
+    if l.asking() || l.next is .Some(_) { return 2 }
+    if !a.playing { return if l.probe is .Some(_) { 4 } else { 16 } }
+    let at = a.t * a.film.fps.to_f64()
+    std.num.clamp<f64>((1.0 - (at - at.to_i64().to_f64())) * 1000.0 / a.film.fps.to_f64(), 1.0, 8.0).to_u64()
+}
+/// Milliseconds for one picture while it runs, and from the last edit to its picture.
+pub fn FilmLink.timing(l: FilmLink) -> (f64, f64) { (if l.kid is .Some(k) { k.pace / 1000000.0 } else { 0.0 }, l.reload_ns.to_f64() / 1000000.0) }
+/// The short side of the picture as it is on screen, in pixels.
+fn fk_short(a: App, sh: ui.Window, small: bool) -> u32 needs { ui.WindowHost } {
+    let side = std.num.min<u32>(a.film.w, a.film.h).to_f32()
+    let px = sh.pixel_size()
+    let scale: f32 = if px.w > 0u32 && a.w > 1.0 { px.w.to_f32() / a.w } else { 2.0 }
+    let now = std.num.clamp<f32>(a.stage_view().k * scale * side, 240.0, side)
+    (now * (if small { 0.6f32 } else { 1.0 }) / 2.0 + 0.5).to_u32() * 2
+}
+/// One turn. Never waits for the engine: it takes what has arrived, shows what is due, and asks for what is needed next.
+pub fn FilmLink.follow(mut l: FilmLink, mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if l.dir != a.dir {
+        l.stop()
+        fk_end_probe(std.mem.replace(mut l.probe, Option.None))
+        l.dir = a.dir.clone(); l.mark = ""; l.made = 0; l.tries = 0; l.retry_at = 0; l.slow = false; l.late = 0; l.shown = -1; l.seen = -1
+        if a.dir.is_empty() { a.film = FilmState {} }
+    }
+    if a.dir.is_empty() || a.film.dir != a.dir { return }
+    let now = std.sys.Clock.now()
+    if now > l.looked + 500000000 {
+        l.looked = now
+        let moved = false
+        for w in a.film.watch { let at: i64 = if fk_stat(w.0) is .Some(s) { s.1 } else { 0 }; if at != w.1 { moved = true; break } }
+        if moved { let _ = build_film(mut a) }
+    }
+    l.probe_turn(mut a)
+    if a.film.made == 0 || a.film.spans.len() == 0 { if a.film.has_pic { a.film.has_pic = false; a.film.seen = []; a.dirty = true }; return }
+    if l.made != a.film.made { l.made = a.film.made; l.tries = 0; l.retry_at = 0; l.still = now; if l.edited_at == 0 { l.edited_at = now } }
+    if l.mark != a.film.engine_mark { l.stop(); l.mark = a.film.engine_mark.clone(); l.tries = 0; l.retry_at = 0 }
+    // The Mac may only have been busy: after a rest, playing starts at full size again.
+    if l.slow && !a.playing && now > l.slow_at + 30000000000 { l.slow = false; l.late = 0 }
+    let last = std.num.max<i64>((a.film.dur * a.film.fps.to_f64() + 0.5).to_i64() - 1, 0)
+    let want = std.num.clamp<i64>((a.t * a.film.fps.to_f64() + 0.001).to_i64(), 0, last)
+    if want < l.want || want > l.want + a.film.fps.to_i64() / 3 { l.jump() }
+    if want != l.want || a.playing { l.still = now }
+    l.want = want
+    let heavy = a.film.weight > HEAVY
+    // An export needs the memory more than a picture that stands still, and more than any picture of a heavy film.
+    let out = a.busy("export")
+    if out && l.kid is .Some(_) && a.film.has_pic && (heavy || (!l.asking() && now > l.still + 1000000000)) { l.stop() }
+    let resting = out && l.kid is .None && a.film.has_pic && (heavy || (l.shown == want && l.made_shown(a)))
+    let small = l.slow && a.playing
+    if resting != a.film.resting || small != a.film.small { a.film.resting = resting; a.film.small = small; a.dirty = true }
+    let short = fk_short(a, sh, small)
+    if short != l.short { l.short = short; l.short_at = now }
+    if !resting && now >= l.retry_at && l.next is .None {
+        // A window that is being sized settles first. Playing on a slow Mac cannot wait.
+        let other = if l.kid is .Some(k) { k.short != short && (l.slow || now > l.short_at + 250000000) } else { true }
+        // Two engines on a film with large pictures or videos would hold them all twice.
+        if other && heavy { l.stop() }
+        if other { fk_end(std.mem.replace(mut l.next, fk_start(a, short, want, now))); if l.next is .None { l.crash(mut a, "The film engine is missing or can not run. Open System to repair it.") } }
+    }
+    let until = now + 4000000
+    if std.mem.replace(mut l.next, Option.None) is .Some(k) {
+        let k = l.listen(mut a, mut sh, move k, until, true)
+        if k is .Some(x) && x.drawn > 0 { fk_end(std.mem.replace(mut l.kid, move k)); l.jump() } else { fk_end(std.mem.replace(mut l.next, move k)) }
+    }
+    let .Some(k) = std.mem.replace(mut l.kid, Option.None) else { return }
+    let .Some(k) = l.listen(mut a, mut sh, move k, until, false) else { return }
+    l.show(mut a)
+    if !l.ask(a, mut k, last, std.sys.Clock.now()) { fk_end(.Some(move k)); l.crash(mut a, "The picture stopped."); return }
+    fk_end(std.mem.replace(mut l.kid, .Some(move k)))
+}
+/// Whether the picture on screen is of the film as it is now.
+fn FilmLink.made_shown(l: FilmLink, a: App) -> bool { l.edited_at == 0 && l.made == a.film.made }
+/// Looks at new videos one at a time, then writes the film file again.
+fn FilmLink.probe_turn(mut l: FilmLink, mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let .Some(p) = std.mem.replace(mut l.probe, Option.None) else {
+        if a.film.unknown.len() > 0 { let path = a.film.unknown[0].clone(); if fk_probe_start(a.res, path) is .Some(io) { fk_end_probe(std.mem.replace(mut l.probe, .Some(FilmProbe { io: move io, path }))) } }
+        return
+    }
+    loop {
+        let n: i64 = try { p.io.read_stdout_within(mut p.got, 0)?.to_i64() } catch { e => if e.kind == std.sys.IoKind.TimedOut { -1 } else { 0 } }
+        if n > 0 { continue }
+        if n < 0 { fk_end_probe(std.mem.replace(mut l.probe, .Some(move p))); return }
+        break
+    }
+    let FilmProbe { io, path, got } = move p
+    io.abort()
+    if fk_stat(path) is .Some(st) {
+        let m = MediaInfo { path: path.clone(), len: st.0, date: st.1, video: file_kind(path) == "video" }
+        fk_read_probe(mut m, got.to_str() ?? "")
+        fk_note(mut a.film, move m)
+    }
+    let _ = build_film(mut a)
+}
+/// Starts an engine and asks it for its first picture.
+fn fk_start(a: App, short: u32, frame: i64, now: u64) -> Option<FilmKid> needs { std.sys.Process } {
+    let cmd = std.sys.command(a.film.engine)
+    cmd.args = [a.film.path.clone(), "--short", "$short", "--live"]
+    let io = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })? } catch { _ => return Option.None }
+    let k = short.to_f64() / std.num.min<u32>(a.film.w, a.film.h).to_f64()
+    let kid = FilmKid { io: move io, short, made: a.film.made, w: (a.film.w.to_f64() * k / 2.0 + 0.5).to_u32() * 2, h: (a.film.h.to_f64() * k / 2.0 + 0.5).to_u32() * 2 }
+    let _ = kid.ask(FilmAsk { what: "frame", frame, loose: true, at: now }, a.film.fps)
+    .Some(move kid)
+}
+/// The engine ended or can not start: say why, and try again later, but not for ever.
+fn FilmLink.crash(mut l: FilmLink, mut a: App, why: str) {
+    l.tries += 1
+    let again = l.tries < 4
+    l.retry_at = if again { a.now + l.tries * l.tries * 1000000000 } else { std.u64.MAX }
+    a.film.error = "$why${if again { " Trying again." } else { " Change something in the video to try again." }}"
+    a.film.ready = false
+    a.dirty = true
+}
+/// A font the engine can not open after all is left out from now on, so that one file never stops the whole film.
+/// True when that is what happened: the film is then written again with another font.
+fn fk_drop_font(mut a: App, raw: str) -> bool {
+    let at = try { std.text.find(raw, "cannot open the font ")? + 21 } catch { _ => return false }
+    let rest: str = raw[at..raw.len()].clone()
+    let path: str = rest.split("\n")[0].trim().clone()
+    for i in 0..a.film.media.len() {
+        if a.film.media[i].path != path || !a.film.media[i].ok { continue }
+        a.film.media[i].ok = false
+        a.film.media_new = true
+        a.film.rev = std.u64.MAX
+        a.dirty = true
+        return true
+    }
+    false
+}
+/// The engine's own words as a sentence for the person.
+fn fk_why(raw: str) -> str {
+    let s = raw.trim()
+    if s.starts_with("error: ") { s = s[7..s.len()].clone() }
+    if s.is_empty() { return "The picture stopped." }
+    if s.contains("triangle") || s.contains("draw(s)") { return "A font here is too finely drawn for this much text. Pick another font or use fewer words." }
+    "The picture could not be drawn: $s."
+}
+fn FilmKid.ask(mut k: FilmKid, move q: FilmAsk, fps: u32) -> bool {
+    // A little past the start of the frame, so rounding never lands on the one before.
+    let ms = (std.num.max<i64>(q.frame, 0).to_f64() + 0.1) * 1000.0 / fps.to_f64()
+    let line = if q.what == "load" { "{\"cmd\":\"load\"}\n" } else { "{\"cmd\":\"${q.what}\",\"ms\":${std.json.encode(ms)}}\n" }
+    k.asked.push(move q)
+    try { k.io.write_all(std.bytes.of_str(line).view_of())?; true } catch { _ => false }
+}
+/// Takes what has arrived. `.Some(true)` when an answer is complete, `.None` when the engine has ended.
+fn FilmKid.take(mut k: FilmKid, until: u64) -> Option<bool> needs { std.sys.Clock } {
+    loop {
+        if k.head == 0 && k.got.len() > 0 {
+            let all = k.got.view_of()
+            let i = 0u64
+            while i < all.len && all[i] != 10u8 { i += 1 }
+            if i < all.len { k.head = i + 1; k.reply = try { std.json.decode_bytes<FkReply>(all[0..i])? } catch { _ => FkReply { error: "it gave an answer that makes no sense" } } }
+        }
+        if k.head > 0 && k.got.len() >= k.head + k.reply.bytes { return .Some(true) }
+        // Once a picture has begun to arrive the rest follows at once, so it is worth a very short wait.
+        let n: i64 = try { k.io.read_stdout_within(mut k.got, if k.head > 0 { 300000 } else { 0 })?.to_i64() } catch { e => if e.kind == std.sys.IoKind.TimedOut { -1 } else { 0 } }
+        if n == 0 { return .None }
+        if n < 0 || std.sys.Clock.now() > until { return .Some(false) }
+    }
+}
+/// Takes every answer that has arrived. Nothing comes back when the engine is gone.
+fn FilmLink.listen(mut l: FilmLink, mut a: App, mut sh: ui.Window, move k: FilmKid, until: u64, new: bool) -> Option<FilmKid> needs { ui.WindowHost, std.sys.Clock, std.sys.Process } {
+    while k.asked.len() > 0 {
+        let done = k.take(until) ?? {
+            let said = std.bytes.Bytes.new()
+            let _ = try { k.io.read_stderr_within(mut said, 0)? } catch { _ => 0 }
+            fk_end(.Some(move k))
+            if !fk_drop_font(mut a, said.to_str() ?? "") { l.crash(mut a, fk_why(said.to_str() ?? "")) }
+            return .None
+        }
+        if !done {
+            if std.sys.Clock.now() < k.asked[0].at + 20000000000 { break }
+            fk_end(.Some(move k))
+            l.crash(mut a, "The picture stopped answering.")
+            return .None
+        }
+        let q = try { k.asked.remove(0)? } catch { _ => break }
+        l.answer(mut a, mut sh, mut k, q, new)
+        k.got.consume(k.head + k.reply.bytes)
+        k.head = 0
+    }
+    .Some(move k)
+}
+fn FilmLink.answer(mut l: FilmLink, mut a: App, mut sh: ui.Window, mut k: FilmKid, q: FilmAsk, new: bool) needs { ui.WindowHost, std.sys.Clock } {
+    let r = k.reply.clone()
+    let now = std.sys.Clock.now()
+    match q.what {
+        "load" => {
+            if r.ok { k.w = r.w.to_u32(); k.h = r.h.to_u32() }
+            // It keeps the film it had, which stays in view behind the message.
+            else { k.refused = true; if !fk_drop_font(mut a, r.error) { a.film.error = fk_why(r.error) }; a.dirty = true }
+        }
+        "frame" => {
+            if !r.ok { a.film.error = fk_why(r.error); a.dirty = true; l.edited_at = 0; l.shown = q.frame; return }
+            k.drawn += 1
+            // The first picture also opens the engine's own canvas, so it says nothing about the pace.
+            let took = (now - std.num.max<u64>(q.at, k.last)).to_f64()
+            if k.drawn > 1 { k.pace = if k.pace == 0.0 { took } else { k.pace * 0.85 + took * 0.15 } }
+            k.last = now
+            if k.drawn == 200 { l.tries = 0 }
+            if !(q.loose || q.era == l.era) || r.bytes != k.w.to_u64() * k.h.to_u64() * 4 { return }
+            let i = 0u64
+            while fk_slot(i) == a.film.pic || l.holds(fk_slot(i)) { i += 1 }
+            let slot = fk_slot(i)
+            let Some(s) = ui.ExternalSlot.new(slot) else { return }
+            if !sh.upload_external(s, k.got.view_of()[k.head..(k.head + r.bytes)], k.w.to_u64(), k.h.to_u64(), ui.PixelOrder.Bgra8) { return }
+            if !q.loose { l.ready.push((q.frame, slot)) }
+            // While it plays, another size starts with a picture of a moment that has passed.
+            else if !(new && a.playing && a.film.has_pic) { a.film.pic = slot; a.film.has_pic = true; l.shown = q.frame; a.dirty = true }
+            if k.made == a.film.made && !k.refused {
+                if !a.film.ready { a.film.ready = true; a.dirty = true }
+                if !a.film.error.is_empty() && !a.film.error.starts_with("The film file could") { a.film.error = ""; a.dirty = true }
+                if l.edited_at > 0 { l.reload_ns = now - l.edited_at; l.edited_at = 0 }
+            }
+        }
+        _ => {
+            l.seen = q.frame
+            if !r.ok || k.made != a.film.made { return }
+            // It answers in pixels of its own picture.
+            let c = a.film.w.to_f64() / k.w.to_f64()
+            a.film.seen = r.seen.clone()
+            for s in mut a.film.seen { s.x *= c; s.y *= c; s.w *= c; s.h *= c }
+            a.dirty = true
+        }
+    }
+}
+fn FilmLink.holds(l: FilmLink, slot: u32) -> bool { for r in l.ready { if r.1 == slot { return true } }; false }
+/// Puts the newest picture that is due on screen.
+fn FilmLink.show(mut l: FilmLink, mut a: App) {
+    let due = 0u64
+    while due < l.ready.len() && l.ready[due].0 <= l.want { due += 1 }
+    if due == 0 { return }
+    let at = l.ready[due - 1]
+    let rest: Vec<(i64, u32)> = []
+    for i in due..l.ready.len() { rest.push(l.ready[i]) }
+    l.ready = rest
+    if at.0 != l.want && !a.playing { return }
+    a.film.pic = at.1; l.shown = at.0; a.dirty = true
+}
+/// Asks for what is needed next. False when the engine does not take questions any more.
+fn FilmLink.ask(mut l: FilmLink, a: App, mut k: FilmKid, last: i64, now: u64) -> bool {
+    let fps = a.film.fps
+    let busy = k.asked.len()
+    // Every film it loads is drawn once before the next, so the picture keeps moving under a slider.
+    if k.made != a.film.made {
+        if busy > 0 && !a.playing || busy >= ASKED { return true }
+        k.made = a.film.made; k.refused = false; l.jump(); l.shown = -1; l.seen = -1; l.late = 0
+        return k.ask(FilmAsk { what: "load", at: now }, fps) && k.ask(FilmAsk { what: "frame", frame: l.want, era: l.era, loose: true, at: now }, fps)
+    }
+    if !a.playing {
+        if busy > 0 { return true }
+        if l.shown != l.want { return k.ask(FilmAsk { what: "frame", frame: l.want, era: l.era, loose: true, at: now }, fps) }
+        if l.seen != l.want { return k.ask(FilmAsk { what: "seen", frame: l.want, at: now }, fps) }
+        // At rest, the first pictures after this one are drawn, so playing starts with them.
+        let next = l.want + l.ready.len().to_i64() + 1
+        if next > last || l.ready.len() >= ASKED || now < l.still + 150000000 { return true }
+        l.sent = next
+        return k.ask(FilmAsk { what: "frame", frame: next, era: l.era, at: now }, fps)
+    }
+    // Slower than the film: every second or third picture, evenly, rather than now and then.
+    let step = (k.pace * 1.05 * fps.to_f64() / 1000000000.0).to_i64() + 1
+    while l.ready.len() + k.asked.len() < AHEAD && k.asked.len() < ASKED {
+        let first = l.sent < l.want
+        let next = if first { if l.shown == l.want || l.sent >= 0 { l.want + step } else { l.want } } else { l.sent + step }
+        if next > last { return true }
+        l.sent = next
+        if step > 1 { l.late += 1 } else { l.late = 0 }
+        if l.late > 12 && !l.slow { l.slow = true; l.slow_at = now }
+        if !k.ask(FilmAsk { what: "frame", frame: next, era: l.era, loose: first && l.shown != l.want && next == l.want, at: now }, fps) { return false }
+    }
+    true
+}

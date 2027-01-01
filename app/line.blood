@@ -1,0 +1,1088 @@
+/// The timeline: a ruler, the scenes, and what is heard under them. One pointer handler covers all of it; it sends where
+/// the pointer is, and `do_line` works out what that means from the same measurements the drawing uses.
+namespace studio
+
+/// How loud a sound file is over time, `LINE_RATE` values a second, read a piece at a time so the window never waits.
+struct Wave { file: str, src: str = "", tops: Vec<f32> = [], most: f32 = 0.0, len: f64 = 0.0
+    /// 0 waiting, 1 being turned into a wav by ffmpeg, 2 reading, 3 done, 4 cannot be read.
+    state: u64 = 0, at: u64 = 0, end: u64 = 0, frame: u64 = 2, rate: u64 = 44100, since: u64 = 0
+    /// The date of the file these values are from.
+    date: i64 = 0 }
+struct LineScene { id: str, start: f64, end: f64, min: f64, voice: str, voice_file: str, voice_at: f64, voice_len: f64
+    /// How the picture comes in, and whether that is the video's own setting.
+    way: str, own_way: bool, video: str = "", video_at: f64 = 0.0, speed: f64 = 1.0, heard: bool = false
+    /// When each spoken word starts and ends, in seconds of the video.
+    words: Vec<(f64, f64)> = [] }
+struct LineSound { scene: str, n: u64, file: str, at: f64, from: f64, to: f64 }
+/// What the pointer holds: its kind, whose it is, where it was picked up, and the values it had then.
+struct Grab { kind: str = "", id: str = "", n: u64 = 0, x: f64 = 0.0, t: f64 = 0.0, a: f64 = 0.0, b: f64 = 0.0, root: std.json.Value = std.json.Value.Null, moved: bool = false, to: u64 = 0 }
+pub struct Line {
+    /// Points for one second as asked for; 0 fits the whole video. `pps` is what is drawn: it holds still during a drag.
+    zoom: f64 = 0.0, pps: f64 = 0.0, scroll: f64 = 0.0
+    /// The picked sound, `scene/number`, or `music`. Empty when a scene is what is picked.
+    sel: str = "", picked: str = ""
+    grab: Grab = Grab {}, hover: str = "", snap: f64 = -1.0
+    /// `add`, or the scene whose way in is being chosen.
+    menu: str = ""
+    scenes: Vec<LineScene> = [], sounds: Vec<LineSound> = [], music: str = "", music_from: f64 = 0.0, fade_in: f64 = 0.0, fade_out: f64 = 1.4
+    dur: f64 = 0.0, seen_doc: u64 = 0, seen_film: str = "", looked: u64 = 0, dir: str = "", waves: Vec<Wave> = []
+    /// Layouts made for this video that its scenes use.
+    layouts: Vec<str> = [], ahead: bool = false
+}
+const LINE_RATE: f64 = 100.0
+const LINE_BAR: f32 = 38.0
+const LINE_GUT: f32 = 86.0
+/// The built-in layouts and the ways a scene can come in, with the names people read.
+fn line_layouts() -> Vec<(str, str)> { [("title", "Title"), ("media", "Full picture"), ("list", "List"), ("quote", "Quote"), ("offer", "Offer"), ("cta", "Closing")] }
+fn line_ways() -> Vec<(str, str)> { [("cut", "Cut"), ("fade", "Fade"), ("slide", "Slide"), ("rise", "Rise"), ("zoom", "Zoom"), ("wipe", "Wipe")] }
+
+// ---------- measurements
+
+/// Top and height of a row: 0 ruler, 1 scenes, 2 voice, 3 music, 4 effects, 5 clip sound, 6 scroll bar.
+fn line_row(a: App, i: u64) -> (f64, f64) {
+    let room = (a.line_h - LINE_BAR).to_f64()
+    let main = std.num.max<f64>(room - 151.0, 36.0)
+    if i == 0 { return (0.0, 22.0) }
+    if i == 1 { return (22.0, main) }
+    let y = 25.0 + main
+    if i == 2 { (y, 30.0) } else if i == 3 { (y + 33.0, 30.0) } else if i == 4 { (y + 66.0, 22.0) } else if i == 5 { (y + 91.0, 22.0) } else { (y + 115.0, 8.0) }
+}
+fn line_width(a: App) -> f64 { (a.w - a.left_w - a.term_w - LINE_GUT).to_f64() }
+fn line_fit(a: App) -> f64 { (line_width(a) - 34.0) / std.num.max<f64>(a.line.dur, 1.0) }
+fn line_x(a: App, t: f64) -> f64 { (t - a.line.scroll) * a.line.pps }
+fn line_t(a: App, x: f64) -> f64 { a.line.scroll + x / std.num.max<f64>(a.line.pps, 0.001) }
+fn line_frame(a: App) -> f64 { 1.0 / std.num.max<f64>(a.film.fps.to_f64(), 1.0) }
+/// Whole thousandths, which is how the project file keeps times.
+fn line_ms(x: f64) -> f64 { std.f64.round(x * 1000.0) / 1000.0 }
+fn line_even(a: App, x: f64) -> f64 { let f = line_frame(a); line_ms(std.f64.round(x / f) * f) }
+fn line_at(a: App, id: str) -> Option<u64> { for i in 0..a.line.scenes.len() { if a.line.scenes[i].id == id { return .Some(i) } }; .None }
+fn line_wave(a: App, file: str) -> Option<u64> { for i in 0..a.line.waves.len() { if a.line.waves[i].file == file { return .Some(i) } }; .None }
+/// A file's own length, once its waveform or the film knows it. A second until then.
+fn line_len(a: App, file: str) -> f64 {
+    if line_wave(a, file) is .Some(i) { if a.line.waves[i].len > 0.0 { return a.line.waves[i].len } }
+    for m in a.film.media { if m.dur > 0.0 && m.path.ends_with("/$file") { return m.dur } }
+    1.0
+}
+fn line_end_of(a: App, s: LineSound) -> f64 { if s.to > s.from { s.to } else { std.num.max<f64>(line_len(a, s.file), s.from + 0.05) } }
+fn line_leaf(path: str) -> str { let out = path.clone(); for p in path.split("/") { out = p.clone() }; out }
+/// A scene's id as a name: `new-offer` reads "New offer".
+fn line_name(id: str) -> str {
+    // The usual id of the last scene is short for words few people know.
+    let s = (if id == "cta" || id.starts_with("cta-") { "closing${id[3..id.len()]}" } else { id.clone() }).replace("-", " ").replace("_", " ")
+    if s.is_empty() || s.byte(0) >= 128u8 { return s }
+    "${s[0..1].upper()}${s[1..s.len()]}"
+}
+fn line_two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+/// `0:03.2`
+fn line_clock(t: f64) -> str { let d = (std.num.max<f64>(t, 0.0) * 10.0 + 0.01).to_u64(); "${d / 600}:${line_two(d / 10 % 60)}.${d % 10}" }
+/// `2.45 s`
+fn line_secs(t: f64) -> str { let c = (std.num.max<f64>(t, 0.0) * 100.0 + 0.5).to_u64(); "${c / 100}.${line_two(c % 100)} s" }
+
+/// The mark before a scene is left out when the next one would lie on it. Zooming in brings it back.
+fn line_joint_fits(a: App, i: u64) -> bool { i > 0 && (i + 1 == a.line.scenes.len() || (a.line.scenes[i].end - a.line.scenes[i].start) * a.line.pps >= 17.0) }
+/// What is under a point of the timeline.
+struct Hit { kind: str = "", id: str = "", n: u64 = 0 }
+fn Hit.name(h: Hit) -> str { "${h.kind}/${h.id}/${h.n}" }
+fn line_hit(a: App, x: f64, y: f64) -> Hit {
+    let l = a.line
+    let row: u64 = 9
+    for i in 0..7 { let (top, tall) = line_row(a, i); if y >= top && y < top + tall { row = i } }
+    if row == 0 { return Hit { kind: "ruler" } }
+    if row == 6 { return Hit { kind: "bar" } }
+    if row == 1 {
+        let (top, tall) = line_row(a, 1)
+        // The marks lie over the ends of the scenes, so they come first.
+        if y > top + tall - 18.0 { for i in 1..l.scenes.len() { let s = line_x(a, l.scenes[i].start); if line_joint_fits(a, i) && x > s - 9.0 && x < s + 9.0 { return Hit { kind: "joint", id: l.scenes[i].id.clone(), n: i } } } }
+        for i in 0..l.scenes.len() {
+            let e = line_x(a, l.scenes[i].end)
+            if x > e - 7.0 && x < e + 3.0 { return Hit { kind: "edge", id: l.scenes[i].id.clone(), n: i } }
+        }
+        for i in 0..l.scenes.len() {
+            let (s, e) = (line_x(a, l.scenes[i].start), line_x(a, l.scenes[i].end))
+            if x < s || x >= e { continue }
+            if !l.scenes[i].video.is_empty() && x < s + 11.0 && e - s > 30.0 { return Hit { kind: "head", id: l.scenes[i].id.clone(), n: i } }
+            return Hit { kind: "scene", id: l.scenes[i].id.clone(), n: i }
+        }
+    }
+    if row == 2 { for i in 0..l.scenes.len() { if x >= line_x(a, l.scenes[i].start) && x < line_x(a, l.scenes[i].end) { return Hit { kind: "voice", id: l.scenes[i].id.clone(), n: i } } } }
+    if row == 3 && !l.music.is_empty() {
+        let (i, o) = (line_x(a, l.fade_in), line_x(a, l.dur - l.fade_out))
+        let (top, tall) = line_row(a, 3)
+        if y < top + tall * 0.6 { if x > i - 8.0 && x < i + 8.0 { return Hit { kind: "fadein" } }; if x > o - 8.0 && x < o + 8.0 { return Hit { kind: "fadeout" } } }
+        if x >= line_x(a, 0.0) && x < line_x(a, l.dur) { return Hit { kind: "music" } }
+    }
+    if row == 4 {
+        let i = l.sounds.len()
+        while i > 0 {
+            i -= 1
+            let s = l.sounds[i]
+            let (b, e) = (line_x(a, s.at), line_x(a, s.at + line_end_of(a, s) - s.from))
+            if x < b - 3.0 || x > e + 3.0 { continue }
+            let near: f64 = if e - b > 24.0 { 6.0 } else { 2.0 }
+            return Hit { kind: if x < b + near { "from" } else if x > e - near { "to" } else { "sound" }, id: s.scene.clone(), n: s.n }
+        }
+    }
+    if row == 5 { for i in 0..l.scenes.len() { if l.scenes[i].heard && x >= line_x(a, l.scenes[i].start) && x < line_x(a, l.scenes[i].end) { return Hit { kind: "clip", id: l.scenes[i].id.clone(), n: i } } } }
+    Hit {}
+}
+
+// ---------- drawing
+
+/// A box anywhere in a stack.
+fn line_put(mut v: ui.View<Msg>, key: str, x: f64, y: f64, w: f64, h: f64, st: ui.Style, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: (y + h).to_f32() }, pad: ui.Insets { left: std.num.max<f64>(x, 0.0).to_f32(), top: y.to_f32() } }) { mut v =>
+        let s = v.style(st)
+        v.stack("b", ui.Box { w: .Fixed { pt: std.num.max<f64>(w, 1.0).to_f32() }, h: .Fixed { pt: h.to_f32() }, style: s }) { mut v => body(mut v) }
+    }
+}
+/// Cuts a span to what is on screen: left, width, and how much was cut on the left. No width when it is out of sight.
+fn line_cut(a: App, from: f64, to: f64) -> (f64, f64, f64) {
+    let (x, e) = (line_x(a, from), std.num.min<f64>(line_x(a, to), line_width(a)))
+    let l = std.num.max<f64>(x, 0.0)
+    (l, e - l, l - x)
+}
+fn line_ink(size: f32, face: u8, c: ui.Color) -> ui.Style { ui.Style { color: .Some(c), font: ui.Font.sized(size, face) } }
+/// Bars for a piece of a sound. `at` is the second of the file at the left end; `loud` changes the height along the way.
+fn line_wave_view(a: App, mut v: ui.View<Msg>, file: str, at: f64, w: f64, h: f64, ink: ui.Color, round: f64, loud: |f64| -> f64) {
+    let Some(i) = line_wave(a, file) else { return }
+    if a.line.waves[i].tops.len() == 0 || w < 3.0 { return }
+    // A canvas holds 256 strokes.
+    let step = std.num.max<f64>(3.0, w / 250.0)
+    v.canvas_static("wave", ui.Size { w: w.to_f32(), h: h.to_f32() }, |mut c: ui.canvas.Ctx| {
+        let many = a.line.waves[i].tops.len()
+        let most = std.num.max<f64>(a.line.waves[i].most.to_f64(), 0.02)
+        let whole = std.num.max<f64>(a.line.waves[i].len, 0.05)
+        let x = step * 0.5
+        while x < w {
+            let s = at + (x - step * 0.5) / a.line.pps
+            if round > 0.0 && s >= whole { s -= std.f64.floor(s / whole) * whole }
+            if s >= 0.0 {
+                let k = (s * LINE_RATE).to_u64()
+                let e = std.num.max<u64>(((s + step / a.line.pps) * LINE_RATE).to_u64(), k + 1)
+                let top: f32 = 0.0
+                while k < e && k < many { top = std.num.max<f32>(top, a.line.waves[i].tops[k]); k += 1 }
+                let tall = std.num.max<f64>(std.f64.sqrt(std.num.min<f64>(top.to_f64() / most, 1.0)) * loud(x / a.line.pps) * (h * 0.5 - 2.0), 0.6)
+                c.line(ui.canvas.Pt.new(x.to_f32(), (h * 0.5 - tall).to_f32()), ui.canvas.Pt.new(x.to_f32(), (h * 0.5 + tall).to_f32()), ui.canvas.StrokeStyle { width: 1.6, ink })
+            }
+            x += step
+        }
+    })
+    v.decorative()
+}
+fn line_ruler(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let w = line_width(a)
+    let step: f64 = 60.0
+    for s in [30.0f64, 10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1] { if s * a.line.pps >= 52.0 { step = s } }
+    // A scene given an absurd length must not make this loop long.
+    if !(a.line.pps > 0.0) || !(w > 0.0) { return }
+    while step * a.line.pps < 52.0 { step *= 2.0 }
+    let first = std.f64.floor(a.line.scroll / step)
+    v.canvas_static("ticks", ui.Size { w: w.to_f32(), h: 22.0 }, |mut c: ui.canvas.Ctx| {
+        let t = first * step
+        while line_x(a, t) < w {
+            for j in 0..5 {
+                let x = line_x(a, t + step * j.to_f64() / 5.0)
+                if x >= 0.0 && x < w { c.line(ui.canvas.Pt.new(x.to_f32(), if j == 0 { 13.0 } else { 18.0 }), ui.canvas.Pt.new(x.to_f32(), 22.0), ui.canvas.StrokeStyle { width: 1.0, ink: k.line }) }
+            }
+            t += step
+        }
+    })
+    v.decorative()
+    let st = line_ink(11.0, ui.FACE_REGULAR, k.soft)
+    let i: u64 = 0
+    while i < 60 {
+        let t = (first + i.to_f64()) * step
+        let x = line_x(a, t)
+        if x > w - 30.0 { break }
+        if x >= 0.0 { line_put(mut v, "t$i", x + 7.0, 3.0, 44.0, 16.0, ui.Style {}) { mut v => let s = v.style(st); v.text("t", if step < 1.0 { line_clock(t) } else { "${t.to_u64() / 60}:${line_two(t.to_u64() % 60)}" }, s); v.decorative() } }
+        i += 1
+    }
+}
+fn line_scene_view(a: App, mut v: ui.View<Msg>, i: u64) {
+    let k = look()
+    let s = a.line.scenes[i]
+    let (top, tall) = line_row(a, 1)
+    let (x, w, cut) = line_cut(a, s.start, s.end)
+    if w < 1.0 { return }
+    let mine = a.scene == s.id && a.line.sel.is_empty()
+    let over = a.line.hover == "scene/${s.id}/$i"
+    let lifted = a.line.grab.kind == "scene" && a.line.grab.moved && a.line.grab.id == s.id
+    let st = ui.Style { bg: .Some(if mine { k.tint } else if over { k.field } else { k.panel }), border: .Some(if mine { k.accent } else { k.line }), border_w: if mine { 1.5 } else { 1.0 }, radius: 6.0, clip_children: true, opacity: if lifted { 0.45 } else { 1.0 } }
+    line_put(mut v, "s-${s.id}", x + 1.0, top, w - 2.0, tall, st) { mut v =>
+        let grip = !s.video.is_empty() && cut <= 0.0 && w > 30.0
+        v.col("in", ui.Box { w: .Fill, h: .Fill, gap: 1.0, pad: ui.Insets { left: if grip { 14.0 } else { 11.0 }, top: 5.0 } }) { mut v =>
+            let name = v.style(line_ink(12.0, ui.FACE_MEDIUM, k.ink))
+            let side: f64 = if grip { 18.0 } else { 15.0 }
+            if w > side + 18.0 { v.text_box("n", line_name(s.id), .Fixed { pt: (w - side).to_f32() }, .Fixed { pt: 16.0 }, name) }
+            let soft = v.style(line_ink(11.0, ui.FACE_REGULAR, k.soft))
+            let long = line_secs(s.end - s.start)
+            if w > side + long.len().to_f64() * 6.3 { v.text("d", long, soft) }
+        }
+        if grip {
+            let hot = a.line.hover == "head/${s.id}/$i" || (a.line.grab.kind == "head" && a.line.grab.id == s.id)
+            line_put(mut v, "head", 4.0, tall * 0.5 - 9.0, 4.0, 18.0, ui.Style { bg: .Some(if hot { k.accent } else { k.soft.with_alpha(0.45) }), radius: 2.0 }) { mut v => let _ = v }
+        }
+        let hot = a.line.hover == "edge/${s.id}/$i" || (a.line.grab.kind == "edge" && a.line.grab.id == s.id)
+        if hot { line_put(mut v, "edge", w - 8.0, 6.0, 3.0, tall - 12.0, ui.Style { bg: .Some(k.accent), radius: 1.5 }) { mut v => let _ = v } }
+    }
+}
+/// The mark between two scenes, which opens the choice of transition.
+fn line_joint_view(a: App, mut v: ui.View<Msg>, i: u64) {
+    let k = look()
+    let s = a.line.scenes[i]
+    let x = line_x(a, s.start)
+    if !line_joint_fits(a, i) || x < 8.0 || x > line_width(a) - 8.0 { return }
+    let (top, tall) = line_row(a, 1)
+    let hot = a.line.menu == s.id || a.line.hover == "joint/${s.id}/$i"
+    let cut = s.way == "cut"
+    line_put(mut v, "j-${s.id}", x - 8.0, top + tall - 17.0, 16.0, 14.0, ui.Style { bg: .Some(if hot { k.accent } else { k.field }), border: .Some(if hot { k.accent } else { k.soft.with_alpha(0.55) }), border_w: 1.0, radius: 4.0 }) { mut v =>
+        let ink = if hot { k.field } else { k.soft }
+        v.canvas_static("c", ui.Size { w: 16.0, h: 14.0 }, |mut c: ui.canvas.Ctx| {
+            if cut { c.line(ui.canvas.Pt.new(8.0, 3.5), ui.canvas.Pt.new(8.0, 10.5), ui.canvas.StrokeStyle { width: 1.3, ink }) }
+            else {
+                c.tri_solid(ui.canvas.Pt.new(3.5, 3.5), ui.canvas.Pt.new(8.0, 7.0), ui.canvas.Pt.new(3.5, 10.5), ink, 0u32)
+                c.tri_solid(ui.canvas.Pt.new(12.5, 3.5), ui.canvas.Pt.new(12.5, 10.5), ui.canvas.Pt.new(8.0, 7.0), ink, 0u32)
+            }
+        })
+    }
+}
+fn line_voice_view(a: App, mut v: ui.View<Msg>, i: u64) {
+    let k = look()
+    let s = a.line.scenes[i]
+    if s.voice == "none" { return }
+    let (top, tall) = line_row(a, 2)
+    let made = !s.voice_file.is_empty() && s.voice_len > 0.0
+    let (x, w, cut) = if made { line_cut(a, s.voice_at, s.voice_at + s.voice_len) } else { line_cut(a, s.start, s.end) }
+    if w < 2.0 { return }
+    let old = s.voice == "stale"
+    let st = ui.Style { bg: .Some(if made { k.good.with_alpha(0.12) } else { ui.Color.clear() }), border: .Some(if made { if old { k.bad.with_alpha(0.6) } else { ui.Color.clear() } } else { k.line }), border_w: 1.0, radius: 5.0, clip_children: true }
+    line_put(mut v, "v-${s.id}", x + 1.0, top, w - 2.0, tall, st) { mut v =>
+        if made { line_wave_view(a, mut v, s.voice_file, cut / a.line.pps, w - 2.0, tall, if old { k.soft } else { k.good }, 0.0, |_t: f64| -> f64 { 1.0 }) }
+        else if w > 64.0 { v.row("m", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 7.0 } }) { mut v => let t = v.style(line_ink(11.0, ui.FACE_REGULAR, k.soft)); v.text("t", "Not recorded", t) } }
+    }
+}
+fn line_gain(a: App, t: f64) -> f64 {
+    let l = a.line
+    let g: f64 = 1.0
+    if l.fade_in > 0.0 && t < l.fade_in { g = std.num.max<f64>(t / l.fade_in, 0.0) }
+    if l.fade_out > 0.0 && t > l.dur - l.fade_out { g = std.num.min<f64>(g, std.num.max<f64>((l.dur - t) / l.fade_out, 0.0)) }
+    g
+}
+fn line_music_view(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let l = a.line
+    let (top, tall) = line_row(a, 3)
+    if l.music.is_empty() {
+        line_put(mut v, "nomusic", 0.0, top, 300.0, tall, ui.Style {}) { mut v => v.row("r", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 6.0 } }) { mut v => let t = v.style(line_ink(11.0, ui.FACE_REGULAR, k.soft)); v.text("t", "No music. Pick some under Sound.", t) } }
+        return
+    }
+    let (x, w, cut) = line_cut(a, 0.0, l.dur)
+    if w < 2.0 { return }
+    let mine = l.sel == "music"
+    line_put(mut v, "music", x, top, w, tall, ui.Style { bg: .Some(if mine { k.tint } else { k.ink.with_alpha(0.07) }), border: .Some(if mine { k.accent } else { ui.Color.clear() }), border_w: 1.0, radius: 5.0, clip_children: true }) { mut v =>
+        let lead = cut / l.pps
+        line_wave_view(a, mut v, l.music, l.music_from + lead, w, tall, k.soft.with_alpha(0.75), 1.0, |t: f64| -> f64 { line_gain(a, t + lead) })
+    }
+    for (key, t, hot) in [("fi", l.fade_in, l.hover == "fadein//0" || l.grab.kind == "fadein"), ("fo", l.dur - l.fade_out, l.hover == "fadeout//0" || l.grab.kind == "fadeout")] {
+        let fx = line_x(a, t)
+        if fx > -1.0 && fx <= line_width(a) - 5.0 { line_put(mut v, key, std.num.max<f64>(fx - 5.0, 0.0), top - 2.0, 10.0, 10.0, ui.Style { bg: .Some(if hot { k.accent } else { k.field }), border: .Some(if hot { k.accent } else { k.soft }), border_w: 1.5, corners: .Circle }) { mut v => let _ = v } }
+    }
+}
+fn line_sound_view(a: App, mut v: ui.View<Msg>, i: u64) {
+    let k = look()
+    let s = a.line.sounds[i]
+    let (top, tall) = line_row(a, 4)
+    let (x, w, cut) = line_cut(a, s.at, s.at + line_end_of(a, s) - s.from)
+    if w < 1.0 { return }
+    let mine = a.line.sel == "${s.scene}/${s.n}"
+    line_put(mut v, "e$i", x, top, std.num.max<f64>(w, 6.0), tall, ui.Style { bg: .Some(if mine { k.tint } else { k.field }), border: .Some(if mine { k.accent } else { k.soft.with_alpha(0.5) }), border_w: if mine { 1.5 } else { 1.0 }, radius: 5.0, clip_children: true }) { mut v =>
+        line_wave_view(a, mut v, s.file, s.from + cut / a.line.pps, w, tall, k.soft.with_alpha(0.35), 0.0, |_t: f64| -> f64 { 1.0 })
+        if w > 34.0 { v.row("r", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 8.0 } }) { mut v => let t = v.style(line_ink(11.0, ui.FACE_REGULAR, k.ink)); v.text_box("t", line_leaf(s.file), .Fixed { pt: (w - 12.0).to_f32() }, .Fixed { pt: 15.0 }, t) } }
+    }
+}
+fn line_clip_view(a: App, mut v: ui.View<Msg>, i: u64) {
+    let k = look()
+    let s = a.line.scenes[i]
+    if !s.heard { return }
+    let (top, tall) = line_row(a, 5)
+    let (x, w, cut) = line_cut(a, s.start, s.end)
+    if w < 2.0 { return }
+    line_put(mut v, "c-${s.id}", x + 1.0, top, w - 2.0, tall, ui.Style { bg: .Some(k.ink.with_alpha(0.07)), radius: 5.0, clip_children: true }) { mut v =>
+        line_wave_view(a, mut v, s.video, s.video_at + cut / a.line.pps, w - 2.0, tall, k.soft.with_alpha(0.6), 0.0, |_t: f64| -> f64 { 1.0 })
+    }
+}
+/// A panel at the foot of the timeline, low enough to leave the scenes in view: which layout to add, or how a scene
+/// comes in.
+fn line_menu_view(a: App, mut v: ui.View<Msg>) {
+    if a.line.menu.is_empty() { return }
+    let id = a.line.menu.clone()
+    ui.kit.popover(mut v, "menu", true, .Light, ui.kit.PopoverConfig { width: 408.0, max_height: 0.0, pad: 10.0, side: .Bottom, align: if id == "add" { .End } else { .Center }, dismiss_on_outside: false }, act("line.menu", "")) { mut v =>
+        if id == "add" {
+            v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                head(mut v, "h", "Add a scene")
+                let soft = v.style(line_ink(12.0, ui.FACE_REGULAR, look().soft))
+                v.text_box("w", if line_at(a, a.scene) is .Some(_) { "after ${line_name(a.scene)}" } else { "at the end" }, .Fill, .Fixed { pt: 16.0 }, soft)
+                line_icon(mut v, "x", "xmark", "Close", true, act("line.menu", ""))
+            }
+            let all = line_layouts()
+            for own in a.line.layouts { all.push((own.clone(), line_name(own))) }
+            for r in 0..(all.len() + 2) / 3 { v.row_ix(r, ui.Box { gap: 6.0 }) { mut v => for c in 0..3 { if r * 3 + c >= all.len() { v.spacer("e$c", .Fill, .Fixed { pt: 1.0 }); continue }; ui.kit.button(mut v, "b$c", all[r * 3 + c].1, ui.kit.ButtonStyle { size: .Sm, fill: true }, .Light, act("line.add", all[r * 3 + c].0)) } } }
+            return
+        }
+        let Some(i) = line_at(a, id) else { return }
+        let s = a.line.scenes[i]
+        v.row("ways", ui.Box { gap: 5.0 }) { mut v => for w in line_ways() { ui.kit.button(mut v, w.0, w.1, ui.kit.ButtonStyle { kind: if s.way == w.0 { .Primary } else { .Secondary }, size: .Sm, fill: true }, .Light, Msg.Text { path: "scenes/$id/transition", v: w.0.clone() }) } }
+        v.row("more", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            if s.way == "cut" { small(mut v, "cut", "The picture changes at once.") } else {
+                let (path, long) = ("scenes/$id/transitionLen", a.doc.num("scenes/$id/transitionLen", 0.45))
+                small(mut v, "l", "Takes")
+                ui.kit.slider(mut v, "len", "How long it takes", long.to_f32(), ui.kit.SliderSpec { min: 0.1, max: 1.5, step: 0.05, width: 150.0 }, .Light, |x: f32| -> Msg { Msg.Num { path: path.clone(), v: line_ms(x.to_f64()) } })
+                plain(mut v, "v", line_secs(long))
+            }
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(mut v, "all", "Use for all", .Ghost, act("line.same", s.way))
+            line_icon(mut v, "x", "xmark", "Close", true, act("line.menu", ""))
+        }
+    }
+}
+fn line_icon(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, msg: Msg) {
+    let k = look()
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if on { k.line } else { ui.Color.clear() }), radius: 6.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
+    v.stack(key, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
+        v.button_box("b", label, .Fill, .Fill, st, if on { msg.clone() } else { Msg.None })
+        v.row("i", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); v.system_symbol("s", symbol, 18.0, 13.0, 1u8, .Color { color: if on { k.ink } else { k.ink.with_alpha(0.3) } }) }
+    }
+}
+/// Draws this part. Never changes the app.
+pub fn view_line(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let l = a.line
+    let some = l.scenes.len() > 0
+    v.row("tools", ui.Box { w: .Fill, h: .Fixed { pt: LINE_BAR }, align: .Center, gap: 4.0, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
+        let (what, more) = if l.sel == "music" { ("Music", "") } else if line_at(a, a.scene) is .Some(i) { (line_name(a.scene), "${line_secs(l.scenes[i].end - l.scenes[i].start)} of ${line_secs(l.dur)}") } else { ("", "") }
+        for x in l.sounds { if l.sel == "${x.scene}/${x.n}" { what = line_leaf(x.file); more = "in ${line_name(x.scene)}" } }
+        // The buttons take 300 points. What is left holds the name, and the rest when there is room for both.
+        let room = line_width(a).to_f32() + LINE_GUT - 340.0
+        if room < 220.0 { more = "" }
+        v.row("name", ui.Box { w: .Fixed { pt: room }, align: .Center, gap: 6.0 }) { mut v =>
+            let s = v.style(line_ink(13.0, ui.FACE_MEDIUM, k.ink))
+            v.text_box("what", what, .Hug, .Fixed { pt: 18.0 }, s)
+            if !more.is_empty() { small(mut v, "in", more) }
+        }
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        push_button(mut v, "add", "Add scene", .Secondary, act("line.menu", if l.menu == "add" { "" } else { "add" }))
+        line_icon(mut v, "split", "scissors", "Split at the playhead", some, act("line.split", ""))
+        line_icon(mut v, "dup", "plus.square.on.square", "Duplicate", some, act("line.duplicate", ""))
+        line_icon(mut v, "del", "trash", "Delete", some, act("line.delete", ""))
+        v.spacer("s2", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+        line_icon(mut v, "out", "minus.magnifyingglass", "Zoom out", l.zoom > 0.0, act("line.zoom", "0.667"))
+        line_icon(mut v, "in", "plus.magnifyingglass", "Zoom in", some, act("line.zoom", "1.5"))
+        push_button(mut v, "fit", "Fit", .Ghost, act("line.zoom", "0"))
+    }
+    if !a.in_term && !a.covered() {
+        v.key(.Space, ui.Mods {}, act("app.play", ""))
+        v.key(.Home, ui.Mods {}, act("line.go", "home"))
+        v.key(.End, ui.Mods {}, act("line.go", "end"))
+        v.key(.Char { ch: 100u32 }, ui.Mods { cmd: true }, act("line.duplicate", ""))
+        v.key(.Char { ch: 98u32 }, ui.Mods { cmd: true }, act("line.split", ""))
+        // While an element of the picture is picked, these keys are for that element.
+        if a.key.is_empty() || !l.sel.is_empty() {
+            v.key(.Left, ui.Mods {}, act("line.step", "-1"))
+            v.key(.Right, ui.Mods {}, act("line.step", "1"))
+            v.key(.Left, ui.Mods { shift: true }, act("line.step", "-10"))
+            v.key(.Right, ui.Mods { shift: true }, act("line.step", "10"))
+            v.key(.Up, ui.Mods {}, act("line.go", "before"))
+            v.key(.Down, ui.Mods {}, act("line.go", "after"))
+            v.key(.Delete, ui.Mods {}, act("line.delete", ""))
+            v.key(.Backspace, ui.Mods {}, act("line.delete", ""))
+        }
+    }
+    v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if !some {
+            v.col("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+                plain(mut v, "t", "Add the first scene here, or ask Claude for a draft.")
+                push_button(mut v, "b", "Add scene", .Secondary, act("line.menu", "add"))
+            }
+            line_menu_view(a, mut v)
+            return
+        }
+        v.row("rows", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.stack("names", ui.Box { w: .Fixed { pt: LINE_GUT }, h: .Fill }) { mut v =>
+                for (i, name) in [(1u64, "Scenes"), (2u64, "Voice"), (3u64, "Music"), (4u64, "Effects"), (5u64, "Video sound")] {
+                    let (y, h) = line_row(a, i)
+                    line_put(mut v, name, 0.0, y, LINE_GUT.to_f64(), h, ui.Style {}) { mut v => v.row("r", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => small(mut v, "t", name) } }
+                }
+            }
+            let clip = v.style(ui.Style { clip_children: true })
+            v.stack("area", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+                let w = line_width(a)
+                for i in 1..6 { let (y, h) = line_row(a, i); line_put(mut v, "bg$i", 0.0, y, w, h, ui.Style { bg: .Some(k.ink.with_alpha(0.03)), radius: 5.0 }) { mut v => let _ = v } }
+                line_ruler(a, mut v)
+                for i in 0..l.scenes.len() { line_scene_view(a, mut v, i); line_voice_view(a, mut v, i); line_clip_view(a, mut v, i) }
+                for i in 1..l.scenes.len() { line_joint_view(a, mut v, i) }
+                line_music_view(a, mut v)
+                for i in 0..l.sounds.len() { line_sound_view(a, mut v, i) }
+                let (bottom, _) = line_row(a, 6)
+                let shown = w / l.pps
+                if l.dur > shown + 0.05 {
+                    let whole = std.num.max<f64>(l.dur, l.scroll + shown)
+                    line_put(mut v, "bar", l.scroll / whole * w, bottom + 1.0, shown / whole * w, 5.0, ui.Style { bg: .Some(k.soft.with_alpha(if l.hover == "bar//0" || l.grab.kind == "bar" { 0.6 } else { 0.35 })), radius: 2.5 }) { mut v => let _ = v }
+                }
+                if l.grab.kind == "scene" && l.grab.moved {
+                    let at = if l.grab.to < l.scenes.len() { l.scenes[l.grab.to].start } else { l.dur }
+                    let (y, h) = line_row(a, 1)
+                    line_put(mut v, "drop", line_x(a, at) - 1.5, y - 2.0, 3.0, h + 4.0, ui.Style { bg: .Some(k.accent), radius: 1.5 }) { mut v => let _ = v }
+                }
+                if l.snap >= 0.0 { let x = line_x(a, l.snap); if x >= 0.0 && x < w { line_put(mut v, "snap", x - 0.5, 22.0, 1.0, bottom - 22.0, ui.Style { bg: .Some(k.good) }) { mut v => let _ = v } } }
+                let px = line_x(a, a.t)
+                if px >= -1.0 && px <= w {
+                    line_put(mut v, "ph", px - 0.75, 6.0, 1.5, bottom - 6.0, ui.Style { bg: .Some(k.ink) }) { mut v => let _ = v }
+                    let left = std.num.max<f64>(px - 5.5, 0.0)
+                    line_put(mut v, "phk", left, 2.0, px + 5.5 - left, 12.0, ui.Style { bg: .Some(k.ink), radius: 3.5 }) { mut v => let _ = v }
+                }
+            }
+            v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
+                let at = "${e.x} ${e.y} ${if e.mods.cmd { "1" } else { "0" }}"
+                match e.kind {
+                    .Down { button, clicks } => if button is .Left { .Send(act("line.down", "$at $clicks")) } else { .Pass }
+                    .Move => {
+                        if !a.line.grab.kind.is_empty() { return .Send(act("line.move", at)) }
+                        let h = line_hit(a, e.x.to_f64(), e.y.to_f64()).name()
+                        if h == a.line.hover { .Take } else { .Send(act("line.hover", h)) }
+                    }
+                    .Up { .. } => .Send(act("line.up", at))
+                    .Cancel => .Send(act("line.up", at))
+                    .Leave => if a.line.hover.is_empty() { .Pass } else { .Send(act("line.hover", "")) }
+                    .Wheel { dx, dy, .. } => .Send(act("line.wheel", "$at $dx $dy"))
+                    _ => .Pass
+                }
+            })
+        }
+        line_menu_view(a, mut v)
+    }
+}
+
+// ---------- edits
+
+fn line_nums(arg: str) -> Vec<f64> { let out: Vec<f64> = []; for p in arg.split(" ") { out.push(std.num.parse_f64(p) ?? 0.0) }; out }
+fn line_num(v: f64) -> Option<std.json.Value> { .Some(std.json.Value.from_f64(line_ms(v))) }
+/// The whole document changed by a gesture, as one step however long it is held.
+fn line_keep(mut a: App, move root: std.json.Value) { if root == a.doc.root { return }; a.doc.step("line.drag", a.now); a.doc.root = move root; a.doc.rev += 1 }
+fn line_with(root: std.json.Value, path: str, new: Option<std.json.Value>) -> std.json.Value { with(root, parts_of(path), 0, new.clone()) }
+/// The scenes of a document, each as it is written.
+fn line_list(root: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if root.get_view("scenes") is .Some(s) { match s { .List { items } => { for i in 0..items.len() { out.push(items[i].clone()) } }, _ => {} } }
+    out
+}
+fn line_place(all: Vec<std.json.Value>, id: str) -> Option<u64> { for i in 0..all.len() { if line_str(all[i], "id") == id { return .Some(i) } }; .None }
+fn line_str(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+fn line_f(v: std.json.Value, key: str, other: f64) -> f64 { if v.get_view(key) is .Some(x) { x.as_f64() ?? other } else { other } }
+/// A name no scene has: `offer`, `offer-2`, `offer-3`.
+fn line_new_id(a: App, base: str) -> str {
+    let have = a.doc.scenes()
+    let k: u64 = 1
+    loop {
+        let id = if k == 1 { base.clone() } else { "$base-$k" }
+        let used = false
+        for h in have { if h == id { used = true } }
+        if !used { return id }
+        k += 1
+    }
+}
+/// The nearest thing worth lining up with, within 7 points. Nothing while Command is held.
+fn line_snap(mut a: App, t: f64, free: bool, own: str) -> f64 {
+    a.line.snap = -1.0
+    if free { return t }
+    let near = 7.0 / a.line.pps
+    let found = t
+    let all: Vec<f64> = [a.t]
+    // The end of a scene moves everything after it, so only what comes before can be lined up with.
+    for s in a.line.scenes {
+        if own != s.id { all.push(s.start); all.push(s.end) }
+        for w in s.words { all.push(w.0); all.push(w.1) }
+        if own == s.id { break }
+    }
+    for x in all { if std.f64.abs(x - t) < near { near = std.f64.abs(x - t); found = x; a.line.snap = x } }
+    found
+}
+fn line_pick(mut a: App, id: str) { a.scene = id.clone(); a.key = ""; a.tab = 1; a.line.sel = ""; a.line.picked = "$id|" }
+fn line_down(mut a: App, x: f64, y: f64, clicks: f64) {
+    let h = line_hit(a, x, y)
+    a.line.menu = if h.kind == "joint" && a.line.menu != h.id { h.id.clone() } else { "" }
+    a.line.snap = -1.0
+    a.doc.group = ""
+    let t = line_t(a, x)
+    let g = Grab { kind: h.kind.clone(), id: h.id.clone(), n: h.n, x, t, root: a.doc.root.clone() }
+    match h.kind {
+        "ruler" => a.t = std.num.clamp<f64>(line_even(a, t), 0.0, a.line.dur)
+        "bar" => g.a = a.line.scroll
+        "scene" | "edge" | "head" | "voice" | "clip" => {
+            line_pick(mut a, h.id)
+            let s = a.line.scenes[h.n].clone()
+            if h.kind == "edge" {
+                if clicks >= 2.0 { a.doc.drop("scenes/${h.id}/duration", a.now); a.say("${line_name(h.id)} is as long as it needs to be."); return }
+                g.a = s.start; g.b = s.end
+            }
+            if h.kind == "voice" && s.voice == "stale" { a.say("The words or the voice changed since this was recorded. Record it again under Sound.") }
+            if h.kind == "voice" && s.voice == "missing" { a.say("This line is not recorded yet. Make the voice under Sound.") }
+            if h.kind == "head" { g.a = s.video_at; g.b = s.speed }
+        }
+        "sound" | "from" | "to" => {
+            a.line.sel = "${h.id}/${h.n}"
+            a.tab = 4
+            for s in a.line.sounds { if s.scene == h.id && s.n == h.n { g.a = s.at; g.b = s.from } }
+        }
+        "music" | "fadein" | "fadeout" => {
+            a.line.sel = "music"; a.tab = 4
+            g.a = a.line.music_from
+            if h.kind == "fadein" { g.a = a.line.fade_in }
+            if h.kind == "fadeout" { g.a = a.line.fade_out }
+        }
+        "" => { a.t = std.num.clamp<f64>(line_even(a, t), 0.0, a.line.dur); g.kind = "ruler" }
+        _ => {}
+    }
+    a.line.grab = move g
+}
+/// A sound moved to `at` seconds of the video. It belongs to the scene it starts in.
+fn line_sound_to(mut a: App, root: std.json.Value, id: str, n: u64, at: f64) -> std.json.Value {
+    let home = 0u64
+    for i in 0..a.line.scenes.len() { if a.line.scenes[i].start <= at + 0.0005 { home = i } }
+    let to = a.line.scenes[home].id.clone()
+    let inside = line_num(std.num.max<f64>(at - a.line.scenes[home].start, 0.0))
+    if to == id { return line_with(root, "scenes/$id/sounds/$n/at", inside) }
+    let d = Doc { root: root.clone() }
+    let one = line_with(d.get("scenes/$id/sounds/$n"), "at", inside)
+    let list: Vec<std.json.Value> = []
+    for i in 0..d.count("scenes/$to/sounds") { list.push(d.get("scenes/$to/sounds/$i")) }
+    a.line.sel = "$to/${list.len()}"
+    list.push(one)
+    line_with(line_with(root, "scenes/$id/sounds/$n", .None), "scenes/$to/sounds", .Some(json_list(list)))
+}
+fn line_move(mut a: App, x: f64, free: bool) {
+    let g = a.line.grab.clone()
+    if g.kind.is_empty() { return }
+    if !g.moved { if std.f64.abs(x - g.x) < 3.0 && g.kind != "ruler" && g.kind != "bar" { return }; a.line.grab.moved = true }
+    let t = line_t(a, x)
+    let by = t - g.t
+    match g.kind {
+        "ruler" => a.t = std.num.clamp<f64>(line_even(a, t), 0.0, a.line.dur)
+        "bar" => { let whole = std.num.max<f64>(a.line.dur, line_width(a) / a.line.pps); line_scroll(mut a, g.a + (x - g.x) / line_width(a) * whole) }
+        "edge" => {
+            let Some(i) = line_at(a, g.id) else { return }
+            let min = a.line.scenes[i].min
+            let end = line_snap(mut a, g.b + by, free, g.id)
+            let long = if a.line.snap >= 0.0 { line_ms(end - g.a) } else { line_even(a, end - g.a) }
+            let new: Option<std.json.Value> = .None
+            if long < min {
+                long = min; a.line.snap = -1.0
+                a.warn(if a.line.scenes[i].voice_len > 0.0 { "${line_name(g.id)} stops at ${line_secs(min)}: its voice line has to fit. Shorten the words to go lower." } else { "A scene cannot be shorter than ${line_secs(min)}." })
+            } else { a.say("${line_name(g.id)}: ${line_secs(long)}") }
+            // At its shortest a scene follows its voice line again, so a new recording can make it shorter still.
+            if long <= min && a.line.scenes[i].voice_len > 0.0 { new = .None } else { new = line_num(long) }
+            line_keep(mut a, line_with(g.root, "scenes/${g.id}/duration", new))
+        }
+        "head" => {
+            let most: f64 = 36000.0
+            if line_at(a, g.id) is .Some(i) { let n = line_len(a, a.line.scenes[i].video); if n > 1.0 { most = n - 0.1 } }
+            // Dragging right cuts more off the start.
+            let from = std.num.clamp<f64>(line_ms(g.a + by * g.b), 0.0, most)
+            if from == g.a && a.doc.root == g.root { return }
+            a.say("This clip starts at ${line_secs(from)}.")
+            line_keep(mut a, line_with(g.root, "scenes/${g.id}/mediaStart", line_num(from)))
+        }
+        "scene" => {
+            let to: u64 = 0
+            for i in 0..a.line.scenes.len() { if t > (a.line.scenes[i].start + a.line.scenes[i].end) * 0.5 { to = i + 1 } }
+            a.line.grab.to = to
+        }
+        "sound" => {
+            let at = line_snap(mut a, g.a + by, free, "")
+            at = std.num.clamp<f64>(at, 0.0, std.num.max<f64>(a.line.dur - 0.05, 0.0))
+            a.line.sel = "${g.id}/${g.n}"
+            let root = line_sound_to(mut a, g.root, g.id, g.n, at)
+            a.say("Starts at ${line_secs(at)}")
+            line_keep(mut a, move root)
+        }
+        "from" | "to" => {
+            let d = Doc { root: g.root.clone() }
+            let p = "scenes/${g.id}/sounds/${g.n}"
+            let file = d.text("$p/file")
+            let full = std.num.max<f64>(line_len(a, file), g.b + 0.05)
+            let to = d.num("$p/to", full)
+            if to <= g.b { to = full }
+            if g.kind == "from" {
+                let at = line_snap(mut a, g.a + by, free, "")
+                let cut = std.num.clamp<f64>(at - g.a, std.num.max<f64>(-g.b, -g.a), to - g.b - 0.05)
+                let root = line_with(g.root, "$p/from", line_num(g.b + cut))
+                a.line.sel = "${g.id}/${g.n}"
+                let next = line_sound_to(mut a, root, g.id, g.n, g.a + cut)
+                a.say("${line_leaf(file)} plays for ${line_secs(to - g.b - cut)}")
+                line_keep(mut a, move next)
+            } else {
+                let end = line_snap(mut a, g.a + to - g.b + by, free, "")
+                let stop = std.num.clamp<f64>(end - g.a + g.b, g.b + 0.05, full)
+                a.say("${line_leaf(file)} plays for ${line_secs(stop - g.b)}")
+                line_keep(mut a, line_with(g.root, "$p/to", line_num(stop)))
+            }
+        }
+        "music" => {
+            let from = std.num.clamp<f64>(g.a - by, 0.0, std.num.max<f64>(line_len(a, a.line.music) - 0.5, 0.0))
+            a.say("The music starts at ${line_secs(from)} of the file.")
+            line_keep(mut a, line_with(g.root, "music/from", line_num(from)))
+        }
+        "fadein" => {
+            let n = std.num.clamp<f64>(line_ms(g.a + by), 0.0, std.num.max<f64>(a.line.dur - a.line.fade_out, 0.0))
+            a.say("Music fades in over ${line_secs(n)}")
+            line_keep(mut a, line_with(g.root, "music/fadeIn", line_num(n)))
+        }
+        "fadeout" => {
+            let n = std.num.clamp<f64>(line_ms(g.a - by), 0.0, std.num.max<f64>(a.line.dur - a.line.fade_in, 0.0))
+            a.say("Music fades out over ${line_secs(n)}")
+            line_keep(mut a, line_with(g.root, "music/fadeOut", line_num(n)))
+        }
+        _ => {}
+    }
+}
+fn line_up(mut a: App) {
+    let g = a.line.grab.clone()
+    a.line.grab = Grab {}
+    a.line.snap = -1.0
+    a.doc.group = ""
+    if g.kind != "scene" { return }
+    if !g.moved {
+        // A click shows the scene it is on.
+        if line_at(a, g.id) is .Some(i) { let s = a.line.scenes[i].clone(); if a.t < s.start || a.t >= s.end { a.t = std.num.clamp<f64>(line_even(a, g.t), s.start, s.end - line_frame(a)) } }
+        return
+    }
+    let all = line_list(a.doc.root)
+    let Some(from) = line_place(all, g.id) else { return }
+    if g.to == from || g.to == from + 1 { return }
+    let out: Vec<std.json.Value> = []
+    for i in 0..all.len() + 1 { if i == g.to { out.push(all[from].clone()) }; if i < all.len() && i != from { out.push(all[i].clone()) } }
+    a.doc.set("scenes", json_list(out), a.now)
+    a.doc.group = ""
+    a.say("Moved ${line_name(g.id)}")
+}
+fn line_scroll(mut a: App, to: f64) {
+    let shown = line_width(a) / std.num.max<f64>(a.line.pps, 0.001)
+    a.line.scroll = std.num.clamp<f64>(to, 0.0, std.num.max<f64>(a.line.dur + 34.0 / a.line.pps - shown, 0.0))
+}
+/// Changes the scale and keeps the second `t` where it is on screen.
+fn line_zoom(mut a: App, by: f64, t: f64) {
+    if by <= 0.0 { a.line.zoom = 0.0; a.line.scroll = 0.0; return }
+    let x = line_x(a, t)
+    let next = std.num.min<f64>(a.line.pps * by, 480.0)
+    a.line.zoom = if next <= line_fit(a) * 1.02 { 0.0 } else { next }
+    a.line.pps = if a.line.zoom > 0.0 { next } else { line_fit(a) }
+    line_scroll(mut a, t - x / a.line.pps)
+}
+/// Puts new scenes in the list after `after`, and picks the first of them.
+fn line_insert(mut a: App, after: str, new: Vec<std.json.Value>, instead: bool) {
+    let all = line_list(a.doc.root)
+    let at = line_place(all, after)
+    let out: Vec<std.json.Value> = []
+    for i in 0..all.len() { let here = at is .Some(k) && k == i; if !(here && instead) { out.push(all[i].clone()) }; if here { for n in new { out.push(n.clone()) } } }
+    if at is .None { for n in new { out.push(n.clone()) } }
+    a.doc.group = ""
+    a.doc.set("scenes", json_list(out), a.now)
+    a.doc.group = ""
+}
+fn line_add(mut a: App, layout: str) {
+    let id = line_new_id(a, layout)
+    let o = std.json.object()
+    o.push("id", json_text(id))
+    o.push("layout", json_text(layout))
+    let words = if layout == "quote" { "{\"quote\":\"What a customer said\",\"author\":\"Their name\"}" } else if layout == "offer" { "{\"title\":\"Your offer\",\"price\":\"\"}" } else if layout == "cta" { "{\"title\":\"What to do next\",\"button\":\"Get in touch\"}" } else if layout == "media" { "{\"title\":\"\"}" } else { "{\"title\":\"New scene\"}" }
+    o.push("text", try { std.json.Value.parse(words)? } catch { _ => std.json.Value.Null })
+    if layout == "list" { o.push("items", json_list([json_text("First point"), json_text("Second point")])) }
+    line_insert(mut a, a.scene, [o.finish()], false)
+    line_pick(mut a, id)
+    a.line.ahead = true
+    a.line.menu = ""
+    a.say("Added a scene. Write its words on the left.")
+}
+fn line_file(mut a: App, from: str, to: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.write("${a.dir}/$to", std.sys.Fs.read("${a.dir}/$from")?)?; true } catch { _ => false } }
+fn line_duplicate(mut a: App) needs { std.sys.Fs } {
+    if !a.line.sel.is_empty() {
+        for s in a.line.sounds.clone() {
+            if a.line.sel != "${s.scene}/${s.n}" { continue }
+            let at = std.num.min<f64>(s.at + line_end_of(a, s) - s.from, std.num.max<f64>(a.line.dur - 0.05, 0.0))
+            let n = a.doc.count("scenes/${s.scene}/sounds")
+            let one = a.doc.get("scenes/${s.scene}/sounds/${s.n}")
+            let root = line_with(a.doc.root, "scenes/${s.scene}/sounds/$n", .Some(one))
+            a.line.sel = "${s.scene}/$n"
+            let next = line_sound_to(mut a, root, s.scene, n, at)
+            a.doc.group = ""; line_keep(mut a, move next); a.doc.group = ""
+            a.say("Duplicated ${line_leaf(s.file)}")
+            return
+        }
+        a.say("Pick a scene or an effect to duplicate.")
+        return
+    }
+    if a.scene.is_empty() || line_at(a, a.scene) is .None { a.say("Pick a scene to duplicate."); return }
+    let old = a.scene.clone()
+    let id = line_new_id(a, old)
+    // The recording is copied too, so the new scene speaks straight away.
+    for e in ["wav", "json"] { let _ = line_file(mut a, "voice/$old.$e", "voice/$id.$e") }
+    let one = line_with(a.doc.get("scenes/$old"), "id", .Some(json_text(id)))
+    line_insert(mut a, old, [one], false)
+    line_pick(mut a, id)
+    a.line.ahead = true
+    a.say("Duplicated ${line_name(old)}")
+}
+fn line_delete(mut a: App) {
+    if a.line.sel == "music" {
+        if a.line.music.is_empty() { return }
+        a.doc.set("music/file", json_text(""), a.now); a.doc.group = ""; a.line.sel = ""
+        a.say("Music taken out. Undo brings it back.")
+        return
+    }
+    if !a.line.sel.is_empty() {
+        let b: Vec<str> = []
+        for p in a.line.sel.split("/") { b.push(p.clone()) }
+        a.line.sel = ""
+        if b.len() == 2 { a.doc.drop("scenes/${b[0]}/sounds/${b[1]}", a.now); a.say("Effect taken out. Undo brings it back.") }
+        return
+    }
+    let Some(i) = line_at(a, a.scene) else { a.say("Pick a scene or an effect to delete."); return }
+    let name = line_name(a.scene)
+    a.doc.drop("scenes/${a.scene}", a.now)
+    let n = a.line.scenes.len()
+    if n > 1 { let next = a.line.scenes[if i + 1 < n { i + 1 } else { i - 1 }].id.clone(); line_pick(mut a, next); a.t = std.num.min<f64>(a.t, a.line.scenes[i].start) } else { line_pick(mut a, "") }
+    a.say("$name deleted. Undo brings it back.")
+}
+/// Cuts a 16-bit wav at a second, into two files. False when it is not one.
+fn line_cut_wav(from: str, at: f64, one: str, two: str) -> bool needs { std.sys.Fs } {
+    let all = try { std.sys.Fs.read(from)? } catch { _ => return false }
+    let h = line_wav_head(all.view_of())
+    if h.frame == 0 { return false }
+    let mid = std.num.min<u64>(h.at + (at * h.rate.to_f64()).to_u64() * h.frame, h.end)
+    for (path, a, b) in [(one.clone(), h.at, mid), (two.clone(), mid, h.end)] {
+        let w = std.bytes.Bytes.new()
+        w.push_str("RIFF"); w.push_u32_le((b - a + 36).to_u32()); w.push_str("WAVEfmt ")
+        w.push_u32_le(16u32); w.push_u16_le(1u16); w.push_u16_le((h.frame / 2).to_u16()); w.push_u32_le(h.rate.to_u32()); w.push_u32_le((h.rate * h.frame).to_u32()); w.push_u16_le(h.frame.to_u16()); w.push_u16_le(16u16)
+        w.push_str("data"); w.push_u32_le((b - a).to_u32())
+        w.push_bytes(all.view_of()[a..b])
+        let ok = try { std.sys.Fs.write(path, w.into_vec())?; true } catch { _ => false }
+        if !ok { return false }
+    }
+    true
+}
+/// The recording's side file for one half: its words and when they are said. `say` is what the scene says now; an empty
+/// `key` keeps a recording that was out of date marked as such.
+fn line_half(rec: std.json.Value, from: u64, to: u64, cut: f64, dur: f64, say: str, key: str) -> str {
+    let words = Doc { root: rec.clone() }
+    let list = "["
+    for i in from..to {
+        if i > from { list.push(",") }
+        list.push("{\"w\":${json_text(words.text("words/$i/w")).encode()},\"s\":${line_ms(std.num.max<f64>(words.num("words/$i/s", 0.0) - cut, 0.0))},\"e\":${line_ms(std.num.max<f64>(words.num("words/$i/e", 0.0) - cut, 0.0))}}")
+    }
+    "{\"key\":${json_text(key).encode()},\"text\":${json_text(say).encode()},\"dur\":${line_ms(dur)},\"words\":$list]}"
+}
+/// A line divided where the voice is cut: after `before` of the `all` words heard. The words may have been edited since
+/// they were recorded, so the counts need not match.
+fn line_divide(say: str, before: u64, all: u64) -> (str, str) {
+    let ws = fk_words(say)
+    let n = if ws.len() == all || all == 0 { before } else { (before * ws.len() + all / 2) / all }
+    let (one, two) = ("", "")
+    for i in 0..ws.len() { if i < n { one.push(if i > 0 { " ${ws[i]}" } else { ws[i] }) } else { two.push(if i > n { " ${ws[i]}" } else { ws[i] }) } }
+    (one, two)
+}
+/// Makes two scenes of the one at the playhead. When the cut falls inside the spoken line, the words and the recording
+/// are cut between two words, so both halves still speak. Both get new names: Undo finds the old recording untouched.
+fn line_split(mut a: App) needs { std.sys.Fs, std.sys.Process } {
+    let at: Option<u64> = .None
+    for i in 0..a.line.scenes.len() { if a.t > a.line.scenes[i].start + 0.1 && a.t < a.line.scenes[i].end - 0.1 { at = .Some(i) } }
+    let Some(i) = at else { a.say("Move the playhead inside a scene to split it there."); return }
+    let s = a.line.scenes[i].clone()
+    let (c, whole) = (a.t - s.start, s.end - s.start)
+    let one = a.doc.get("scenes/${s.id}")
+    let own = line_str(one, "voiceFile")
+    let ida = line_new_id(a, "${s.id}-a")
+    let idb = line_new_id(a, "${s.id}-b")
+    let (before, all): (u64, u64) = (0, 0)
+    for k in 0..a.film.spans.len() { if a.film.spans[k].id == s.id && k < a.film.words.len() { for w in a.film.words[k] { all += 1; if (w.s + w.e) * 0.5 <= a.t { before += 1 } } } }
+    let (say_a, say_b) = line_divide(line_str(one, "say"), before, all)
+    let first = one.clone()
+    let second = one.clone()
+    // Where the second half goes on in the scene's own video: later when the first half has to wait for its words.
+    let on = c
+    if s.voice_len > 0.0 {
+        let words = own.is_empty() && s.words.len() == all && all > 0
+        let cut = if !words { std.num.clamp<f64>(a.t - s.voice_at, 0.0, s.voice_len) } else if before == 0 { 0.0 } else if before == all { s.voice_len } else { s.words[before].0 - s.voice_at }
+        if cut < 0.05 || cut > s.voice_len - 0.05 {
+            // The whole line stays together, on the side of the cut it is on.
+            let early = cut < 0.05
+            let say = line_str(one, "say")
+            say_a = if early { "" } else { say.clone() }
+            say_b = if early { say } else { "" }
+            if own.is_empty() { let to = if early { idb.clone() } else { ida.clone() }; for e in ["wav", "json"] { let _ = line_file(mut a, "voice/${s.id}.$e", "voice/$to.$e") } }
+            else if early { first = line_with(first, "voiceFile", .None) } else { second = line_with(second, "voiceFile", .None) }
+        } else {
+            // A file the person brought may be of any kind: the mixer's copy of it can be cut.
+            let from = if own.is_empty() { "${a.dir}/${s.voice_file}" } else { let p = SoundPlan {}; if sound_copy(mut p, a.res, a.dir, own, "", false) is .Some(f) { f.0.clone() } else { "" } }
+            if !line_cut_wav(from, cut, "${a.dir}/voice/$ida.wav", "${a.dir}/voice/$idb.wav") { a.warn("The voice here can not be cut. Move the playhead before or after the words."); return }
+            if own.is_empty() {
+                let rec = try { std.json.Value.parse(std.sys.Fs.read_text("${a.dir}/${line_side(s.voice_file)}")?)? } catch { _ => std.json.Value.Null }
+                let (ka, kb) = if s.voice == "ok" { (voice_key(a.doc, say_a), voice_key(a.doc, say_b)) } else { ("", "") }
+                let (ja, jb) = (line_half(rec, 0, before, 0.0, cut, say_a, ka), line_half(rec, before, s.words.len(), cut, s.voice_len - cut, say_b, kb))
+                let _ = try { std.sys.Fs.write("${a.dir}/voice/$ida.json", std.bytes.of_str(ja))?; std.sys.Fs.write("${a.dir}/voice/$idb.json", std.bytes.of_str(jb))?; true } catch { _ => false }
+            } else { first = line_with(first, "voiceFile", .Some(json_text("voice/$ida.wav"))); second = line_with(second, "voiceFile", .Some(json_text("voice/$idb.wav"))) }
+            // The fades belong to the ends of the line, not to the cut.
+            first = line_with(first, "voiceFadeOut", .None); second = line_with(second, "voiceFadeIn", .None)
+            on = std.num.max<f64>(c, LEAD + cut + TAIL)
+        }
+    }
+    let sa: Vec<std.json.Value> = []
+    let sb: Vec<std.json.Value> = []
+    let sounds = Doc { root: one.clone() }
+    for n in 0..sounds.count("sounds") {
+        let x = sounds.get("sounds/$n")
+        let when = line_f(x, "at", 0.0)
+        if when < c { sa.push(x) } else { sb.push(line_with(x, "at", line_num(when - c))) }
+    }
+    first = line_with(line_with(line_with(first, "id", .Some(json_text(ida))), "say", .Some(json_text(say_a))), "duration", line_num(c))
+    second = line_with(line_with(line_with(second, "id", .Some(json_text(idb))), "say", .Some(json_text(say_b))), "duration", line_num(whole - c))
+    second = line_with(second, "transition", .Some(json_text("cut")))
+    if !s.video.is_empty() { second = line_with(second, "mediaStart", line_num(s.video_at + on * s.speed)) }
+    if sounds.count("sounds") > 0 { first = line_with(first, "sounds", .Some(json_list(sa))); second = line_with(second, "sounds", .Some(json_list(sb))) }
+    line_insert(mut a, s.id, [first, second], true)
+    line_pick(mut a, idb)
+    a.line.ahead = true
+    a.say(if on > c { "Split ${line_name(s.id)} in two. Each half got a short breath around its words." } else { "Split ${line_name(s.id)} in two." })
+}
+/// Carries out `line.*` actions. `what` comes without the prefix. False when there is no such action.
+pub fn do_line(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let n = line_nums(arg)
+    let x = n[0]
+    let y = if n.len() > 1 { n[1] } else { 0.0 }
+    let free = n.len() > 2 && n[2] > 0.0
+    match what {
+        "down" => line_down(mut a, x, y, if n.len() > 3 { n[3] } else { 1.0 })
+        "move" => line_move(mut a, x, free)
+        "up" => line_up(mut a)
+        "hover" => a.line.hover = arg.clone()
+        "wheel" => {
+            let (dx, dy) = (if n.len() > 3 { n[3] } else { 0.0 }, if n.len() > 4 { n[4] } else { 0.0 })
+            if free { line_zoom(mut a, std.num.clamp<f64>(1.0 - dy * 0.01, 0.5, 2.0), line_t(a, x)) }
+            else { line_scroll(mut a, a.line.scroll + (if std.f64.abs(dx) > std.f64.abs(dy) { dx } else { dy }) / a.line.pps) }
+        }
+        "zoom" => { let t = a.t; let seen = line_x(a, t); line_zoom(mut a, x, if seen < 0.0 || seen > line_width(a) { line_t(a, line_width(a) * 0.5) } else { t }) }
+        "menu" => a.line.menu = arg.clone()
+        "add" => line_add(mut a, arg)
+        "split" => line_split(mut a)
+        "duplicate" => line_duplicate(mut a)
+        "delete" => line_delete(mut a)
+        "same" => {
+            let root = line_with(a.doc.root, "transition", .Some(json_text(arg)))
+            let own = "scenes/${a.line.menu}/transitionLen"
+            let long: Option<std.json.Value> = if a.doc.has(own) { line_num(a.doc.num(own, 0.45)) } else { .None }
+            for id in a.doc.scenes() { root = line_with(line_with(root, "scenes/$id/transition", .None), "scenes/$id/transitionLen", long) }
+            a.doc.group = ""; line_keep(mut a, move root); a.doc.group = ""
+            a.line.menu = ""
+            a.say("Every scene now comes in the same way.")
+        }
+        "step" => { a.playing = false; a.t = std.num.clamp<f64>(line_even(a, a.t + x * line_frame(a)), 0.0, a.line.dur) }
+        "go" => match arg {
+            "home" => a.t = 0.0
+            "end" => a.t = a.line.dur
+            _ => {
+                let m = a.line.scenes.len()
+                if m == 0 { return true }
+                let i = line_at(a, a.scene) ?? 0
+                let to = if arg == "before" { if i > 0 { i - 1 } else { 0 } } else { std.num.min<u64>(i + 1, m - 1) }
+                let s = a.line.scenes[to].clone()
+                line_pick(mut a, s.id); a.t = s.start
+            }
+        }
+        _ => return false
+    }
+    true
+}
+
+// ---------- keeping up with the document
+
+fn line_side(wav: str) -> str { let n = wav.len(); if n > 4 { "${wav[0..n - 4]}.json" } else { "" } }
+fn line_is_video(f: str) -> bool { let s = f.lower(); s.ends_with(".mp4") || s.ends_with(".mov") || s.ends_with(".m4v") || s.ends_with(".webm") }
+/// Reads what the timeline shows out of the document once per change, so drawing never searches it.
+fn line_read(mut a: App) needs { std.sys.Fs } {
+    let d = a.doc
+    let way = if d.text("transition").is_empty() { "fade" } else { d.text("transition") }
+    let scenes: Vec<LineScene> = []
+    let sounds: Vec<LineSound> = []
+    let files: Vec<str> = []
+    let own_layouts: Vec<str> = []
+    let all = line_list(d.root)
+    for s in a.film.spans {
+        let Some(k) = line_place(all, s.id) else { continue }
+        let j = all[k]
+        let layout = line_str(j, "layout")
+        let known = layout.is_empty()
+        for x in line_layouts() { if x.0 == layout { known = true } }
+        for x in own_layouts { if x == layout { known = true } }
+        if !known && own_layouts.len() < 4 { own_layouts.push(layout) }
+        let own = line_str(j, "transition")
+        let one = LineScene { id: s.id.clone(), start: s.start, end: s.end, min: s.min, voice: s.voice.clone(), voice_file: s.voice_file.clone(), voice_at: s.voice_at, voice_len: s.voice_len, way: if own.is_empty() { way.clone() } else { own.clone() }, own_way: !own.is_empty() }
+        let m = line_str(j, "media")
+        if line_is_video(m) {
+            one.video = m.clone(); one.video_at = line_f(j, "mediaStart", 0.0); one.speed = std.num.max<f64>(line_f(j, "speed", 1.0), 0.05)
+            if j.get_view("mediaSound") is .Some(x) { one.heard = x.as_bool() ?? false }
+            if one.heard { files.push(m.clone()) }
+        }
+        if !s.voice_file.is_empty() {
+            files.push(s.voice_file.clone())
+            let rec = Doc { root: try { std.json.Value.parse(std.sys.Fs.read_text("${a.dir}/${line_side(s.voice_file)}")?)? } catch { _ => std.json.Value.Null } }
+            for i in 0..rec.count("words") { one.words.push((s.voice_at + rec.num("words/$i/s", 0.0), s.voice_at + rec.num("words/$i/e", 0.0))) }
+        }
+        if j.get_view("sounds") is .Some(list) { match list { .List { items } => { for i in 0..items.len() {
+            let f = line_str(items[i], "file")
+            files.push(f.clone())
+            sounds.push(LineSound { scene: s.id.clone(), n: i, file: f, at: s.start + line_f(items[i], "at", 0.0), from: line_f(items[i], "from", 0.0), to: line_f(items[i], "to", 0.0) })
+        } }, _ => {} } }
+        scenes.push(one)
+    }
+    a.line.music = d.text("music/file")
+    if !a.line.music.is_empty() { files.push(a.line.music.clone()) }
+    a.line.music_from = d.num("music/from", 0.0); a.line.fade_in = d.num("music/fadeIn", 0.0); a.line.fade_out = d.num("music/fadeOut", 1.4)
+    a.line.dur = if scenes.len() > 0 { scenes[scenes.len() - 1].end } else { 0.0 }
+    a.line.scenes = move scenes
+    a.line.sounds = move sounds
+    a.line.layouts = move own_layouts
+    // Files the video no longer uses are kept a while for Undo, not for ever.
+    if a.line.waves.len() > files.len() + 40 { let kept: Vec<Wave> = []; for w in a.line.waves { let used = false; for f in files { if f == w.file { used = true; break } }; if used { kept.push(w.clone()) } }; a.line.waves = move kept }
+    for f in files { if !f.is_empty() && line_wave(a, f) is .None { a.line.waves.push(Wave { file: f.clone(), date: line_date(a, f) }) } }
+    // Undo or Claude may have taken out the sound that was picked.
+    if !a.line.sel.is_empty() && a.line.sel != "music" { let there = false; for s in a.line.sounds { if a.line.sel == "${s.scene}/${s.n}" { there = true } }; if !there { a.line.sel = "" } }
+}
+fn line_date(a: App, file: str) -> i64 needs { std.sys.Fs } { if fk_stat("${a.dir}/$file") is .Some(s) { s.1 } else { 0 } }
+fn line_u32(b: [u8], i: u64) -> u64 { b[i].to_u64() + b[i + 1].to_u64() * 256 + b[i + 2].to_u64() * 65536 + b[i + 3].to_u64() * 16777216 }
+/// Where the samples of a 16-bit wav are. `frame` is 0 when it is not one.
+fn line_wav_head(b: [u8]) -> Wave {
+    let w = Wave { file: "", frame: 0 }
+    if b.len < 44 || line_u32(b, 0) != 1179011410 || line_u32(b, 8) != 1163280727 { return w }
+    let at: u64 = 12
+    let frame: u64 = 0
+    while at + 24 < b.len {
+        let (name, size) = (line_u32(b, at), line_u32(b, at + 4))
+        if name == 544501094 {
+            if b[at + 22] != 16u8 { return w }
+            frame = b[at + 10].to_u64() * 2
+            w.rate = std.num.max<u64>(line_u32(b, at + 12), 1)
+        }
+        if name == 1635017060 { w.at = at + 8; w.end = at + 8 + size; w.frame = frame; return w }
+        at += 8 + size + size % 2
+    }
+    w
+}
+/// One step of reading a file: a piece small enough that a turn of the loop stays short.
+fn line_listen(mut a: App, i: u64, busy: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let w = a.line.waves[i].clone_head()
+    let src = if w.src.is_empty() { "${a.dir}/${w.file}" } else { w.src.clone() }
+    if w.state == 1 {
+        if a.now > w.since + 60000000000 { a.line.waves[i].state = 4; return }
+        if try { std.sys.Fs.exists(src)? } catch { _ => false } { a.line.waves[i].state = 0; a.line.waves[i].since = 1 }
+        return
+    }
+    let fd = try { std.sys.Fs.open(src, .Read)? } catch { _ => { a.line.waves[i].state = 4; return } }
+    let got = std.bytes.Bytes.new()
+    let size = try { std.sys.Fs.size(fd)? } catch { _ => 0 }
+    if w.state == 0 {
+        let _ = try { let _ = std.sys.Fs.read_at(fd, 0, 4096, mut got)?; true } catch { _ => false }
+        let _ = try { std.sys.Fs.close(move fd)?; true } catch { _ => false }
+        let h = line_wav_head(got.view_of())
+        if h.frame == 0 {
+            // Not a plain wav: ffmpeg makes a small one beside the project's other working files, once.
+            if !w.src.is_empty() { a.line.waves[i].state = 4; return }
+            // One at a time: thirty clips must not start thirty of them.
+            if busy { return }
+            a.line.waves[i].src = "${a.dir}/.studio/wave-${line_hash("${w.file}|$size|${w.date}")}.wav"
+            a.line.waves[i].state = 1
+            a.line.waves[i].since = a.now
+            if try { std.sys.Fs.exists(a.line.waves[i].src)? } catch { _ => false } { return }
+            if !line_decode("${a.res}/bin/ffmpeg", src, a.line.waves[i].src) { a.line.waves[i].state = 4 }
+            return
+        }
+        a.line.waves[i].rate = h.rate; a.line.waves[i].frame = h.frame; a.line.waves[i].at = h.at
+        a.line.waves[i].end = std.num.min<u64>(h.end, size)
+        a.line.waves[i].len = (a.line.waves[i].end - h.at).to_f64() / (h.rate * h.frame).to_f64()
+        a.line.waves[i].state = 2
+        return
+    }
+    let step = std.num.max<u64>((w.rate.to_f64() / LINE_RATE).to_u64(), 1) * w.frame
+    let want = std.num.min<u64>(step * 1024, w.end - w.at)
+    let n = try { std.sys.Fs.read_at(fd, w.at, want, mut got)? } catch { _ => 0 }
+    let _ = try { std.sys.Fs.close(move fd)?; true } catch { _ => false }
+    let b = got.view_of()
+    let k: u64 = 0
+    while k < n {
+        let top: i64 = 0
+        let j = k
+        while j + 1 < n && j < k + step { let s = b[j].to_i64() + b[j + 1].to_i64() * 256; if s > 32767 { s = 65536 - s }; if s > top { top = s }; j += w.frame * 2 }
+        let v = top.to_f32() / 32768.0
+        a.line.waves[i].tops.push(v)
+        if v > a.line.waves[i].most { a.line.waves[i].most = v }
+        k += step
+    }
+    a.line.waves[i].at += n
+    if n < want || a.line.waves[i].at + w.frame >= w.end { a.line.waves[i].state = 3; a.dirty = true }
+}
+/// The wave without its values, which are long.
+fn Wave.clone_head(w: Wave) -> Wave { Wave { file: w.file.clone(), src: w.src.clone(), state: w.state, at: w.at, end: w.end, frame: w.frame, rate: w.rate, since: w.since, date: w.date } }
+fn line_hash(s: str) -> str { let h: u64 = 5381; for i in 0..s.len() { h = (h * 33 + s.byte(i).to_u64()) % 281474976710656 }; "$h" }
+/// Starts ffmpeg on its own. The file gets its real name only when it is whole.
+fn line_decode(ffmpeg: str, from: str, to: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "\"$$1\" -v error -y -i \"$$2\" -vn -ac 1 -ar 8000 -c:a pcm_s16le \"$$3.part.wav\" </dev/null >/dev/null 2>&1 && mv \"$$3.part.wav\" \"$$3\"", "sh", ffmpeg.clone(), from.clone(), to.clone()]
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true })? } catch { _ => return false }
+    match move kid.detach() { .Ok(_) => true, .Err(e) => { let std.sys.IoDetachError { child, .. } = move e; child.abort(); false } }
+}
+/// Runs on every turn of the main loop.
+pub fn tick_line(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.line.dir != a.dir { a.line = Line { dir: a.dir.clone() } }
+    // A line recorded again or music composed again keeps its name, so the files themselves are looked at too.
+    let new = false
+    if a.now > a.line.looked + 500000000 {
+        a.line.looked = a.now
+        for i in 0..a.line.waves.len() { let date = line_date(a, a.line.waves[i].file); if date != a.line.waves[i].date { a.line.waves[i] = Wave { file: a.line.waves[i].file.clone(), date, since: a.now }; new = true } }
+    }
+    if new || a.line.seen_doc != a.doc.rev || a.line.seen_film != a.film.whole {
+        a.line.seen_doc = a.doc.rev
+        a.line.seen_film = a.film.whole.clone()
+        line_read(mut a)
+        if a.line.ahead { a.line.ahead = false; if line_at(a, a.scene) is .Some(i) { a.t = a.line.scenes[i].start } }
+        a.dirty = true
+    }
+    // A hand that rests during a drag must not split it into two undo steps.
+    if !a.line.grab.kind.is_empty() { a.doc.touched = a.now }
+    else {
+        let want = if a.line.zoom > 0.0 { a.line.zoom } else { line_fit(a) }
+        if want != a.line.pps { a.line.pps = want; line_scroll(mut a, a.line.scroll); a.dirty = true }
+    }
+    // Something else was picked elsewhere in the window, so a sound no longer is.
+    let now = "${a.scene}|${a.key}"
+    if a.line.picked != now { a.line.picked = now; a.line.sel = "" }
+    // While it plays, turn the page when the playhead leaves it.
+    if a.playing && a.line.grab.kind.is_empty() { let x = line_x(a, a.t); if x < 0.0 || x > line_width(a) - 20.0 { line_scroll(mut a, a.t - 0.2) } }
+    let busy = false
+    for w in a.line.waves { if w.state == 1 { busy = true } }
+    for i in 0..a.line.waves.len() {
+        let s = a.line.waves[i].state
+        // A file that is still being written is left alone until it has been still for a second.
+        if s > 2 || (s == 0 && a.now < a.line.waves[i].since + 1000000000) { continue }
+        line_listen(mut a, i, busy)
+        if s == 2 || (s == 0 && a.line.waves[i].state != 0) { return }
+    }
+}
+
+fn line_test_scene(id: str, start: f64, end: f64) -> LineScene { LineScene { id: id.clone(), start, end, min: 0.5, voice: "none", voice_file: "", voice_at: start, voice_len: 0.0, way: "fade", own_way: false } }
+test "the mark between two scenes can be picked over the end of the first, but not when the scene after it is too narrow to show it" {
+    let a = App { w: 1440.0, h: 900.0, res: "", root: "", pane: ui.terminal.PaneState.new(24, 80, .Dark) }
+    a.line = Line { pps: 30.0, dur: 9.0, scenes: [line_test_scene("a", 0.0, 4.0), line_test_scene("b", 4.0, 4.5), line_test_scene("c", 4.5, 9.0)] }
+    let (top, tall) = line_row(a, 1)
+    assert line_hit(a, 134.0, top + tall - 5.0).kind == "joint" && line_hit(a, 134.0, top + tall - 5.0).id == "c"
+    assert line_hit(a, 118.0, top + tall - 5.0).kind == "edge"
+    a.line.scenes[1].end = 6.0; a.line.scenes[2].start = 6.0
+    assert line_hit(a, 117.0, top + tall - 5.0).id == "b" && line_hit(a, 117.0, top + 5.0).kind == "edge"
+}

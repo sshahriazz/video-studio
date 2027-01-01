@@ -1,0 +1,4 @@
+/// Scene layouts made for this video. AGENTS.md says how, under "Custom layouts". The built-in ones need nothing here.
+namespace project
+
+pub fn layouts(_f: Film, _s: SceneFile, _n: Now, mut _p: Pen) -> bool { false }

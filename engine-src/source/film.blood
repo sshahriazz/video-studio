@@ -1,0 +1,508 @@
+/// Video Studio's film: a whole video read from one JSON file while it runs. Scenes, words, pictures, places and
+/// colours come from the file, so an edit needs no build. A project adds layouts of its own as a `Layout` function.
+///
+/// A layout never touches the renderer. It writes named elements on a `Pen`; the film then draws them, moves them to
+/// where the person dragged them, and tags each one `scene/key`, so a click in the picture leads back to the code.
+namespace bloodshot.studio
+
+// ---------- the file, written by the app
+
+@derive(std.Json) pub struct Pair { pub k: str, pub v: str }
+/// Where the person put an element: a share of the frame in percent, and a size. `px`, `py` aim a full-frame picture.
+@derive(std.Json) pub struct Place { pub k: str, pub x: f64 = 0.0, pub y: f64 = 0.0, pub s: f64 = 1.0, pub px: f64 = 50.0, pub py: f64 = 50.0, pub aim: bool = false }
+/// What the person changed about one element by hand. Every default leaves the layout's own look.
+@derive(std.Json, Copy) pub struct Fx {
+    pub opacity: f64 = 1.0, pub turn: f64 = 0.0, pub blur: f64 = 0.0, pub glow: f64 = 0.0, pub shadow: f64 = 0.0, pub round: f64 = 0.0
+    pub exposure: f64 = 0.0, pub contrast: f64 = 1.0, pub saturation: f64 = 1.0, pub warmth: f64 = 0.0, pub tint: f64 = 0.0
+    /// Green screen: how much of the screen colour to take out. 0 is off.
+    pub key: f64 = 0.0, pub key_edge: f64 = 0.2, pub hidden: bool = false
+}
+@derive(std.Json) pub struct Style { pub k: str, pub font: str = "", pub color: str = "", pub fill: str = "", pub screen: str = "", pub blend: str = "", pub fx: Fx = Fx {} }
+@derive(std.Json) pub struct Said { pub w: str, pub s: f64, pub e: f64 }
+@derive(std.Json) pub struct SceneFile {
+    pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64
+    pub media: str = "", pub media_start: f64 = 0.0, pub captions: bool = true
+    /// How fast the scene's video runs, and the second it stands still at. Below zero it runs.
+    pub speed: f64 = 1.0, pub freeze: f64 = -1.0
+    pub transition_len: f64 = 0.45, pub vignette: f64 = 0.0, pub grain: f64 = 0.0
+    pub text: Vec<Pair> = [], pub items: Vec<str> = [], pub data: Vec<Pair> = []
+    pub place: Vec<Place> = [], pub style: Vec<Style> = [], pub words: Vec<Said> = []
+}
+@derive(std.Json) pub struct Brand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str = "", pub tracking: f64 = 0.0 }
+@derive(std.Json) pub struct Fonts { pub display: str, pub body: str, pub bold: str
+    /// Fonts the person gave to single texts, by path. At most 200.
+    pub more: Vec<str> = [] }
+@derive(std.Json) pub struct FileInfo { pub name: str, pub path: str, pub video: bool, pub w: f64, pub h: f64, pub dur: f64 = 0.0 }
+@derive(std.Json) pub struct FilmFile {
+    pub title: str, pub width: u32, pub height: u32, pub fps: u32, pub dur: f64
+    pub brand: Brand, pub fonts: Fonts, pub captions: bool = true, pub caption_place: Vec<Place> = [], pub caption_style: Vec<Style> = []
+    pub files: Vec<FileInfo> = [], pub scenes: Vec<SceneFile> = [], pub sound: Vec<Sound> = []
+    /// How loud the finished sound is, in LUFS.
+    pub loudness: f64 = -14.0
+}
+/// One piece of sound on the film's timeline. `keys` raise or lower it over time, for music that makes way for the voice.
+@derive(std.Json) pub struct Sound { pub path: str, pub at: f64, pub gain: f64 = 0.0, pub from: f64 = 0.0, pub to: f64 = 0.0, pub fade_in: f64 = 0.0, pub fade_out: f64 = 0.0, pub keys: Vec<Level> = [] }
+@derive(std.Json, Copy) pub struct Level { pub at: f64, pub db: f64 }
+
+// ---------- type: every word is shaped once, then set at any size
+
+@derive(Copy, Eq) pub enum Face { Display, Body, Bold }
+pub fn Face.slot(f: Face) -> u8 { match f { Face.Display => 16u8, Face.Body => 17u8, Face.Bold => 18u8 } }
+const SHAPED_PT: f32 = 48.0
+
+/// `emoji` holds the picture slot of every emoji: they have colours, not outlines, so they are drawn as pictures.
+/// `fonts` names the font files and the spacing the words were shaped with: while they stay the same, so do the words.
+pub struct Type { fonts: str = "", at: Map<str, u64>, lines: Vec<Shaped>, emoji: Map<str, u32> }
+/// A shaped word. Letters read from the right start at their right end, so the width is measured over all of them, and
+/// `shift` moves the word back to its middle.
+struct Shaped { line: bloodshot.DisplayLine, wide: f32, shift: f32 }
+fn Type.none() -> Type { Type { at: Map.new<str, u64>(), lines: [], emoji: Map.new<str, u32>() } }
+const EMOJI_WIDE: f32 = 1.06
+fn word_key(slot: u8, w: str) -> str { "$slot|$w" }
+fn Type.shape(mut t: Type, slot: u8, w: str, tracking: f32) needs { bloodshot.TextHost } {
+    if w.is_empty() { return }
+    let key = word_key(slot, w)
+    if t.at.contains(key) { return }
+    let track: f32 = if slot == 16u8 { tracking } else { 0.0 }
+    // A word that no font on this Mac can draw is left out of the picture.
+    let line = try { bloodshot.DisplayLine.shape(w, bloodshot.DisplayFace { slot, size_pt: SHAPED_PT, tracking_em: track, shape_scale: .Some(1.0) })? } catch { _ => return }
+    let n = line.layout.clusters.len()
+    let (a, b): (f32, f32) = if n > 0 { (line.layout.clusters[0].x, line.layout.clusters[0].x + line.layout.clusters[0].advance) } else { (0.0, 0.0) }
+    let first = a
+    for c in line.layout.clusters { a = std.num.min<f32>(a, c.x); b = std.num.max<f32>(b, c.x + c.advance) }
+    let shift = if a < first { line.width_pt * 0.5 - ((a + b) * 0.5 - first) } else { 0.0 }
+    let wide = if a < first { b - a } else { line.width_pt }
+    t.lines.push(Shaped { line: move line, wide, shift })
+    t.at.insert(move key, t.lines.len() - 1)
+}
+fn Type.shape_all(mut t: Type, slots: [u8], text: str, tracking: f32) needs { bloodshot.TextHost } {
+    for w in split_words(text) {
+        let parts = emoji_parts(w)
+        for x in parts { if x.1 { if !t.emoji.contains(x.0) { t.emoji.insert(x.0.clone(), 0u32) } } else { for k in slots { t.shape(k, x.0, tracking) } } }
+        for c in w.chars() { if !emoji_mark(c) && !emoji_start(c, 0u32) { for k in slots { t.shape(k, char_text(c), tracking) } } }
+    }
+}
+/// Does an emoji begin at `c`? `next` is the character after it: U+FE0F there asks for the coloured form.
+fn emoji_start(c: u32, next: u32) -> bool {
+    if c >= 0x1F000u32 && c <= 0x1FAFFu32 { return true }
+    if next == 0xFE0Fu32 { return true }
+    if c < 0x231Au32 || c > 0x2B55u32 { return false }
+    for x in [0x231Au32, 0x231Bu32, 0x23E9u32, 0x23EAu32, 0x23EBu32, 0x23ECu32, 0x23F0u32, 0x23F3u32, 0x25FDu32, 0x25FEu32, 0x2614u32, 0x2615u32, 0x267Fu32, 0x2693u32, 0x26A1u32, 0x26AAu32, 0x26ABu32, 0x26BDu32, 0x26BEu32, 0x26C4u32, 0x26C5u32, 0x26CEu32, 0x26D4u32, 0x26EAu32, 0x26F2u32, 0x26F3u32, 0x26F5u32, 0x26FAu32, 0x26FDu32, 0x2705u32, 0x270Au32, 0x270Bu32, 0x2728u32, 0x274Cu32, 0x274Eu32, 0x2753u32, 0x2754u32, 0x2755u32, 0x2757u32, 0x2795u32, 0x2796u32, 0x2797u32, 0x27B0u32, 0x27BFu32, 0x2B1Bu32, 0x2B1Cu32, 0x2B50u32, 0x2B55u32] { if x == c { return true } }
+    c >= 0x2648u32 && c <= 0x2653u32
+}
+/// Characters that change the emoji before them: presentation, keycap, skin tone and flag tags.
+fn emoji_mark(c: u32) -> bool { c == 0xFE0Fu32 || c == 0x20E3u32 || (c >= 0x1F3FBu32 && c <= 0x1F3FFu32) || (c >= 0xE0020u32 && c <= 0xE007Fu32) }
+fn is_flag(c: u32) -> bool { c >= 0x1F1E6u32 && c <= 0x1F1FFu32 }
+/// A word cut into plain text (false) and single emoji (true).
+fn emoji_parts(w: str) -> Vec<(str, bool)> {
+    let cs: Vec<u32> = []
+    for c in w.chars() { cs.push(c + 0u32) }
+    let out: Vec<(str, bool)> = []
+    let i = 0u64
+    let plain = ""
+    while i < cs.len() {
+        if !emoji_start(cs[i], if i + 1 < cs.len() { cs[i + 1] } else { 0u32 }) { plain.push(char_text(cs[i])); i += 1; continue }
+        if !plain.is_empty() { out.push((plain.clone(), false)); plain = "" }
+        let one = char_text(cs[i])
+        let flag = is_flag(cs[i])
+        i += 1
+        while i < cs.len() {
+            if flag && is_flag(cs[i]) { one.push(char_text(cs[i])); i += 1; break }
+            // U+200D joins the next emoji to this one: a family, a job, a flag.
+            if cs[i] == 0x200Du32 && i + 1 < cs.len() { one.push(char_text(cs[i])); one.push(char_text(cs[i + 1])); i += 2 }
+            else if emoji_mark(cs[i]) { one.push(char_text(cs[i])); i += 1 }
+            else { break }
+        }
+        out.push((one, true))
+    }
+    if !plain.is_empty() { out.push((plain, false)) }
+    out
+}
+/// Letters read from the right: Hebrew, Arabic and their relatives. The first letter decides for the whole text.
+fn from_right(text: str) -> bool {
+    for c in text.chars() {
+        if (c >= 0x590u32 && c <= 0x8FFu32) || (c >= 0xFB1Du32 && c <= 0xFDFFu32) || (c >= 0xFE70u32 && c <= 0xFEFCu32) { return true }
+        if (c >= 65u32 && c <= 90u32) || (c >= 97u32 && c <= 122u32) || (c >= 0xC0u32 && c < 0x590u32) || (c >= 0x900u32 && c < 0x2000u32) { return false }
+    }
+    false
+}
+fn char_text(c: u32) -> str { let b = std.bytes.Bytes.new(); let _ = b.push_scalar(c); b.to_str() ?? "" }
+fn split_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in text.split("\n") { for w in l.split(" ") { if !w.trim().is_empty() { out.push(w.trim()) } } }
+    out
+}
+fn Type.width(t: Type, slot: u8, w: str) -> f32 {
+    if t.at.get_view(word_key(slot, w)) is .Some(i) { return t.lines[i].wide / SHAPED_PT }
+    let sum: f32 = 0.0
+    for x in t.glyphs(slot, w) { sum += x.2 }
+    sum
+}
+/// The pieces that draw a word: a shaped line or a picture (0 is none), and its width at size 1.
+fn Type.glyphs(t: Type, slot: u8, w: str) -> Vec<(u64, u32, f32)> {
+    let out: Vec<(u64, u32, f32)> = []
+    if t.at.get_view(word_key(slot, w)) is .Some(i) { out.push((i + 0, 0u32, t.lines[i].wide / SHAPED_PT)); return out }
+    for x in emoji_parts(w) {
+        if x.1 { if t.emoji.get_view(x.0) is .Some(n) { if n > 0u32 { out.push((0, n + 0u32, EMOJI_WIDE)) } }; continue }
+        if t.at.get_view(word_key(slot, x.0)) is .Some(i) { out.push((i + 0, 0u32, t.lines[i].wide / SHAPED_PT)); continue }
+        for c in x.0.chars() { if t.at.get_view(word_key(slot, char_text(c))) is .Some(i) { out.push((i + 0, 0u32, t.lines[i].wide / SHAPED_PT)) } }
+    }
+    out
+}
+
+// ---------- what a layout sees
+
+pub struct Film {
+    pub w: f32, pub h: f32
+    /// One percent of the short side: sizes in `u` hold in every format.
+    pub u: f32
+    pub back: ui.Color, pub ink: ui.Color, pub accent: ui.Color, pub on_accent: ui.Color, pub logo: str
+    file: FilmFile
+    lettering: Type
+    chunks: Vec<Chunk>
+    plates: Vec<bloodshot.VideoPlate>
+    slots: Vec<u32>
+}
+struct Chunk { scene: u64, words: Vec<Said> }
+
+pub fn Film.wide(f: Film) -> bool { f.w > f.h }
+/// The part of the frame clear of app buttons and captions.
+pub fn Film.safe(f: Film) -> ui.Rect {
+    // One line of captions is about 9.4 u high and stands 0.18 of the height up, which is much in a square frame.
+    let over = std.num.max<f32>(0.29, 0.18 + 13.4 * f.u / f.h)
+    let (x, top, low): (f32, f32, f32) = if f.wide() { (0.09, 0.09, if f.file.captions { 0.23 } else { 0.12 }) } else { (0.08, 0.11, if f.file.captions { over } else { 0.14 }) }
+    ui.Rect.new(f.w * x, f.h * top, f.w * (1.0 - 2.0 * x), f.h * (1.0 - top - low))
+}
+pub fn Film.frame(f: Film) -> ui.Rect { ui.Rect.new(0.0, 0.0, f.w, f.h) }
+fn Film.info(f: Film, name: str) -> Option<u64> { for i in 0..f.file.files.len() { if f.file.files[i].name == name { return .Some(i) } }; .None }
+
+/// Copy for one name in the scene's `text`, or nothing.
+pub fn SceneFile.line(s: SceneFile, key: str) -> str { for p in s.text { if p.k == key { return p.v.clone() } }; "" }
+/// A value from the scene's `data`, by path: `photos.0.file`.
+pub fn SceneFile.value(s: SceneFile, path: str) -> Option<str> { for p in s.data { if p.k == path { return .Some(p.v.clone()) } }; .None }
+pub fn SceneFile.number(s: SceneFile, path: str, other: f32) -> f32 {
+    if s.value(path) is .Some(v) { return (std.num.parse_f64(v) ?? other.to_f64()).to_f32() }
+    other
+}
+fn plain(w: str) -> str {
+    let b = std.bytes.Bytes.new()
+    for ch in w.chars() {
+        let c: u32 = ch + 0u32
+        let low = if c >= 65u32 && c <= 90u32 { c + 32u32 } else { c }
+        if low >= 128u32 && low != 0x2019u32 && low != 0x2018u32 && low != 0x201Cu32 && low != 0x201Du32 && low != 0x2014u32 && low != 0x2013u32 && low != 0x2026u32
+            || (low >= 97u32 && low <= 122u32) || (low >= 48u32 && low <= 57u32) { let _ = b.push_scalar(low) }
+    }
+    b.to_str() ?? ""
+}
+/// The second at which the voice says a word, counted from the start of the scene.
+pub fn SceneFile.word(s: SceneFile, w: str) -> Option<f32> {
+    let k = plain(w)
+    if k.is_empty() { return .None }
+    for x in s.words { if plain(x.w).contains(k) { return .Some((x.s - s.start).to_f32()) } }
+    .None
+}
+/// The second of the scene's own video to show.
+pub fn SceneFile.moment(s: SceneFile, t: f32) -> f32 { if s.freeze >= 0.0 { s.freeze.to_f32() } else { s.media_start.to_f32() + t * s.speed.to_f32() } }
+pub fn first_word(text: str) -> str { let w = split_words(text); if w.len() == 0 { "" } else { w[0].clone() } }
+
+/// The moment being drawn, in seconds from the start of the scene.
+@derive(Copy) pub struct Now { pub t: f32, pub dur: f32, pub p: f32, pub first: bool }
+pub fn clamp01(x: f32) -> f32 { ui.clamp01(x) }
+pub fn mix(a: f32, b: f32, k: f32) -> f32 { a + (b - a) * k }
+/// 0 before `at`, 1 once `len` seconds have passed.
+pub fn Now.since(n: Now, at: f32, len: f32) -> f32 { clamp01((n.t - at) / len) }
+/// Past the end a little, then back: for things that land.
+pub fn settle(x: f32) -> f32 { if x <= 0.0 { 0.0 } else if x >= 1.0 { 1.0 } else { let k = x - 1.0; 1.0 + 2.4 * k * k * k + 1.4 * k * k } }
+pub fn smooth(x: f32) -> f32 { let k = clamp01(x); if k < 0.5 { 16.0 * k * k * k * k * k } else { let r = 2.0 - 2.0 * k; 1.0 - r * r * r * r * r * 0.5 } }
+pub fn slow(x: f32) -> f32 { let k = 1.0 - clamp01(x); 1.0 - k * k * k }
+
+/// How an element sits on top of its place in the layout.
+@derive(Copy) pub struct Motion { pub dx: f32 = 0.0, pub dy: f32 = 0.0, pub scale: f32 = 1.0, pub turn: f32 = 0.0, pub alpha: f32 = 1.0, pub blur: f32 = 0.0 }
+@derive(Copy, Eq) pub enum From { Up, Left, Right, Small, Drop, Fade }
+/// Bring an element in at a second of the scene.
+pub fn Now.enter(n: Now, f: Film, at: f32, from: From) -> Motion {
+    let x = clamp01((n.t + (if n.first { 0.4 } else { 0.0 }) - at) / 0.5)
+    let (e, u) = (settle(x), f.u)
+    let a = clamp01(x * 4.0)
+    match from {
+        From.Up => Motion { dy: (1.0 - e) * 6.0 * u, scale: mix(0.94, 1.0, e), alpha: a }
+        From.Left => Motion { dx: (1.0 - e) * 14.0 * u, alpha: a }
+        From.Right => Motion { dx: (e - 1.0) * 14.0 * u, alpha: a }
+        From.Small => Motion { scale: mix(0.4, 1.0, e), alpha: a }
+        From.Drop => Motion { dy: (e - 1.0) * 40.0 * u, turn: (1.0 - e) * -6.0, alpha: a }
+        From.Fade => Motion { alpha: a }
+    }
+}
+
+/// How words are set. Sizes are in points of the frame: multiply by `f.u`.
+@derive(Copy) pub struct Text {
+    pub size: f32, pub face: Face = Face.Display, pub ink: ui.Color
+    /// 0 left, 0.5 middle, 1 right; and 0 top, 0.5 middle, 1 bottom of the box.
+    pub align: f32 = 0.5, pub valign: f32 = 0.0
+    pub leading: f32 = 1.06
+    /// Words shrink until they fit this height. 0 is no limit.
+    pub max_h: f32 = 0.0
+    pub shadow: f32 = 0.0, pub glow: f32 = 0.0
+    /// A shape behind the words, that hugs them.
+    pub fill: ui.Color = ui.Color.clear(), pub pad_x: f32 = 0.0, pub pad_y: f32 = 0.0, pub radius: f32 = 0.0
+    /// Words arrive one after another from this second. Below zero they are there at once.
+    pub from: f32 = -1.0, pub step: f32 = 0.06
+    /// The word to light up, and its colour.
+    pub lit: i64 = -1, pub lit_ink: ui.Color = ui.Color.clear()
+}
+/// One word, or a picture `pic` for an emoji: the middle of its baseline.
+@derive(Copy) struct Put { line: u64, pic: u32, x: f32, y: f32, n: u64 }
+enum What {
+    Words { puts: Vec<Put>, scale: f32, style: Text, now: f32, u: f32 }
+    Picture { file: u64, at: f32, full: bool, ax: f32, ay: f32 }
+    Panel { fill: ui.Color, radius: f32, shadow: f32 }
+    /// Colours at heights from 0, the top of the box, to 1.
+    Shade { stops: Vec<(f32, ui.Color)> }
+    Sign { star: bool, ink: ui.Color }
+}
+/// `back` is scenery that stays still while the rest breathes. `within` is the panel this sits on, or -1.
+struct Element { key: str, rect: ui.Rect, motion: Motion, what: What, back: bool, block: u64, within: i64, look: Fx = Fx {}, blend: str = "" }
+/// What a layout draws with. `grain` and `vignette`, from 0 to 1, are the least this scene gets; the person can add more.
+/// `strange` collects words that were not prepared for drawing, with their font.
+pub struct Pen { all: Vec<Element>, block: u64, joined: bool, within: i64, now: Now, fonts: Vec<(str, u8)> = [], strange: Vec<(u8, str)> = [], pub grain: f32 = 0.0, pub vignette: f32 = 0.0 }
+/// Grade, blur or blend the last thing drawn. The person's own changes come on top.
+pub fn Pen.look(mut p: Pen, look: Fx) { let n = p.all.len(); if n > 0 { p.all[n - 1].look = look } }
+pub fn Pen.blend(mut p: Pen, mode: str) { let n = p.all.len(); if n > 0 { p.all[n - 1].blend = mode.clone() } }
+/// The layout's look with the person's changes on top.
+fn Fx.with(a: Fx, b: Fx) -> Fx {
+    Fx {
+        opacity: a.opacity * b.opacity, turn: a.turn + b.turn, blur: a.blur + b.blur, glow: a.glow + b.glow, shadow: a.shadow + b.shadow, round: std.num.max<f64>(a.round, b.round)
+        exposure: a.exposure + b.exposure, contrast: a.contrast * b.contrast, saturation: a.saturation * b.saturation, warmth: a.warmth + b.warmth, tint: a.tint + b.tint
+        key: std.num.max<f64>(a.key, b.key), key_edge: if b.key > 0.0 { b.key_edge } else { a.key_edge }, hidden: a.hidden || b.hidden
+    }
+}
+/// The font of one text: its own when the person gave it one, or the brand's.
+fn Pen.slot(p: Pen, key: str, face: Face) -> u8 { for x in p.fonts { if x.0 == key { return x.1 } }; face.slot() }
+/// Elements drawn until `part` stay together as one block when a column is stacked.
+pub fn Pen.join(mut p: Pen) { p.block += 1; p.joined = true }
+pub fn Pen.part(mut p: Pen) { p.joined = false }
+pub fn Pen.mark(p: Pen) -> u64 { p.all.len() }
+fn Pen.add(mut p: Pen, key: str, rect: ui.Rect, motion: Motion, move what: What, back: bool) {
+    if !p.joined { p.block += 1 }
+    p.all.push(Element { key: key.clone(), rect, motion, what: move what, back, block: p.block, within: if back { -1 } else { p.within } })
+}
+
+/// A picture or video from the project that covers `rect`. `at` is the second of the video to show.
+pub fn Pen.picture(mut p: Pen, f: Film, key: str, file: str, rect: ui.Rect, at: f32, motion: Motion) {
+    let .Some(i) = f.info(file) else { return }
+    let full = rect.w > f.w * 0.98 && rect.h > f.h * 0.98
+    p.add(key, rect, motion, What.Picture { file: i, at, full, ax: 0.5, ay: 0.5 }, full)
+}
+/// Which part of the last picture stays in view when it is cut to its box, in percent: 0, 50 is the left edge.
+pub fn Pen.aim(mut p: Pen, x: f32, y: f32) {
+    let n = p.all.len()
+    if n > 0 && p.all[n - 1].what is What.Picture { file, at, full, .. } { p.all[n - 1].what = What.Picture { file, at, full, ax: x / 100.0, ay: y / 100.0 } }
+}
+/// The scene's own picture over the whole frame, moving slowly closer.
+pub fn Pen.media(mut p: Pen, f: Film, s: SceneFile, n: Now, motion: Motion) { p.picture(f, "media", s.media, f.frame(), s.moment(n.t), motion) }
+pub fn Pen.panel(mut p: Pen, key: str, rect: ui.Rect, fill: ui.Color, radius: f32, shadow: f32, motion: Motion) { p.add(key, rect, motion, What.Panel { fill, radius, shadow }, false) }
+/// A panel that grows to hold what is drawn until `close`, and carries it when it moves. Returns its mark.
+pub fn Pen.open(mut p: Pen, key: str, fill: ui.Color, radius: f32, shadow: f32, motion: Motion) -> u64 {
+    p.join()
+    p.add(key, ui.Rect.zero(), motion, What.Panel { fill, radius, shadow }, false)
+    p.within = p.all.len().to_i64() - 1
+    p.all.len() - 1
+}
+pub fn Pen.close(mut p: Pen, panel: u64, pad: f32, width: f32) {
+    let r = p.bounds(panel + 1, p.all.len())
+    let w = std.num.max<f32>(r.w + 2.0 * pad, width)
+    p.all[panel].rect = ui.Rect.new(r.x - pad, r.y - pad, w, r.h + 2.0 * pad)
+    p.within = -1
+    p.part()
+}
+fn Pen.bounds(p: Pen, a: u64, b: u64) -> ui.Rect {
+    let (x, y, r, l): (f32, f32, f32, f32) = (1000000.0, 1000000.0, -1000000.0, -1000000.0)
+    for i in a..b { let e = p.all[i].rect; x = std.num.min<f32>(x, e.x); y = std.num.min<f32>(y, e.y); r = std.num.max<f32>(r, e.x + e.w); l = std.num.max<f32>(l, e.y + e.h) }
+    if r < x { ui.Rect.zero() } else { ui.Rect.new(x, y, r - x, l - y) }
+}
+pub fn Pen.check(mut p: Pen, key: str, rect: ui.Rect, ink: ui.Color, motion: Motion) { p.add(key, rect, motion, What.Sign { star: false, ink }, false) }
+pub fn Pen.star(mut p: Pen, key: str, rect: ui.Rect, ink: ui.Color, motion: Motion) { p.add(key, rect, motion, What.Sign { star: true, ink }, false) }
+/// One flat colour behind the whole scene.
+pub fn Pen.ground(mut p: Pen, f: Film, fill: ui.Color) { p.add("", f.frame(), Motion {}, What.Shade { stops: [(0.0, fill), (1.0, fill)] }, true) }
+fn Pen.veil(mut p: Pen, rect: ui.Rect, move stops: Vec<(f32, ui.Color)>) { p.add("", rect, Motion {}, What.Shade { stops: move stops }, true) }
+/// Colour that changes from top to bottom, over a picture for example. It never catches a click.
+pub fn Pen.shade(mut p: Pen, rect: ui.Rect, top: ui.Color, low: ui.Color) { p.veil(rect, [(0.0, top), (1.0, low)]) }
+
+struct Set { lines: Vec<(u64, u64, f32)>, widest: f32 }
+fn set_lines(widths: [f32], breaks: [bool], space: f32, max: f32) -> Set {
+    let lines: Vec<(u64, u64, f32)> = []
+    let (from, w, widest): (u64, f32, f32) = (0, 0.0, 0.0)
+    for i in 0..widths.len {
+        if i > from && (breaks[i] || w + space + widths[i] > max) { lines.push((from, i, w)); widest = std.num.max<f32>(widest, w); from = i; w = widths[i] }
+        else { w = if i == from { widths[i] } else { w + space + widths[i] } }
+    }
+    if widths.len > from { lines.push((from, widths.len, w)); widest = std.num.max<f32>(widest, w) }
+    Set { lines, widest }
+}
+/// Words in a box. They wrap to its width, share the lines evenly, shrink to fit, and hug a `fill` when it has one.
+/// Returns the space they take.
+pub fn Pen.text(mut p: Pen, f: Film, key: str, text: str, rect: ui.Rect, style: Text, motion: Motion) -> ui.Rect {
+    let slot = p.slot(key, style.face)
+    let words: Vec<str> = []
+    let breaks: Vec<bool> = []
+    for l in text.split("\n") {
+        let start = true
+        for w in l.split(" ") { if !w.trim().is_empty() { words.push(w.trim()); breaks.push(start && words.len() > 1); start = false } }
+    }
+    if words.len() == 0 { return ui.Rect.new(rect.x, rect.y, 0.0, 0.0) }
+    let ems: Vec<f32> = []
+    for w in words { ems.push(f.lettering.width(slot, w)); if !f.lettering.at.contains(word_key(slot, w)) { p.strange.push((slot, w.clone())) } }
+    let space = if style.face == Face.Display { 0.22 } else { 0.26 }
+    let room = std.num.max<f32>(rect.w - 2.0 * style.pad_x, 1.0)
+    let size = style.size
+    let set = set_lines(ems.view_of(), breaks.view_of(), space, room / size)
+    for _ in 0..70 {
+        let high = set.lines.len().to_f32() * style.leading * size
+        if set.widest * size <= room * 1.001 && (style.max_h <= 0.0 || high <= style.max_h) { break }
+        size = size * 0.96
+        set = set_lines(ems.view_of(), breaks.view_of(), space, room / size)
+    }
+    // The narrowest measure with the same number of lines: no short last line.
+    if set.lines.len() > 1 {
+        let (lo, hi) = (set.widest * 0.5, set.widest)
+        for _ in 0..12 {
+            let mid = (lo + hi) * 0.5
+            let tight = set_lines(ems.view_of(), breaks.view_of(), space, mid)
+            if tight.lines.len() == set.lines.len() && tight.widest <= mid * 1.0001 { hi = mid } else { lo = mid }
+        }
+        set = set_lines(ems.view_of(), breaks.view_of(), space, hi * 1.0001)
+    }
+    let (wide, high) = (set.widest * size, set.lines.len().to_f32() * style.leading * size)
+    let (bw, bh) = (wide + 2.0 * style.pad_x, high + 2.0 * style.pad_y)
+    let x = rect.x + (rect.w - bw) * style.align
+    let y = if rect.h > 0.0 { rect.y + (rect.h - bh) * style.valign } else { rect.y }
+    let scale = size / SHAPED_PT
+    let puts: Vec<Put> = []
+    let rtl = from_right(text)
+    for k in 0..set.lines.len() {
+        let (a, b, w) = set.lines[k]
+        let at = x + style.pad_x + (wide - w * size) * style.align
+        let base = y + style.pad_y + style.leading * size * (k.to_f32() + 0.5) + 0.35 * size
+        if rtl { at += w * size }
+        for i in a..b {
+            let cx = if rtl { at - ems[i] * size } else { at }
+            for g in f.lettering.glyphs(slot, words[i]) { puts.push(Put { line: g.0, pic: g.1, x: cx + g.2 * size * 0.5, y: base, n: i }); cx += g.2 * size }
+            at += (ems[i] + space) * (if rtl { 0.0 - size } else { size })
+        }
+    }
+    let took = ui.Rect.new(x, y, bw, bh)
+    let now = p.now.t + (if p.now.first { 0.4 } else { 0.0 })
+    p.add(key, took, motion, What.Words { puts, scale, style, now, u: f.u }, false)
+    took
+}
+/// Other words in the box the last text took, for a number that runs up to its end.
+pub fn Pen.retext(mut p: Pen, f: Film, text: str, style: Text, at: ui.Rect) {
+    let old = p.all.len() - 1
+    let motion = p.all[old].motion
+    let size = p.all[old].scale() * SHAPED_PT
+    let _ = p.text(f, p.all[old].key.clone(), text, ui.Rect.new(at.x - at.w, at.y, at.w * 3.0, 0.0), Text { size, align: 0.5, max_h: 0.0, ..style }, motion)
+    let Element { what, .. } = try { p.all.pop()? } catch { _ => return }
+    p.all[old].what = move what
+}
+fn Element.scale(e: Element) -> f32 { match e.what { What.Words { scale, .. } => scale, _ => 1.0 } }
+/// The width of a line of text at size 1.
+pub fn Film.width(f: Film, face: Face, text: str) -> f32 {
+    let w: f32 = 0.0
+    let n = 0u64
+    for x in split_words(text) { w += f.lettering.width(face.slot(), x) + (if n > 0 { 0.26 } else { 0.0 }); n += 1 }
+    w
+}
+/// The largest size of a picture that keeps its shape inside `w` by `h`. Empty when there is no such picture.
+pub fn Film.contain(f: Film, file: str, w: f32, h: f32) -> ui.Rect {
+    let .Some(i) = f.info(file) else { return ui.Rect.zero() }
+    let (iw, ih) = (f.file.files[i].w.to_f32(), f.file.files[i].h.to_f32())
+    if iw <= 0.0 || ih <= 0.0 { return ui.Rect.zero() }
+    let k = std.num.min<f32>(w / iw, h / ih)
+    ui.Rect.new(0.0, 0.0, iw * k, ih * k)
+}
+/// Put everything drawn since `mark` in the middle of `rect`, side to side.
+pub fn Pen.centre(mut p: Pen, mark: u64, rect: ui.Rect) {
+    let r = p.bounds(mark, p.all.len())
+    let dx = rect.x + (rect.w - r.w) * 0.5 - r.x
+    for i in mark..p.all.len() { p.shift(i, dx, 0.0) }
+}
+/// A number in the text counts up from zero as `k` goes from 0 to 1.
+pub fn counted(text: str, k: f32) -> str {
+    if k >= 1.0 { return text.clone() }
+    let (a, b, dot): (u64, u64, i64) = (0, 0, -1)
+    while a < text.len() && !(text.byte(a) >= 48u8 && text.byte(a) <= 57u8) { a += 1 }
+    if a == text.len() { return text.clone() }
+    b = a
+    let commas = false
+    let digits = std.bytes.Bytes.new()
+    while b < text.len() {
+        let c = text.byte(b)
+        if c >= 48u8 && c <= 57u8 { digits.push_byte(c) }
+        else if c == 44u8 && b + 1 < text.len() && text.byte(b + 1) >= 48u8 && text.byte(b + 1) <= 57u8 { commas = true }
+        else if c == 46u8 && dot < 0 && b + 1 < text.len() && text.byte(b + 1) >= 48u8 && text.byte(b + 1) <= 57u8 { dot = digits.len().to_i64() }
+        else { break }
+        b += 1
+    }
+    let full = std.num.parse_f64(digits.to_str() ?? "0") ?? 0.0
+    let n = (full * clamp01(k).to_f64()).to_u64()
+    let raw = "$n"
+    let after: u64 = if dot >= 0 { digits.len() - dot.to_u64() } else { 0 }
+    while raw.len() <= after { raw = "0$raw" }
+    let whole = raw.len() - after
+    let out: str = text[0..a].clone()
+    for i in 0..whole { if commas && i > 0 && (whole - i) % 3 == 0 { out.push(",") }; out.push(raw[i..i + 1]) }
+    if after > 0 { out.push("."); out.push(raw[whole..raw.len()]) }
+    out.push(text[b..text.len()])
+    move out
+}
+
+/// Stack the blocks drawn since `mark` in a column: `at` 0 top, 0.5 middle, 1 bottom of `rect`. A column taller than
+/// `rect` gets smaller as a whole, so nothing runs under the captions or out of the frame.
+pub fn Pen.column(mut p: Pen, mark: u64, rect: ui.Rect, gap: f32, at: f32) {
+    let total: f32 = 0.0
+    let blocks: Vec<(u64, f32, f32)> = []
+    for i in mark..p.all.len() {
+        let (b, r) = (p.all[i].block, p.all[i].rect)
+        let last = blocks.len()
+        if last > 0 && blocks[last - 1].0 == b { let o = blocks[last - 1]; blocks[last - 1] = (b, std.num.min<f32>(o.1, r.y), std.num.max<f32>(o.2, r.y + r.h)) } else { blocks.push((b, r.y, r.y + r.h)) }
+    }
+    for b in blocks { total += b.2 - b.1 }
+    if blocks.len() > 1 { total += gap * (blocks.len() - 1).to_f32() }
+    let y = rect.y + (rect.h - total) * at
+    let i = mark
+    for b in blocks {
+        let dy = y - b.1
+        while i < p.all.len() && p.all[i].block == b.0 { p.shift(i, 0.0, dy); i += 1 }
+        y += b.2 - b.1 + gap
+    }
+    if total <= rect.h * 1.001 || total <= 0.0 { return }
+    let r = p.bounds(mark, p.all.len())
+    let (left, right) = (std.num.max<f32>(r.x - rect.x, 0.0), std.num.max<f32>(rect.x + rect.w - r.x - r.w, 0.0))
+    // Shrink towards the side it leans on: a list stays on the left, centred words stay in the middle. A block as wide
+    // as the box leans nowhere, even when it hangs over one side a little.
+    let cx = rect.x + rect.w * (if rect.w - r.w > 1.0 { left / (left + right) } else { 0.5 })
+    for i in mark..p.all.len() { p.shrink(i, rect.h / total, cx, rect.y + rect.h * at) }
+}
+fn Pen.shrink(mut p: Pen, i: u64, k: f32, cx: f32, cy: f32) {
+    let r = p.all[i].rect
+    p.all[i].rect = ui.Rect.new(cx + (r.x - cx) * k, cy + (r.y - cy) * k, r.w * k, r.h * k)
+    let old = std.mem.replace(mut p.all[i].what, What.Shade { stops: [] })
+    p.all[i].what = match move old {
+        What.Words { puts, scale, style, now, u } => {
+            for q in mut puts { q.x = cx + (q.x - cx) * k; q.y = cy + (q.y - cy) * k }
+            What.Words { puts, scale: scale * k, style: Text { radius: style.radius * k, shadow: style.shadow * k, glow: style.glow * k, ..style }, now, u }
+        }
+        What.Panel { fill, radius, shadow } => What.Panel { fill, radius: radius * k, shadow: shadow * k }
+        other => other
+    }
+}
+pub fn Pen.shift(mut p: Pen, i: u64, dx: f32, dy: f32) {
+    p.all[i].rect = ui.Rect { x: p.all[i].rect.x + dx, y: p.all[i].rect.y + dy, ..p.all[i].rect }
+    if p.all[i].what is What.Words { .. } {
+        let old = std.mem.replace(mut p.all[i].what, What.Shade { stops: [] })
+        if move old is What.Words { puts, scale, style, now, u } {
+            for q in mut puts { q.x += dx; q.y += dy }
+            p.all[i].what = What.Words { puts, scale, style, now, u }
+        }
+    }
+}

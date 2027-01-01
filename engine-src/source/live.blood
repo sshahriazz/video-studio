@@ -1,0 +1,131 @@
+/// Video Studio: one film kept open for editing. It reads its content from a file, so words, pictures and places
+/// change without a build. Lines of JSON on stdin, one JSON line back for each:
+///   {"cmd":"load"}                    read the file again
+///   {"cmd":"frame","ms":1200}         draw one picture; the line is followed by its `bytes` of 8-bit BGRA
+///   {"cmd":"seen","ms":1200}          what can be picked at that moment, answered by the film
+namespace bloodshot
+
+@derive(std.Json)
+priv struct LiveAsk {
+    cmd: str
+    ms: f64 = 0.0
+}
+
+priv struct Live {
+    shell: CaptureShell
+    open: bool = false
+    eval: EvalHarness
+    post: PostScratch
+    px: std.bytes.Bytes
+    spec: CanvasSpec
+    /// The size and the pictures the window was opened with. While they stay the same, a changed film keeps the window.
+    held: str
+}
+priv fn live_held<Rig: Painter>(scene: Scene<Rig>) -> str needs { std.sys.Fs } {
+    let out = "${scene.spec.width_px.to_u64()}x${scene.spec.height_px.to_u64()}"
+    for x in scene.images { let at = try { let of = std.sys.Fs.stat(x.path)?; "${of.modified} ${of.len}" } catch { _ => "" }; out.push("|${x.slot} ${x.path} $at") }
+    out
+}
+
+priv fn live_new<Rig: Painter>(scene: Scene<Rig>) -> Live needs { std.sys.Fs } {
+    let spec = CanvasSpec { shutter_samples: SubSamples(1u8), ..scene.spec }
+    Live {
+        shell: CaptureShell { window: ui.Window.headless(spec.theme), target_4x: 0 }
+        eval: EvalHarness.for_spec(scene.tl, spec), post: PostScratch.new(), px: std.bytes.Bytes.zeroed(spec.frame_bytes()), spec, held: live_held(scene)
+    }
+}
+
+priv fn Live.close(mut l: Live) needs { ui.WindowHost, Host } {
+    if l.open { l.shell.close(); l.open = false }
+}
+
+priv fn Live.frame<Rig: Painter>(mut l: Live, scene: Scene<Rig>, ms: f64) -> u64
+    needs { std.sys.Clock, ui.WindowHost, Host } fails { Error } {
+    if !l.open {
+        l.shell = open_headless_for(l.spec, scene.title, scene.fonts.view_of(), scene.images.view_of())?
+        l.open = true
+    }
+    let t0 = std.sys.Clock.now()
+    let last = total_frames_for(scene.duration_ns, l.spec.fps) - 1
+    let frame = std.num.min<u64>(ns_to_frame((std.num.max<f64>(ms, 0.0) * 1000000.0).to_u64() + 1000, l.spec.fps), last)
+    let t = frame_to_ns(frame, l.spec.fps)
+    eval_scene_frame_host_into(scene, frame, t, l.shell.window, mut l.eval.stage, mut l.eval.slab, mut l.eval.scratch, mut l.eval.fb)
+    let n = l.spec.frame_bytes()
+    let dst = l.px.slice_mut(0, n)
+    capture_scene_bgra(scene, l.spec, t, mut l.shell, mut l.eval.stage, mut l.eval.slab, mut l.eval.scratch, mut l.eval.fb, mut l.post, mut dst)?
+    (std.sys.Clock.now() - t0) / 1000
+}
+
+/// Videos stay open while a film is edited, so loading it again is quick.
+pub struct KeptVideo { pub path: str, pub plate: VideoPlate, pub info: VideoMetadata }
+pub fn keep_video(mut kept: Vec<KeptVideo>, path: str) -> u64 needs { Host } fails { Error } {
+    for i in 0..kept.len() { if kept[i].path == path { return i } }
+    let source = VideoSource.open(path)?
+    let plate = source.plate()
+    let VideoSource { info, .. } = move source
+    kept.push(KeptVideo { path: path.clone(), plate, info })
+    kept.len() - 1
+}
+/// Closes the videos the film no longer uses: each holds its file, and its decoder when it was drawn lately.
+pub fn drop_videos(mut kept: Vec<KeptVideo>, used: Vec<str>) needs { Host } {
+    let i = kept.len()
+    while i > 0 {
+        i -= 1
+        if used.contains(kept[i].path) { continue }
+        Host.video_close(kept[i].plate.handle)
+        let _ = try { let _ = kept.remove(i)?; true } catch { _ => false }
+    }
+}
+
+/// The requests of one editor. `next` answers pictures and tags itself, and returns true when the film must load again.
+pub struct LiveDesk {
+    priv live: Live
+    priv reader: LineReader
+    priv line: std.bytes.Bytes
+    priv done: bool = false
+}
+pub fn LiveDesk.new<Rig: Painter>(scene: Scene<Rig>) -> LiveDesk needs { std.sys.Fs } {
+    LiveDesk { live: live_new(scene), reader: line_reader_new(), line: std.bytes.Bytes.new() }
+}
+pub fn LiveDesk.ended(d: LiveDesk) -> bool { d.done }
+priv fn live_say(text: str) -> bool needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(std.bytes.of_str(text).view_of())?; true } catch { _ => false }
+}
+/// The film loaded again, or could not.
+pub fn LiveDesk.loaded<Rig: Painter>(mut d: LiveDesk, scene: Scene<Rig>) needs { std.sys.Fs, std.sys.Stdio, ui.WindowHost, Host } {
+    if d.live.held != live_held(scene) { d.live.close(); d.live = live_new(scene) }
+    else {
+        d.live.spec = CanvasSpec { shutter_samples: SubSamples(1u8), ..scene.spec }
+        d.live.eval = EvalHarness.for_spec(scene.tl, d.live.spec)
+    }
+    if !live_say("{\"ok\":true,\"w\":${d.live.spec.width_px.to_u64()},\"h\":${d.live.spec.height_px.to_u64()}}\n") { d.done = true }
+}
+pub fn LiveDesk.failed(mut d: LiveDesk, why: str) needs { std.sys.Stdio } {
+    if !live_say("{\"ok\":false,\"error\":${std.json.encode(why)}}\n") { d.done = true }
+}
+pub fn LiveDesk.close(mut d: LiveDesk) needs { ui.WindowHost, Host } { d.live.close() }
+/// What the film itself must answer: load again, say what is on screen at a moment, or nothing.
+pub enum LiveNeed { Nothing, Load, Seen(f64) }
+pub fn LiveDesk.say(mut d: LiveDesk, line: str) needs { std.sys.Stdio } { if !live_say(line) { d.done = true } }
+pub fn LiveDesk.next<Rig: Painter>(mut d: LiveDesk, scene: Scene<Rig>) -> LiveNeed
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, ui.WindowHost, Host } fails { Error } {
+    match read_line(mut d.reader, mut d.line, 65536, "cannot read a request")? {
+        .Line => {}
+        _ => { d.done = true; return LiveNeed.Nothing }
+    }
+    let reply = try {
+        let ask = try { std.json.decode_bytes<LiveAsk>(d.line.view_of())? } catch { _ => fail err(ErrorKind.Cli, "bad request") }
+        if ask.cmd == "load" { return LiveNeed.Load }
+        if ask.cmd == "seen" { return LiveNeed.Seen(ask.ms / 1000.0) }
+        if ask.cmd == "frame" {
+            let us = d.live.frame(scene, ask.ms)?
+            let n = d.live.spec.frame_bytes()
+            let sent = live_say("{\"ok\":true,\"us\":$us,\"bytes\":$n}\n")
+                && (try { std.sys.Stdio.write_out(d.live.px.view_of()[0..n])?; true } catch { _ => false })
+            if !sent { d.done = true }
+            return LiveNeed.Nothing
+        } else { fail err(ErrorKind.Cli, "unknown request") }
+    } catch { e => "{\"ok\":false,\"error\":${std.json.encode(e.detail)}}\n" }
+    if !live_say(reply) { d.done = true }
+    LiveNeed.Nothing
+}

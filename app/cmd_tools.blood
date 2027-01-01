@@ -1,0 +1,265 @@
+/// What the commands share: where things are, how other programs are run, and how progress is told.
+namespace studio
+
+/// Why a command stopped, in words for the person.
+pub struct Trouble { why: str }
+
+/// Everything the app installs for itself is below this folder. The name is the old app's, so nothing is downloaded twice.
+pub fn data_dir() -> str needs { std.sys.Env } { "${std.sys.home_dir() ?? "/tmp"}/Library/Application Support/studio.video.desktop" }
+pub fn engines_dir() -> str needs { std.sys.Env } { "${data_dir()}/engines" }
+/// The files that come with the app: told by whoever started this program, else found next to it.
+pub fn res_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if std.sys.Env.var("VIDEO_STUDIO_RES") is .Some(r) { if !r.is_empty() { return r } }
+    let me = try { std.sys.Fs.resolve(std.sys.Process.self_path()?)? } catch { _ => return "" }
+    let top = try { me[0..std.text.rfind(me, "/")?].clone() } catch { _ => return "" }
+    let up = try { top[0..std.text.rfind(top, "/")?].clone() } catch { _ => return "" }
+    "$up/Resources"
+}
+pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
+fn file_len(path: str) -> u64 needs { std.sys.Fs } { try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.len } catch { _ => 0 } }
+
+/// Settings for the programs the app installs: they find their own parts, and nothing of the AI session that may have
+/// started the app. `extra` is `NAME=VALUE`.
+pub fn tool_env(res: str, extra: [str]) -> Vec<str> needs { std.sys.Env } {
+    let root = engines_dir()
+    let out: Vec<str> = []
+    for x in std.sys.Env.vars() {
+        let drop = ["CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_AGENT", "npm_", "DYLD_"]
+        let keep = true
+        for d in drop { if x.0.starts_with(d) { keep = false } }
+        for d in ["PATH", "HF_HOME", "EXPRESSIVE_DIR", "TORCH_HOME", "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "XDG_CACHE_HOME"] { if x.0 == d { keep = false } }
+        if keep { out.push("${x.0}=${x.1}") }
+    }
+    let home = std.sys.home_dir() ?? ""
+    out.push("PATH=$res/bin:${std.sys.Env.var("PATH") ?? ""}:$home/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+    out.push("HF_HOME=$root/models/huggingface")
+    out.push("EXPRESSIVE_DIR=$root/models/expressive")
+    out.push("TORCH_HOME=$root/models/expressive/torch")
+    out.push("UV_CACHE_DIR=$root/cache/uv")
+    out.push("UV_PYTHON_INSTALL_DIR=$root/python")
+    out.push("UV_PYTHON_PREFERENCE=only-managed")
+    out.push("XDG_CACHE_HOME=$root/cache")
+    for x in extra { out.push(x.clone()) }
+    out
+}
+
+/// One plain line for the person, and one with how far the work is.
+pub fn tell(text: str) needs { std.sys.Stdio } { let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("$text\n").view_of())?; true } catch { _ => false } }
+/// The app reads progress from `%%` lines; someone at a terminal gets words.
+pub fn tell_part(part: f64, text: str) needs { std.sys.Stdio, std.sys.Env } { if in_job() { tell("%% ${fixed(part, 3)} $text") } else { tell("${fixed(part * 100.0, 0)}% $text") } }
+pub fn tell_file(path: str) needs { std.sys.Stdio, std.sys.Env } { if in_job() { tell("%%file $path") } }
+fn in_job() -> bool needs { std.sys.Env } { std.sys.Env.var("VIDEO_STUDIO_JOB") is .Some(_) }
+
+/// A number with so many decimals. Text made from numbers must be the same everywhere, because voice keys use it.
+pub fn fixed(x: f64, digits: u64) -> str {
+    let k: f64 = 1.0
+    for _i in 0..digits { k *= 10.0 }
+    let neg = x < 0.0
+    let n = ((if neg { -x } else { x }) * k + 0.5).to_u64()
+    let whole = n / k.to_u64()
+    let s = "${if neg && n > 0 { "-" } else { "" }}$whole"
+    if digits == 0 { return s }
+    let rest = "${n % k.to_u64()}"
+    s.push(".")
+    for _i in rest.len()..digits { s.push("0") }
+    s.push(rest)
+    s
+}
+/// 210 MB, 3.6 GB.
+pub fn gb(n: u64) -> str {
+    if n < 1000000 { return if n == 0 { "0 MB" } else { "under 1 MB" } }
+    if n < 1000000000 { return "${n / 1000000} MB" }
+    "${fixed(n.to_f64() / 1000000000.0, 1)} GB"
+}
+/// The text between two marks, or nothing.
+fn between(s: str, a: str, b: str) -> str {
+    let from = try { std.text.find(s, a)? + a.len() } catch { _ => return "" }
+    let to = try { std.text.find_from(s, b, from)? } catch { _ => return "" }
+    s[from..to].clone()
+}
+fn ends_well(e: std.sys.Exit) -> bool { match e { .Code { code } => code == 0u8, _ => false } }
+
+/// What a program said, and whether it ended well.
+pub struct Said { ok: bool, text: str }
+/// Runs a program to its end and keeps what it said. For short questions.
+pub fn ask_tool(program: str, args: Vec<str>, cwd: str, env: Vec<str>, seconds: u64) -> Said needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    if !env.is_empty() { cmd.env = .Some(env.clone()) }
+    cmd.timeout_ns = seconds * 1000000000
+    try { let o = std.sys.Process.run_status(cmd)?; Said { ok: ends_well(o.status), text: "${o.stdout}${o.stderr}" } } catch { _ => Said { ok: false, text: "$program could not be started." } }
+}
+/// How the lines of a long run are passed on.
+@derive(Copy, Eq) pub enum Pass { Quiet, Echo, Film }
+/// Runs a long program, passing its lines on while it works. Fails with the end of what it said.
+pub fn run_tool(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pass) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Trouble } { run_long(program, args, cwd, env, pass, 14)? }
+/// The same, keeping the last `keep` lines for when it fails.
+pub fn run_long(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pass, keep: u64) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Trouble } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    if !env.is_empty() { cmd.env = .Some(env.clone()) }
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "$program could not be started." } }
+    let got = std.bytes.Bytes.new()
+    let line = std.bytes.Bytes.new()
+    let tail: Vec<str> = []
+    let more = true
+    while more {
+        got.clear()
+        let n = try { kid.read_stdout_some(mut got)? } catch { _ => 0 }
+        more = n > 0
+        for i in 0..got.len() + (if more { 0 } else { 1 }) {
+            let b = if i < got.len() { got.byte(i) } else { 10u8 }
+            if b != 10u8 && b != 13u8 { line.push_byte(b); continue }
+            let s = std.text.from_utf8_lossy(line.view_of()).trim()
+            line.clear()
+            if s.is_empty() { continue }
+            match pass {
+                .Quiet => {}
+                .Echo => tell(s)
+                .Film => film_line(s)
+            }
+            tail.push(s.clone())
+            if tail.len() > keep { let _ = try { let _ = tail.remove(0)?; true } catch { _ => false } }
+        }
+    }
+    let end = try { kid.wait()? } catch { _ => std.sys.Exit.Unknown }
+    if ends_well(end) { return }
+    let why = ""
+    for s in tail { if !why.is_empty() { why.push("\n") }; why.push(s) }
+    fail Trouble { why: if why.is_empty() { "${program.split("/")[program.split("/").len() - 1]} stopped early. Open System to see whether every part of the app works." } else { why } }
+}
+/// `render: frame 55/90 (61%, ~13.6 fps, 4030 ms)` becomes progress with the time left.
+fn film_line(s: str) needs { std.sys.Stdio, std.sys.Env } {
+    if !s.starts_with("render: frame ") { return }
+    let done = std.num.parse_f64(between(s, "frame ", "/")) ?? 0.0
+    let all = std.num.parse_f64(between(s, "/", " (")) ?? 0.0
+    let ms = std.num.parse_f64(between(s, "fps, ", " ms")) ?? 0.0
+    if all < 1.0 || done < 1.0 { return }
+    tell_part(done / all * 0.94, "Drawing pictures${time_left(ms / 1000.0, done / all)}")
+}
+fn time_left(spent: f64, part: f64) -> str {
+    if part < 0.03 || spent < 1.5 { return "" }
+    let left = spent * (1.0 - part) / part
+    if left < 1.0 { return "" }
+    if left > 90.0 { ", about ${fixed(left / 60.0, 0)} min left" } else { ", about ${fixed(left, 0)} s left" }
+}
+
+// ---------- memory
+
+/// Commands that hold a lot of memory while they work. One of them works at a time on this Mac, whether the app started
+/// it or someone in a terminal. A quick one (`voice`, `import`) may work beside a big one when there is room for both.
+fn is_heavy(cmd: str) -> bool { match cmd { "export" | "clip" | "clip-check" | "layouts" | "import" | "voice" | "voice-expressive" => true, _ => false } }
+fn is_quick(cmd: str) -> bool { cmd == "voice" || cmd == "import" }
+fn heavy_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/busy.lock" }
+fn quick_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/quick.lock" }
+/// About how many MB a command takes together with what it starts, as measured. A 3D shot can take all there is.
+fn takes_mb(cmd: str) -> u64 { match cmd { "" => 0, "export" => 2000, "layouts" => 1600, "voice" => 1300, "import" => 1000, _ => 4096 } }
+/// True when a quick command fits beside the big one that works now.
+fn has_room(cmd: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let other = heavy_now()
+    if other.is_empty() { return true }
+    if takes_mb(cmd) + takes_mb(other) > 3600 { return false }
+    // 1 is macOS's word for enough free memory.
+    let said = ask_tool("/usr/sbin/sysctl", ["-n", "hw.memsize", "kern.memorystatus_vm_pressure_level"], "", [], 3).text.trim().split("\n")
+    said.len() == 2 && (std.num.parse_u64(said[0].trim()) ?? 0) >= 12000000000 && said[1].trim() == "1"
+}
+fn wait_for(path: str) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock } { try { Option.Some(std.sys.Fs.lock_path_within(path, std.time.seconds(43200))?) } catch { _ => Option<std.sys.Fs.Lock>.None } }
+/// Waits until there is room for the command, and says that it waits.
+fn heavy_turn(res: str, cmd: str) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Process } {
+    let _ = try { std.sys.Fs.make_dir_all("${engines_dir()}/cache")?; true } catch { _ => false }
+    let path = if is_quick(cmd) { quick_lock() } else { heavy_lock() }
+    let got = match try { std.sys.Fs.try_lock_path(path)? } catch { _ => Option<std.sys.Fs.Lock>.None } {
+        .Some(l) => Option.Some(move l)
+        .None => { tell("$WAITS ${if is_quick(cmd) { "the voice recording or adding files" } else { heavy_name(heavy_now()) }} is done, to save memory"); wait_for(path) }
+    }
+    if is_quick(cmd) {
+        if !has_room(cmd) {
+            tell("$WAITS ${heavy_name(heavy_now())} is done, to save memory")
+            while !has_room(cmd) { std.sys.Clock.sleep(std.time.millis(500)) }
+        }
+        return move got
+    }
+    let _ = try { std.sys.Fs.write_atomic("$path.what", std.bytes.of_str(cmd).view_of())?; true } catch { _ => false }
+    // A quick one that began before ends first. Then the voice program gives its memory back.
+    match try { std.sys.Fs.try_lock_path(quick_lock())? } catch { _ => Option<std.sys.Fs.Lock>.None } {
+        .Some(l) => l.release()
+        .None => { tell("$WAITS the voice recording or adding files is done, to save memory"); match wait_for(quick_lock()) { .Some(l) => l.release(), .None => {} } }
+    }
+    if cmd != "voice-expressive" { close_voice(res) }
+    move got
+}
+const WAITS: str = "Waiting until"
+/// The big command that works now, or nothing.
+fn heavy_now() -> str needs { std.sys.Fs, std.sys.Env } {
+    match try { std.sys.Fs.try_lock_path(heavy_lock())? } catch { _ => return "" } { .Some(l) => { l.release(); "" }, .None => try { std.sys.Fs.read_text("${heavy_lock()}.what")? } catch { _ => "export" } }
+}
+fn heavy_name(cmd: str) -> str { match cmd { "export" => "the export", "clip" | "clip-check" => "the 3D shot", "layouts" => "the build of the layouts", "import" => "adding files", "voice" | "voice-expressive" => "the voice recording", _ => "another job" } }
+
+/// The most a command may hold together with everything it starts. Above that the Mac itself would come to a stop.
+const MOST_MB: str = "4096"
+/// Watches the program with the number $1 and all it started, by the figure that Activity Monitor calls Memory, and ends
+/// them all when they pass $2 MB.
+const EYE: str = "me=$$1; while kill -0 $$me 2>/dev/null; do
+  found=$$(/usr/bin/top -l 1 -stats pid,ppid,mem 2>/dev/null | /usr/bin/awk -v me=$$me -v eye=$$$$ '$$1 ~ /^[0-9]+$$/ { up[$$1]=$$2; m=$$3+0; if ($$3 ~ /G/) m*=1024; else if ($$3 ~ /K/) m/=1024; else if ($$3 !~ /M/) m=0; mb[$$1]=m }
+    END { for (p in up) { q=p; n=0; while (q!=me && q!=eye && q>1 && n++<40) q=up[q]; if (q==me) { sum+=mb[p]; if (p!=me) all=all \" \" p } } printf \"%d%s\", sum, all }')
+  sum=$${found%% *}
+  if [ \"$${sum:-0}\" -gt $$2 ]; then
+    echo \"Stopped because it needed more than 4 GB of memory, which would slow down the whole Mac. Choose a smaller size, or ask Claude Code to make this scene lighter.\"
+    kill -KILL $$me $${found#$$sum}; exit
+  fi
+  sleep 1
+done"
+/// Starts the watcher for this program. It ends when `abort` is called, or by itself when this program is gone.
+fn open_eye() -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", EYE.clone(), "eye", "${std.sys.Process.pid()}", std.sys.Env.var("VIDEO_STUDIO_MOST_MB") ?? MOST_MB]
+    try { Option.Some(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Null, own_group: true, reset_sigpipe: true })?) } catch { _ => Option.None }
+}
+
+/// The film engine for a project: its own when it has layouts of its own, else the one in the app.
+pub fn job_engine(res: str, dir: str) -> str needs { std.sys.Fs } { if own_engine(res, dir) { "$dir/.studio/film/film" } else { "$res/bin/film" } }
+/// The project as saved on disk.
+pub fn load_doc(dir: str) -> Doc needs { std.sys.Fs } fails { Trouble } {
+    let text = try { std.sys.Fs.read_text("$dir/project.json")? } catch { _ => fail Trouble { why: "project.json could not be read in $dir." } }
+    let d = Doc {}
+    if !d.take(text, 1) { fail Trouble { why: "project.json is not valid JSON. Undo the last change to it." } }
+    d
+}
+
+/// The film engine kept open: gives single pictures without starting again.
+pub struct LiveFilm { kid: std.sys.IoChild, got: std.bytes.Bytes }
+@derive(std.Json) struct LiveReply { ok: bool = false, bytes: u64 = 0, w: u64 = 0, h: u64 = 0, error: str = "", seen: Vec<Seen> = [] }
+pub fn open_live(engine: str, film: str, short: u32) -> LiveFilm needs { std.sys.Process } fails { Trouble } {
+    let cmd = std.sys.command(engine)
+    cmd.args = [film.clone(), "--short", "$short", "--live"]
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "The film engine could not be started." } }
+    LiveFilm { kid: move kid, got: std.bytes.Bytes.new() }
+}
+/// Sends one request. The engine works on it while the caller does something else.
+fn LiveFilm.order(mut f: LiveFilm, what: str, t: f64) fails { Trouble } {
+    let line = "{\"cmd\":\"$what\",\"ms\":${fixed(t * 1000.0, 3)}}\n"
+    try { f.kid.write_all(std.bytes.of_str(line).view_of())? } catch { _ => fail Trouble { why: "The film engine stopped." } }
+}
+/// Sends one request and waits for its answer. The picture, when there is one, stays in `got` behind the first `skip` bytes.
+fn LiveFilm.ask(mut f: LiveFilm, what: str, t: f64) -> (LiveReply, u64) fails { Trouble } { f.order(what, t)?; f.take(t)? }
+/// Waits for the answer to the last request, which was for the time `t`.
+fn LiveFilm.take(mut f: LiveFilm, t: f64) -> (LiveReply, u64) fails { Trouble } {
+    f.got.clear()
+    let nl = 0u64
+    let reply: Option<LiveReply> = .None
+    loop {
+        if reply is .None {
+            while nl < f.got.len() && f.got.byte(nl) != 10u8 { nl += 1 }
+            if nl < f.got.len() { reply = .Some(try { std.json.decode_bytes<LiveReply>(f.got.view_range(0, nl))? } catch { _ => fail Trouble { why: "The film engine answered something odd." } }) }
+        }
+        if reply is .Some(r) {
+            if !r.ok { fail Trouble { why: if r.error.is_empty() { "The film engine could not draw ${fixed(t, 2)} s." } else { r.error.clone() } } }
+            if f.got.len() >= nl + 1 + r.bytes { return (r.clone(), nl + 1) }
+        }
+        let n = try { f.kid.read_stdout_within(mut f.got, 60000000000)? } catch { _ => 0 }
+        if n == 0 { fail Trouble { why: "The film engine stopped before the picture was ready." } }
+    }
+}
+fn LiveFilm.done(move f: LiveFilm) needs { std.sys.Process } { let LiveFilm { kid, got: _ } = move f; kid.abort() }

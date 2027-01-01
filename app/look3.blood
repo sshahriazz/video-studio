@@ -1,0 +1,920 @@
+/// The 3D editor: a shot's own scene, drawn while it is changed. Objects and lights are picked and changed here, and the
+/// camera is moved by dragging.
+///
+/// The changes are kept in project.json under `looks/SHOT/N`, N being a thing's place in the drawing order or `camera`,
+/// and never in the shot's script. `l3_lines` turns them into what Bloodshot reads (see `bloodshot-look.patch`), for the
+/// picture here and for the finished clip alike. The drawing itself is done by the helper in `look3_run.blood`.
+namespace studio
+
+/// The window image of the shot, and of the same moment without the changes.
+const L3_PIC: u32 = 5u32
+const L3_OLD: u32 = 6u32
+const L3_TOP: f32 = 44.0
+const L3_FOOT: f32 = 40.0
+const L3_SIDE: f32 = 244.0
+/// The place of the camera in a selection. Things count from 0.
+const L3_CAMERA: i64 = -1
+
+struct L3Drag { kind: str = "", moved: bool = false, fresh: bool = false, x0: f64 = 0.0, y0: f64 = 0.0, x: f64 = 0.0, y: f64 = 0.0, more: bool = false
+    /// The camera's edits, or each picked thing's move, when the drag began.
+    from: Vec<f64> = [], moves: Vec<(i64, Vec<f64>)> = [], per: f64 = 0.0 }
+pub struct Look3 {
+    pub opened: bool = false
+    /// The shot, its project, and the job that keeps it open.
+    name: str = "", dir: str = "", job: u64 = 0
+    state: L3State = L3State {}, step_at: u64 = 0, begun: u64 = 0, read_at: u64 = 0
+    sel: Vec<i64> = [], t: f64 = 0.0, t_set: bool = false
+    /// The newest answer, the question that is out, and what was asked last.
+    said: L3Said = L3Said {}, out: bool = false, ask: L3Ask = L3Ask {}, changed_at: u64 = 0
+    /// The edits as Bloodshot reads them, and the document they were made from.
+    lines: str = "", rev: u64 = 0
+    /// A picture waiting to be put in the window: 0 none, 1 the last still, 2 a new one, 3 one without the changes.
+    load: u64 = 0, has_pic: bool = false, has_old: bool = false, old_t: f64 = -1.0, pic_w: u64 = 0, pic_h: u64 = 0
+    /// Before and after side by side, and where the line between them is.
+    compare: bool = false, split: f64 = 0.5
+    /// The clip in the video is only a quick draft.
+    draft: bool = false
+    drag: L3Drag = L3Drag {}, steps: u64 = 0, press: u64 = 0, press_x: u64 = 0, press_y: u64 = 0
+    /// When the person left the editor. The shot stays open for a minute after that.
+    left_at: u64 = 0
+    hue: f64 = 0.0
+}
+
+// ---------- small sums
+
+fn l3_add(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) { (a.0 + b.0, a.1 + b.1, a.2 + b.2) }
+fn l3_sub(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) { (a.0 - b.0, a.1 - b.1, a.2 - b.2) }
+fn l3_mul(a: (f64, f64, f64), k: f64) -> (f64, f64, f64) { (a.0 * k, a.1 * k, a.2 * k) }
+fn l3_dot(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 { a.0 * b.0 + a.1 * b.1 + a.2 * b.2 }
+fn l3_len(a: (f64, f64, f64)) -> f64 { std.f64.sqrt(l3_dot(a, a)) }
+fn l3_unit(a: (f64, f64, f64)) -> (f64, f64, f64) { let n = l3_len(a); if n > 0.0 { l3_mul(a, 1.0 / n) } else { a } }
+fn l3_cross(a: (f64, f64, f64), b: (f64, f64, f64)) -> (f64, f64, f64) { (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0) }
+fn l3_v(a: Vec<f64>, at: u64) -> (f64, f64, f64) { if a.len() < at + 3 { (0.0, 0.0, 0.0) } else { (a[at], a[at + 1], a[at + 2]) } }
+/// Round the upright through the middle, the way Bloodshot turns.
+fn l3_spin(v: (f64, f64, f64), degrees: f64) -> (f64, f64, f64) { let a = degrees * 0.01745329252; let (c, s) = (std.f64.cos(a), std.f64.sin(a)); (c * v.0 + s * v.2, v.1, c * v.2 - s * v.0) }
+/// A number as Bloodshot's reader takes it.
+fn l3_n(x: f64) -> str { let y = if x < 0.0 { -x } else { x }; let t = fixed(y, 6); if x < 0.0 { "-$t" } else { t } }
+fn l3_near(x: f64) -> f64 { std.f64.round(x * 1000.0) / 1000.0 }
+fn l3_linear(hex: str) -> Option<(f64, f64, f64)> {
+    let n = side_hex(hex) ?? { return .None }
+    .Some((l3_lin((n >> 16u32) & 255u32), l3_lin((n >> 8u32) & 255u32), l3_lin(n & 255u32)))
+}
+fn l3_lin(b: u32) -> f64 { let c = b.to_f64() / 255.0; if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) } }
+fn l3_hex(c: (f64, f64, f64)) -> str {
+    let top = std.num.max<f64>(1.0, std.num.max<f64>(c.0, std.num.max<f64>(c.1, c.2)))
+    let (r, g, b) = (l3_gamma(c.0 / top), l3_gamma(c.1 / top), l3_gamma(c.2 / top))
+    side_hex_text((r << 16u32) | (g << 8u32) | b)
+}
+fn l3_gamma(x: f64) -> u32 { let c = std.num.max<f64>(x, 0.0); (std.num.clamp<f64>(if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f64.pow(c, 1.0 / 2.4) - 0.055 }, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+// ---------- the edits, as Bloodshot reads them
+
+fn l3_nums(d: Doc, path: str) -> (f64, f64, f64) { (d.num("$path/0", 0.0), d.num("$path/1", 0.0), d.num("$path/2", 0.0)) }
+/// The hand edits of a shot. Empty when it has none.
+pub fn l3_lines(d: Doc, name: str) -> str {
+    let out = ""
+    for key in d.keys("looks/$name") {
+        let e = "looks/$name/$key"
+        if key == "camera" { l3_camera_lines(d, e, mut out); continue }
+        let at = std.num.parse_u64(key) ?? { continue }
+        if !d.has("$e/kind") { continue }
+        let light = d.num("$e/kind", 0.0) != 0.0
+        let was = l3_nums(d, "$e/was")
+        out.push("o $at ${d.num("$e/kind", 0.0).to_i64()} ${l3_n(was.0)} ${l3_n(was.1)} ${l3_n(was.2)}\n")
+        let colour = l3_linear(d.text("$e/color"))
+        let size = std.num.clamp<f64>(d.num("$e/size", 1.0), 0.02, 50.0)
+        if light { l3_light_lines(d, e, was, colour, size, mut out) } else { l3_surface_lines(d, e, colour, mut out) }
+        let (move_by, turn) = (l3_nums(d, "$e/move"), d.num("$e/turn", 0.0))
+        if light {
+            // Going round the middle of the picture turns the light as well, so it keeps facing the same thing.
+            let (angle, up) = (d.num("$e/angle", 0.0), d.num("$e/height", 0.0))
+            if angle != 0.0 { let (at, mid) = (l3_nums(d, "$e/at"), l3_nums(d, "$e/round")); move_by = l3_add(move_by, l3_sub(l3_add(l3_spin(l3_sub(at, mid), angle), mid), at)); turn += angle }
+            move_by.1 += up
+        }
+        let pivot = l3_nums(d, "$e/pivot")
+        if l3_len(move_by) > 0.0 || size != 1.0 || turn != 0.0 { out.push("t ${l3_n(move_by.0)} ${l3_n(move_by.1)} ${l3_n(move_by.2)} ${l3_n(size)} ${l3_n(turn)} ${l3_n(pivot.0)} ${l3_n(pivot.1)} ${l3_n(pivot.2)}\n") }
+    }
+    out
+}
+fn l3_set(mut out: str, slot: u64, v: f64) { out.push("s $slot ${l3_n(v)}\n") }
+fn l3_surface_lines(d: Doc, e: str, colour: Option<(f64, f64, f64)>, mut out: str) {
+    let glass = d.flag("$e/glass", false)
+    if colour is .Some(c) { l3_set(mut out, 16, c.0); l3_set(mut out, 17, c.1); l3_set(mut out, 18, c.2) }
+    // Below 0.02 the surface is a perfect mirror to the tracer, which only adds noise.
+    if d.has("$e/rough") { l3_set(mut out, 19, std.num.clamp<f64>(d.num("$e/rough", 0.5), 0.02, 1.0)) }
+    else if d.has("$e/gloss") { l3_set(mut out, 19, std.num.clamp<f64>(1.0 - d.num("$e/gloss", 0.5), 0.02, 1.0)) }
+    if d.has("$e/metal") { l3_set(mut out, 23, std.num.clamp<f64>(d.num("$e/metal", 0.0), 0.0, 1.0)) }
+    if d.has("$e/coat") { l3_set(mut out, 28, if glass { 0.0 } else { std.num.clamp<f64>(d.num("$e/coat", 0.0), 0.0, 1.0) }) }
+    if d.has("$e/coatRough") { l3_set(mut out, 33, std.num.clamp<f64>(d.num("$e/coatRough", 0.1), 0.02, 1.0)) }
+    // A chosen material replaces the soft, see-through depth the script may have given it.
+    if d.has("$e/glass") { for k in [67u64, 80, 81, 82] { l3_set(mut out, k, 0.0) } }
+    if glass {
+        l3_set(mut out, 27, 1.5); l3_set(mut out, 79, 1.0); l3_set(mut out, 23, 0.0); l3_set(mut out, 28, 0.0)
+        // Coloured glass takes its colour from how far light goes through it.
+        let c = colour ?? (1.0, 1.0, 1.0)
+        let deep = 1.2 / std.num.max<f64>(d.num("$e/thick", 1.0), 0.001)
+        for k in 0..3u64 { let x = if k == 0 { c.0 } else if k == 1 { c.1 } else { c.2 }; l3_set(mut out, 24 + k, -std.f64.ln(std.num.clamp<f64>(x, 0.02, 0.999)) * deep) }
+    } else if d.has("$e/glass") { l3_set(mut out, 27, 0.0); l3_set(mut out, 79, 1.0) }
+    if d.has("$e/glow") {
+        let (g, c) = (std.num.max<f64>(d.num("$e/glow", 0.0), 0.0) * 4.0, colour ?? l3_nums(d, "$e/was"))
+        l3_set(mut out, 20, c.0 * g); l3_set(mut out, 21, c.1 * g); l3_set(mut out, 22, c.2 * g)
+    }
+}
+fn l3_light_lines(d: Doc, e: str, was: (f64, f64, f64), colour: Option<(f64, f64, f64)>, size: f64, mut out: str) {
+    let power = if d.flag("$e/off", false) { 0.0 } else { std.num.clamp<f64>(d.num("$e/power", 1.0), 0.0, 100.0) }
+    // A larger light is softer, not brighter, and one with a new colour keeps its strength.
+    let k = power / (size * size)
+    let top = std.num.max<f64>(was.0, std.num.max<f64>(was.1, was.2))
+    let c = colour ?? { if k != 1.0 { for i in 0..3u64 { out.push("m ${20 + i} ${l3_n(k)}\n") } }; return }
+    let high = std.num.max<f64>(std.num.max<f64>(c.0, std.num.max<f64>(c.1, c.2)), 0.000001)
+    l3_set(mut out, 20, c.0 / high * top * k); l3_set(mut out, 21, c.1 / high * top * k); l3_set(mut out, 22, c.2 / high * top * k)
+}
+/// Orbit, tilt, distance, across, up, focus and blur, as the camera line takes them.
+fn l3_aim(d: Doc, e: str) -> Vec<f64> {
+    [d.num("$e/orbit", 0.0), d.num("$e/tilt", 0.0), std.num.clamp<f64>(d.num("$e/distance", 1.0), 0.1, 10.0), d.num("$e/across", 0.0), d.num("$e/up", 0.0), std.num.clamp<f64>(d.num("$e/focus", 1.0), 0.05, 20.0), std.num.clamp<f64>(d.num("$e/blur", 1.0), 0.0, 20.0)]
+}
+fn l3_camera_lines(d: Doc, e: str, mut out: str) {
+    out.push("o -1 0 0 0 0\n")
+    if d.has("$e/exposure") { out.push("m 15 ${l3_n(std.f64.exp2(std.num.clamp<f64>(d.num("$e/exposure", 0.0), -6.0, 6.0)))}\n") }
+    let c = l3_aim(d, e)
+    let still: Vec<f64> = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0]
+    let same = true
+    for i in 0..7u64 { if c[i] != still[i] { same = false } }
+    if !same { out.push("c"); for x in c { out.push(" ${l3_n(x)}") }; out.push("\n") }
+    let lens = std.num.clamp<f64>(d.num("$e/lens", 1.0), 0.2, 8.0)
+    // The camera at the start and at the end of the time a frame is open.
+    if lens != 1.0 { out.push("m 3 ${l3_n(1.0 / lens)}\nm 47 ${l3_n(1.0 / lens)}\n") }
+}
+
+// ---------- where things are in the picture
+
+struct L3Eye { eye: (f64, f64, f64), to: (f64, f64, f64), fwd: (f64, f64, f64), right: (f64, f64, f64), up: (f64, f64, f64), k: f64 }
+/// The camera at this moment, with its edits. Mirrors `bs_look_aim` in the engine.
+fn App.l3_eye(a: App) -> L3Eye {
+    let c = a.look3.said.cam
+    let (eye, to) = (l3_v(c, 0), l3_v(c, 4))
+    let e = "looks/${a.look3.name}/camera"
+    let v = l3_aim(a.doc, e)
+    let o = l3_sub(eye, to)
+    let r = l3_len(o)
+    if r > 0.0 {
+        let yaw = std.f64.atan2(o.0, o.2) + v[0] * 0.01745329252
+        let up = std.f64.asin(std.num.clamp<f64>(o.1 / r, -1.0, 1.0))
+        if v[1] != 0.0 { up = std.num.clamp<f64>(up + v[1] * 0.01745329252, -1.5, 1.5) }
+        let far = r * v[2]
+        let (cu, su, cy, sy) = (std.f64.cos(up), std.f64.sin(up), std.f64.cos(yaw), std.f64.sin(yaw))
+        let by = l3_mul(l3_add(l3_mul((cy, 0.0, -sy), v[3]), l3_mul((-su * sy, cu, -su * cy), v[4])), far)
+        to = l3_add(to, by)
+        eye = l3_add(to, l3_mul((cu * sy, su, cu * cy), far))
+    }
+    let fwd = l3_unit(l3_sub(to, eye))
+    let flat: (f64, f64, f64) = (-fwd.2, 0.0, fwd.0)
+    let right: (f64, f64, f64) = if l3_len(flat) > 0.000001 { l3_unit(flat) } else { (1.0, 0.0, 0.0) }
+    let roll = if c.len() > 68 { c[68] * 0.01745329252 } else { 0.0 }
+    if roll != 0.0 { right = l3_unit(l3_sub(l3_mul(right, std.f64.cos(roll)), l3_mul(l3_cross(right, fwd), std.f64.sin(roll)))) }
+    L3Eye { eye, to, fwd, right, up: l3_cross(right, fwd), k: (if c.len() > 3 { c[3] } else { 0.3 }) / std.num.clamp<f64>(a.doc.num("$e/lens", 1.0), 0.2, 8.0) }
+}
+fn l3_at(m: Vec<f64>, q: (f64, f64, f64)) -> (f64, f64, f64) { (m[0] * q.0 + m[4] * q.1 + m[8] * q.2 + m[12], m[1] * q.0 + m[5] * q.1 + m[9] * q.2 + m[13], m[2] * q.0 + m[6] * q.1 + m[10] * q.2 + m[14]) }
+fn l3_middle(b: Vec<f64>) -> (f64, f64, f64) { if b.len() < 6 { (0.0, 0.0, 0.0) } else { ((b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5) } }
+/// Where a point of a thing is in the scene, with the thing's edits.
+fn App.l3_where(a: App, g: L3Thing, q: (f64, f64, f64)) -> (f64, f64, f64) {
+    let e = "looks/${a.look3.name}/${g.i}"
+    let c = l3_at(g.m, l3_nums(a.doc, "$e/pivot"))
+    let v = l3_mul(l3_spin(l3_sub(l3_at(g.m, q), c), a.doc.num("$e/turn", 0.0)), a.doc.num("$e/size", 1.0))
+    l3_add(l3_add(c, l3_nums(a.doc, "$e/move")), v)
+}
+/// Where a light stands, with its edits.
+fn App.l3_lamp(a: App, g: L3Thing) -> (f64, f64, f64) {
+    let e = "looks/${a.look3.name}/${g.i}"
+    let p = l3_v(g.m, 12)
+    let angle = a.doc.num("$e/angle", 0.0)
+    if angle != 0.0 { let mid = l3_nums(a.doc, "$e/round"); p = l3_add(l3_spin(l3_sub(p, mid), angle), mid) }
+    l3_add(l3_add(p, l3_nums(a.doc, "$e/move")), (0.0, a.doc.num("$e/height", 0.0), 0.0))
+}
+/// A point as shares of the picture, from its top left. Nothing when it is behind the camera.
+fn L3Eye.see(c: L3Eye, p: (f64, f64, f64), shape: f64) -> Option<(f64, f64)> {
+    let v = l3_sub(p, c.eye)
+    let z = l3_dot(v, c.fwd)
+    if z < 0.001 { return .None }
+    .Some((l3_dot(v, c.right) / (z * c.k * shape) * 0.5 + 0.5, 0.5 - l3_dot(v, c.up) / (z * c.k) * 0.5))
+}
+/// The box round a thing in the picture, as shares of it: left, top, right, bottom.
+fn App.l3_outline(a: App, c: L3Eye, g: L3Thing) -> Option<(f64, f64, f64, f64)> {
+    if g.box.len() < 6 { return .None }
+    let shape = a.l3_shape()
+    let (l, t, r, b): (f64, f64, f64, f64) = (9.0, 9.0, -9.0, -9.0)
+    for n in 0..8u64 {
+        let q: (f64, f64, f64) = (g.box[if n % 2 == 1 { 3u64 } else { 0u64 }], g.box[if n / 2 % 2 == 1 { 4u64 } else { 1u64 }], g.box[if n / 4 == 1 { 5u64 } else { 2u64 }])
+        let p = c.see(a.l3_where(g, q), shape) ?? { return .None }
+        l = std.num.min<f64>(l, p.0); r = std.num.max<f64>(r, p.0); t = std.num.min<f64>(t, p.1); b = std.num.max<f64>(b, p.1)
+    }
+    let (l1, t1, r1, b1) = (std.num.clamp<f64>(l, 0.0, 1.0), std.num.clamp<f64>(t, 0.0, 1.0), std.num.clamp<f64>(r, 0.0, 1.0), std.num.clamp<f64>(b, 0.0, 1.0))
+    if r1 > l1 && b1 > t1 { .Some((l1, t1, r1, b1)) } else { .None }
+}
+/// A floor or a backdrop reaches far past the camera, so a drag that starts on it moves the camera instead.
+fn App.l3_fixed(a: App, g: L3Thing) -> bool {
+    if g.kind != 0 || g.box.len() < 6 { return g.kind == 0 }
+    let across = l3_len(l3_sub(l3_at(g.m, l3_v(g.box, 3)), l3_at(g.m, l3_v(g.box, 0))))
+    across > 3.0 * l3_len(l3_sub(l3_at(g.m, l3_middle(g.box)), l3_v(a.look3.said.cam, 0)))
+}
+fn App.l3_shape(a: App) -> f64 { if a.look3.pic_h > 0 { a.look3.pic_w.to_f64() / a.look3.pic_h.to_f64() } else if a.look3.state.h > 0 { a.look3.state.w.to_f64() / a.look3.state.h.to_f64() } else { 0.5625 } }
+fn App.l3_thing(a: App, i: i64) -> Option<L3Thing> { for g in a.look3.said.things { if g.i.to_i64() == i { return .Some(g.clone()) } }; .None }
+fn App.l3_edit(a: App, i: i64) -> str { "looks/${a.look3.name}/${if i == L3_CAMERA { "camera" } else { "$i" }}" }
+
+// ---------- names
+
+struct L3Name { i: i64, name: str, group: u64 }
+/// Everything that can be picked: the camera, the lights named for where they stand, the objects, and what is behind them.
+fn App.l3_names(a: App) -> Vec<L3Name> {
+    let out: Vec<L3Name> = [L3Name { i: L3_CAMERA, name: "Camera", group: 0 }]
+    let c = a.look3.said.cam
+    let (eye, to) = (l3_v(c, 0), l3_v(c, 4))
+    let front = l3_unit((eye.0 - to.0, 0.0, eye.2 - to.2))
+    let sides: Vec<str> = []
+    for g in a.look3.said.things {
+        if g.kind == 0 { continue }
+        let o = l3_sub(l3_v(g.m, 12), to)
+        let (z, x) = (l3_dot(o, front), l3_dot(o, (front.2, 0.0, -front.0)))
+        let (ax, az) = (std.f64.abs(x), std.f64.abs(z))
+        let side = if g.kind == 6 { "Sun" } else if o.1 > 2.0 * (ax + az) { "Top light" } else if ax > az { if x < 0.0 { "Left light" } else { "Right light" } } else if z > 0.0 { "Front light" } else { "Back light" }
+        let same = 1u64
+        for s in sides { if s == side { same += 1 } }
+        sides.push(side.clone())
+        out.push(L3Name { i: g.i.to_i64(), name: if same > 1 { "$side $same" } else { side.clone() }, group: 1 })
+    }
+    let n = 0u64
+    let back: Vec<L3Name> = []
+    for g in a.look3.said.things {
+        if g.kind != 0 { continue }
+        if a.l3_fixed(g) { back.push(L3Name { i: g.i.to_i64(), name: if back.is_empty() { "Background" } else { "Background ${back.len() + 1}" }, group: 3 }); continue }
+        n += 1
+        out.push(L3Name { i: g.i.to_i64(), name: "Object $n", group: 2 })
+    }
+    for b in back { out.push(b.clone()) }
+    out
+}
+/// The colour a thing has now.
+fn App.l3_colour(a: App, g: L3Thing) -> str {
+    let own = a.doc.text("${a.l3_edit(g.i.to_i64())}/color")
+    if !own.is_empty() { return own }
+    l3_hex(l3_v(if g.kind == 0 { g.colour } else { g.glow }, 0))
+}
+/// `kitkat_break` as `Kitkat break`.
+fn l3_title(name: str) -> str { let s = name.replace("_", " "); if s.is_empty() { s } else { "${s[0..1].upper()}${s[1..s.len()]}" } }
+
+// ---------- drawing
+
+struct L3View { x: f32, y: f32, w: f32, h: f32, aw: f32, ah: f32 }
+/// Where the picture is, inside its area.
+fn App.l3_view(a: App) -> L3View {
+    let r = a.stage_rect()
+    let (aw, ah): (f32, f32) = (std.num.max<f32>(r.w - L3_SIDE, 60.0), std.num.max<f32>(r.h - L3_TOP - L3_FOOT, 60.0))
+    let shape = a.l3_shape().to_f32()
+    let h = std.num.min<f32>(ah - 16.0, (aw - 24.0) / shape)
+    L3View { x: (aw - h * shape) * 0.5, y: (ah - h) * 0.5, w: h * shape, h, aw, ah }
+}
+pub fn view_look3(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let r = a.stage_rect()
+    let bg = v.style(ui.Style { bg: .Some(k.stage) })
+    v.col("look3", ui.Box { w: .Fill, h: .Fill, style: bg }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(k.panel) })
+        v.row("bar", ui.Box { h: .Fixed { pt: L3_TOP }, align: .Center, gap: 6.0, pad: ui.Insets.xy(12.0, 0.0), style: bar }) { mut v =>
+            push_button(mut v, "done", "Done", .Secondary, act("look3.close", ""))
+            v.spacer("g", .Fixed { pt: 4.0 }, .Fixed { pt: 1.0 })
+            head(mut v, "name", l3_title(a.look3.name))
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            if a.look3.has_pic && a.l3_live_now() && !a.look3.lines.is_empty() {
+                push_button(mut v, "compare", if a.look3.compare { "Hide before" } else { "Compare" }, if a.look3.compare { .Secondary } else { .Ghost }, act("look3.compare", ""))
+                push_button(mut v, "reset", "Reset all", .Ghost, act("look3.reset_all", ""))
+            }
+            if a.busy("clip:${a.look3.name}") { small(mut v, "making", "Making the clip, see below") }
+            else {
+                if a.look3.draft { small(mut v, "is_draft", "Draft in the video: small and rough") }
+                push_button(mut v, "draft", "Quick draft", .Secondary, act("look3.make", "draft"))
+                push_button(mut v, "make", "Use in the video", .Primary, act("look3.make", ""))
+            }
+        }
+        v.row("mid", ui.Box { w: .Fill, h: .Fixed { pt: r.h - L3_TOP } }) { mut v =>
+            v.col("left", ui.Box { w: .Fixed { pt: r.w - L3_SIDE }, h: .Fill }) { mut v => l3_picture(a, mut v); l3_foot(a, mut v) }
+            v.col("side", ui.Box { w: .Fixed { pt: L3_SIDE }, h: .Fill, style: bar }) { mut v => l3_side(a, r.h - L3_TOP, mut v) }
+        }
+    }
+}
+fn l3_picture(a: App, mut v: ui.View<Msg>) {
+    let g = a.l3_view()
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("area", ui.Box { w: .Fill, h: .Fixed { pt: g.ah }, style: clip }) { mut v =>
+        v.stack("pic", ui.Box.fill()) { mut v =>
+            let back = v.style(ui.Style { bg: .Some(rgb(0x000000u32)) })
+            if a.look3.has_pic { if ui.ExternalSlot.new(L3_PIC) is .Some(slot) { v.col("at", sg_at(g.x, g.y)) { mut v => v.image_styled("now", ui.Size { w: g.w, h: g.h }, ui.ImageId.external(slot), back) } } }
+            else { v.col("at", sg_at(g.x, g.y)) { mut v => v.rect("dark", ui.Box { w: .Fixed { pt: g.w }, h: .Fixed { pt: g.h }, style: v.style(ui.Style { bg: .Some(look().dark) }) }) } }
+            if a.look3.compare && a.look3.has_old { if ui.ExternalSlot.new(L3_OLD) is .Some(slot) {
+                v.col("was", sg_at(g.x, g.y)) { mut v => let cut = v.style(ui.Style { clip_children: true }); v.row("cut", ui.Box { w: .Fixed { pt: g.w * a.look3.split.to_f32() }, h: .Fixed { pt: g.h }, style: cut }) { mut v => v.image_styled("old", ui.Size { w: g.w, h: g.h }, ui.ImageId.external(slot), back) } }
+            } }
+            v.canvas("marks", ui.Size { w: g.aw, h: g.ah }) { mut c, _t => l3_marks(a, g, mut c) }
+        }
+        v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { l3_input(a, e) })
+        v.describe(0u8, "The 3D shot. Drag to turn the camera, scroll to zoom, hold Shift and drag to move the camera sideways, click a thing to pick it.")
+        if !a.l3_live_now() { l3_steps(a, g, mut v) }
+        else if a.look3.compare && a.look3.has_old {
+            v.col("tags", ui.Box { w: .Fill, pad: ui.Insets { left: g.x + 10.0, right: g.x + 10.0, top: g.y + 10.0, bottom: 0.0 } }) { mut v => v.row("r", ui.Box { w: .Fill }) { mut v => l3_tag(mut v, "b", "Before"); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); l3_tag(mut v, "a", "After") } }
+        }
+        else if !a.look3.said.error.is_empty() { v.col("bad", ui.Box { w: .Fill, pad: ui.Insets.all(12.0) }) { mut v => l3_tag(mut v, "t", a.look3.said.error) } }
+    }
+}
+fn l3_tag(mut v: ui.View<Msg>, key: str, text: str) {
+    let st = v.style(ui.Style { bg: .Some(rgb(0x000000u32).with_alpha(0.62)), color: .Some(rgb(0xffffffu32)), radius: 5.0, font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })
+    v.row(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(8.0, 4.0), style: st }) { mut v => v.text("t", text, v.style(ui.Style { color: .Some(rgb(0xffffffu32)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })) }
+}
+fn l3_marks(a: App, g: L3View, mut c: ui.canvas.Ctx) {
+    let (white, red) = (rgb(0xffffffu32), look().accent)
+    if a.look3.compare && a.look3.has_old { let x = g.x + g.w * a.look3.split.to_f32(); sg_line(mut c, x, g.y, x, g.y + g.h, white, 2.0); return }
+    if !a.l3_live_now() || a.look3.said.cam.len() < 8 { return }
+    let eye = a.l3_eye()
+    for s in a.look3.sel {
+        let t = a.l3_thing(s) ?? { continue }
+        if t.kind == 0 { if a.l3_outline(eye, t) is .Some(b) {
+            let q = ui.Rect.new(g.x + b.0.to_f32() * g.w, g.y + b.1.to_f32() * g.h, (b.2 - b.0).to_f32() * g.w, (b.3 - b.1).to_f32() * g.h)
+            sg_frame(mut c, q, white, 3.0); sg_frame(mut c, q, red, 1.5)
+        } }
+    }
+    // Lights that stand inside the picture can be clicked there.
+    for t in a.look3.said.things { if t.kind != 0 { if eye.see(a.l3_lamp(t), a.l3_shape()) is .Some(p) {
+        if p.0 < 0.0 || p.1 < 0.0 || p.0 > 1.0 || p.1 > 1.0 { continue }
+        let at = ui.canvas.Pt.new(g.x + p.0.to_f32() * g.w, g.y + p.1.to_f32() * g.h)
+        c.arc(at, 7.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 3.5, ink: rgb(0x000000u32).with_alpha(0.5) })
+        c.arc(at, 7.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.8, ink: if l3_has(a.look3.sel, t.i.to_i64()) { red } else { white } })
+    } } }
+}
+fn l3_has(all: Vec<i64>, i: i64) -> bool { for x in all { if x == i { return true } }; false }
+
+/// What is being done and how long it usually takes. The last picture stays behind it.
+fn l3_steps(a: App, g: L3View, mut v: ui.View<Msg>) {
+    let s = a.look3.state
+    let job = a.job("3d:${a.look3.name}")
+    let bad = s.step == "failed" || (if job is .Some(j) { j.state == "failed" || j.state == "stopped" } else { false })
+    let w = std.num.min<f32>(330.0, g.aw - 24.0)
+    v.col("steps_at", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 20.0 } }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(look().panel), border: .Some(look().line), border_w: 1.0, radius: 10.0, shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.2 })
+        v.col("steps", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 8.0, pad: ui.Insets.all(14.0), style: st }) { mut v =>
+            if bad {
+                head(mut v, "t", "The 3D shot could not be opened")
+                wrapped(mut v, "why", if !s.note.is_empty() { s.note } else if job is .Some(j) { j.line } else { "" }, w - 28.0, false)
+                v.row("b", ui.Box { gap: 8.0 }) { mut v => push_button(mut v, "again", "Try again", .Secondary, act("look3.again", "")); push_button(mut v, "fix", "Ask Claude to fix it", .Secondary, act("look3.fix", "")) }
+            } else if s.step == "rest" {
+                head(mut v, "t", "Paused to save memory")
+                wrapped(mut v, "why", "The 3D shot is closed while ${s.note} runs. It opens again by itself, with your changes.", w - 28.0, false)
+            } else {
+                let at: u64 = match s.step { "load" => 1, "draw" => 2, _ => 0 }
+                let now = (a.now - std.num.min<u64>(a.look3.step_at, a.now)).to_f64() / 1000000000.0
+                head(mut v, "t", if a.look3.has_pic { "This is the last picture. Opening the shot so you can change it." } else { "Opening the 3D shot" })
+                let words = ["Building the shot", "Making the shapes", "Preparing the graphics card and drawing"]
+                for i in 0..3u64 { v.row("s$i", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    v.col("i", ui.Box { w: .Fixed { pt: 14.0 }, align: .Center }) { mut v => if i == at { ui.kit.spinner(mut v, "sp", 12.0, look().accent) } else { small(mut v, "d", if i < at { "✓" } else { "·" }) } }
+                    if i == at { plain(mut v, "t", words[i]) } else { small(mut v, "t", words[i]) }
+                    v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                    if i == at { small(mut v, "n", if s.usual > 1.5 { "${fixed(now, 0)} of about ${fixed(s.usual, 0)} s" } else { "${fixed(now, 0)} s" }) }
+                } }
+                if s.usual > 1.5 { ui.kit.progress_bar(mut v, "p", std.num.min<f64>(now / s.usual, 0.97).to_f32(), w - 28.0, .Light) }
+                if s.usual <= 1.5 && now > 4.0 { wrapped(mut v, "n", if at == 0 { "The first time takes up to a minute. After that the shot opens at once." } else { "A shot with many moving shapes takes longer. It stays open while you work." }, w - 28.0, false) }
+            }
+        }
+    }
+}
+/// The moment of the shot that is shown.
+fn l3_foot(a: App, mut v: ui.View<Msg>) {
+    let g = a.l3_view()
+    v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: L3_FOOT }, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        small(mut v, "l", "Moment")
+        let end = std.num.max<f64>(a.look3.state.dur - 0.04, 0.1)
+        ui.kit.slider(mut v, "t", "Moment of the shot", a.look3.t.to_f32(), ui.kit.SliderSpec { min: 0.0, max: end.to_f32(), step: 0.033, width: std.num.max<f32>(g.aw - 190.0, 80.0) }, .Light, |x: f32| -> Msg { act("look3.moment", "$x") })
+        small(mut v, "n", "${fixed(a.look3.t, 1)} of ${fixed(a.look3.state.dur, 1)} s")
+    }
+}
+/// Something to change: its name, its value in words, and a slider.
+fn l3_slide(a: App, mut v: ui.View<Msg>, field: str, label: str, now: f64, min: f64, max: f64, step: f64, shown: str) {
+    let _ = a
+    v.col(field, ui.Box { gap: 1.0 }) { mut v =>
+        v.row("h", ui.Box { align: .Center }) { mut v => small(mut v, "l", label); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); small(mut v, "v", shown) }
+        ui.kit.slider(mut v, "s", label, std.num.clamp<f64>(now, min, max).to_f32(), ui.kit.SliderSpec { min: min.to_f32(), max: max.to_f32(), step: step.to_f32(), width: L3_SIDE - 40.0 }, .Light, |x: f32| -> Msg { act("look3.set", "$field|$x") })
+    }
+}
+fn l3_part(x: f64) -> str { "${fixed(x * 100.0, 0)}%" }
+fn l3_turned(x: f64) -> str { "${fixed(x, 0)}°" }
+fn l3_side(a: App, h: f32, mut v: ui.View<Msg>) {
+    if a.look3.said.things.is_empty() {
+        v.col("wait", ui.Box { pad: ui.Insets.all(16.0), gap: 8.0 }) { mut v => head(mut v, "t", "What you can change"); wrapped(mut v, "m", "The camera, every light, and the colour and material of every object. They are listed here as soon as the shot is open.", L3_SIDE - 32.0, false) }
+        return
+    }
+    let names = a.l3_names()
+    let list = std.num.min<f32>(std.num.max<f32>(h * 0.34, 120.0), names.len().to_f32() * 27.0 + 14.0)
+    v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: list }, gap: 1.0, pad: ui.Insets.all(6.0) }) { mut v => for n in names { l3_row(a, n, mut v) } }
+    let line = v.style(ui.Style { bg: .Some(look().line) })
+    v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
+    v.scroll("set", ui.Box { w: .Fill, h: .Fixed { pt: h - list - 1.0 }, gap: 10.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 20.0 } }) { mut v =>
+        if a.look3.sel.is_empty() {
+            head(mut v, "t", "Nothing is picked")
+            wrapped(mut v, "m", "Click something in the picture, or pick it above. Hold Shift to pick several.", L3_SIDE - 40.0, false)
+            return
+        }
+        let first = a.look3.sel[0]
+        if first == L3_CAMERA { l3_camera_side(a, mut v) }
+        else if a.l3_thing(first) is .Some(g) { if g.kind == 0 { l3_object_side(a, g, names, mut v) } else { l3_light_side(a, g, names, mut v) } }
+        let touched = false
+        for s in a.look3.sel { if a.doc.has(a.l3_edit(s)) { touched = true } }
+        if touched { push_button(mut v, "reset", if a.look3.sel.len() > 1 { "Put these back" } else { "Put it back" }, .Secondary, act("look3.reset", "")) }
+    }
+}
+fn l3_row(a: App, n: L3Name, mut v: ui.View<Msg>) {
+    let k = look()
+    let on = l3_has(a.look3.sel, n.i)
+    let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { ui.Color.clear() }), hover_bg: .Some(if on { k.tint } else { k.chrome }), radius: 5.0, transition: .Snap })
+    v.row("n${n.i}", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
+        let g = a.l3_thing(n.i)
+        let c = if g is .Some(t) { side_hex(a.l3_colour(t)) ?? 0xffffffu32 } else { 0x1c201du32 }
+        // A light that is off shows as an empty ring.
+        let off = n.group == 1 && a.doc.flag("${a.l3_edit(n.i)}/off", false)
+        let dot = v.style(ui.Style { bg: .Some(if off { k.panel } else { rgb(c) }), border: .Some(k.soft.with_alpha(0.5)), border_w: 1.0, radius: if n.group == 1 { 6.0 } else { 3.0 } })
+        v.rect("c", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: dot })
+        plain(mut v, "t", n.name)
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        if a.doc.has(a.l3_edit(n.i)) { small(mut v, "e", if off { "Off" } else { "Changed" }) }
+    }
+    v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { match e.kind { .Down { .. } => .Send(act("look3.pick", "${n.i}|${if e.mods.shift { "1" } else { "0" }}")), _ => .Pass } })
+    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, n.name)
+}
+fn l3_camera_side(a: App, mut v: ui.View<Msg>) {
+    let e = a.l3_edit(L3_CAMERA)
+    head(mut v, "t", "Camera")
+    wrapped(mut v, "m", "Drag the picture to go round, scroll to come closer, hold Shift and drag to move sideways.", L3_SIDE - 40.0, false)
+    l3_slide(a, mut v, "orbit", "Round the scene", a.doc.num("$e/orbit", 0.0), -180.0, 180.0, 1.0, l3_turned(a.doc.num("$e/orbit", 0.0)))
+    l3_slide(a, mut v, "tilt", "Higher or lower", a.doc.num("$e/tilt", 0.0), -60.0, 60.0, 1.0, l3_turned(a.doc.num("$e/tilt", 0.0)))
+    l3_slide(a, mut v, "distance", "Distance", a.doc.num("$e/distance", 1.0), 0.3, 3.0, 0.01, l3_part(a.doc.num("$e/distance", 1.0)))
+    l3_slide(a, mut v, "lens", "Lens zoom", a.doc.num("$e/lens", 1.0), 0.4, 4.0, 0.01, "${fixed(a.doc.num("$e/lens", 1.0), 2)}x")
+    l3_slide(a, mut v, "focus", "Focus, near to far", a.doc.num("$e/focus", 1.0), 0.5, 1.6, 0.005, l3_part(a.doc.num("$e/focus", 1.0)))
+    l3_slide(a, mut v, "blur", "Background blur", a.doc.num("$e/blur", 1.0), 0.0, 6.0, 0.05, l3_part(a.doc.num("$e/blur", 1.0)))
+    let x = a.doc.num("$e/exposure", 0.0)
+    l3_slide(a, mut v, "exposure", "Exposure", x, -3.0, 3.0, 0.05, "${if x > 0.0 { "+" } else { "" }}${fixed(x, 1)}")
+}
+fn l3_name_of(names: Vec<L3Name>, i: i64) -> str { for n in names { if n.i == i { return n.name.clone() } }; "" }
+fn l3_pair(a: App, mut v: ui.View<Msg>, g: L3Thing, names: Vec<L3Name>) { head(mut v, "t", if a.look3.sel.len() > 1 { "${a.look3.sel.len()} things" } else { l3_name_of(names, g.i.to_i64()) }) }
+const L3_KINDS: [(str, str); 7] = [("plastic", "Plastic"), ("candy", "Glossy candy"), ("glass", "Glass"), ("metal", "Metal"), ("gold", "Gold"), ("rubber", "Rubber"), ("clay", "Matte clay")]
+fn l3_object_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
+    let e = a.l3_edit(g.i.to_i64())
+    let k = look()
+    l3_pair(a, mut v, g, names)
+    v.col("kinds", ui.Box { gap: 5.0 }) { mut v =>
+        small(mut v, "l", "Material")
+        for r in 0..4u64 { v.row("r$r", ui.Box { gap: 5.0 }) { mut v => for i in r * 2..std.num.min<u64>(r * 2 + 2, 7) {
+            let on = a.doc.text("$e/material") == L3_KINDS[i].0
+            let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, radius: 6.0, color: .Some(k.ink), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), transition: .Snap })
+            v.button_box("k$i", L3_KINDS[i].1, .Fixed { pt: (L3_SIDE - 45.0) * 0.5 }, .Fixed { pt: 26.0 }, st, act("look3.material", L3_KINDS[i].0))
+            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        } } }
+    }
+    l3_colours(a, mut v, g)
+    let glass = a.doc.flag("$e/glass", g.ior > 1.0)
+    let rough = if a.doc.has("$e/rough") { a.doc.num("$e/rough", 0.5) } else { 1.0 - a.doc.num("$e/gloss", 1.0 - g.rough) }
+    if !glass {
+        l3_slide(a, mut v, "rough", "Roughness", rough, 0.0, 1.0, 0.01, l3_part(rough))
+        let coat = a.doc.num("$e/coat", g.coat)
+        l3_slide(a, mut v, "coat", "Clear coat", coat, 0.0, 1.0, 0.01, l3_part(coat))
+        let metal = a.doc.num("$e/metal", g.metal)
+        l3_slide(a, mut v, "metal", "Metal", metal, 0.0, 1.0, 0.01, l3_part(metal))
+    }
+    let glow = a.doc.num("$e/glow", 0.0)
+    l3_slide(a, mut v, "glow", "Glow", glow, 0.0, 2.0, 0.01, l3_part(glow))
+    if a.l3_fixed(g) { return }
+    let (size, turn) = (a.doc.num("$e/size", 1.0), a.doc.num("$e/turn", 0.0))
+    l3_slide(a, mut v, "size", "Size", size, 0.2, 3.0, 0.01, l3_part(size))
+    l3_slide(a, mut v, "turn", "Turn", turn, -180.0, 180.0, 1.0, l3_turned(turn))
+    small(mut v, "ml", "Move")
+    v.row("move", ui.Box { gap: 5.0 }) { mut v =>
+        for m in [("left", "Left", "-1|0|0"), ("right", "Right", "1|0|0"), ("up", "Up", "0|1|0"), ("down", "Down", "0|-1|0")] { push_button(mut v, m.0, m.1, .Secondary, act("look3.step", m.2)) }
+    }
+    v.row("move2", ui.Box { gap: 5.0 }) { mut v => for m in [("near", "Closer", "0|0|1"), ("far", "Further", "0|0|-1")] { push_button(mut v, m.0, m.1, .Secondary, act("look3.step", m.2)) } }
+    wrapped(mut v, "mh", "Or drag it in the picture once it is picked.", L3_SIDE - 40.0, false)
+}
+fn l3_light_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
+    let e = a.l3_edit(g.i.to_i64())
+    let off = a.doc.flag("$e/off", false)
+    v.row("top", ui.Box { align: .Center }) { mut v =>
+        l3_pair(a, mut v, g, names)
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        push_button(mut v, "off", if off { "Turn on" } else { "Turn off" }, .Secondary, act("look3.light", if off { "on" } else { "off" }))
+    }
+    l3_plan(a, mut v)
+    let power = a.doc.num("$e/power", 1.0)
+    l3_slide(a, mut v, "power", "Brightness", power, 0.0, 4.0, 0.02, l3_part(power))
+    l3_colours(a, mut v, g)
+    if g.kind == 6 { return }
+    let (angle, up, size) = (a.doc.num("$e/angle", 0.0), a.doc.num("$e/height", 0.0), a.doc.num("$e/size", 1.0))
+    let far = std.num.max<f64>(l3_len(l3_sub(l3_v(g.m, 12), l3_v(a.look3.said.cam, 4))), 0.001)
+    l3_slide(a, mut v, "angle", "Angle, round the scene", angle, -180.0, 180.0, 1.0, l3_turned(angle))
+    // Heights are in the shot's own measures, so the range follows how far the light is.
+    l3_slide(a, mut v, "height", "Higher or lower", up, -far, far, far / 100.0, "${if up > 0.0 { "+" } else if up < 0.0 { "-" } else { "" }}${l3_part(std.f64.abs(up) / far)}")
+    if g.kind == 1 || g.kind == 2 { l3_slide(a, mut v, "size", "Size, larger is softer", size, 0.2, 4.0, 0.01, l3_part(size)) }
+}
+const L3_PLAN: f32 = 132.0
+/// The points of the plan: the middle of the scene is the middle, the camera is below it.
+fn App.l3_plan_at(a: App, g: L3Thing) -> (f32, f32) { let c = a.look3.said.cam; let to = l3_v(c, 4); a.l3_plan_point(l3_sub(a.l3_lamp(g), to)) }
+fn App.l3_plan_point(a: App, o: (f64, f64, f64)) -> (f32, f32) {
+    let c = a.look3.said.cam
+    let front = l3_unit(l3_sub((c[0], 0.0, c[2]), (c[4], 0.0, c[6])))
+    let (x, z) = (l3_dot(o, (front.2, 0.0, -front.0)), l3_dot(o, front))
+    // Far lights are drawn on the rim, so all of them fit.
+    let r = std.f64.sqrt(x * x + z * z)
+    let reach = std.num.max<f64>(l3_len(l3_sub(l3_v(c, 0), l3_v(c, 4))), 0.001)
+    let k = if r > 0.0 { std.num.min<f64>(r / reach, 1.0) * 50.0 / r } else { 0.0 }
+    ((L3_SIDE - 32.0) * 0.5 + (x * k).to_f32(), L3_PLAN * 0.5 + (z * k).to_f32())
+}
+/// The lights seen from above. Drag one round the scene.
+fn l3_plan(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 8.0, clip_children: true })
+    v.stack("plan", ui.Box { w: .Fixed { pt: L3_SIDE - 32.0 }, h: .Fixed { pt: L3_PLAN }, style: st }) { mut v =>
+        v.canvas("c", ui.Size { w: L3_SIDE - 32.0, h: L3_PLAN }) { mut c, _t =>
+            let mid = ui.canvas.Pt.new((L3_SIDE - 32.0) * 0.5, L3_PLAN * 0.5)
+            c.arc(mid, 50.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.0, ink: k.line })
+            sg_shade(mut c, ui.Rect.new(mid.x - 4.0, mid.y - 4.0, 8.0, 8.0), k.soft)
+            let cam = ui.canvas.Pt.new(mid.x, mid.y + 56.0)
+            c.tri_solid(ui.canvas.Pt.new(cam.x, cam.y - 5.0), ui.canvas.Pt.new(cam.x + 7.0, cam.y + 5.0), ui.canvas.Pt.new(cam.x - 7.0, cam.y + 5.0), k.ink, 0u32)
+            for g in a.look3.said.things { if g.kind != 0 {
+                let p = a.l3_plan_at(g)
+                let on = l3_has(a.look3.sel, g.i.to_i64())
+                let ink = if a.doc.flag("${a.l3_edit(g.i.to_i64())}/off", false) { k.line } else { rgb(side_hex(a.l3_colour(g)) ?? 0xffffffu32) }
+                if on { sg_line(mut c, p.0, p.1, mid.x, mid.y, k.accent.with_alpha(0.5), 1.0) }
+                c.arc(ui.canvas.Pt.new(p.0, p.1), 3.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 7.0, ink })
+                c.arc(ui.canvas.Pt.new(p.0, p.1), 7.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: if on { 2.0 } else { 1.0 }, ink: if on { k.accent } else { k.soft } })
+            } }
+        }
+    }
+    v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { match e.kind {
+        .Down { .. } => .Send(act("look3.plan", "${e.x}|${e.y}|1")), .Move => if a.look3.drag.kind == "plan" { .Send(act("look3.plan", "${e.x}|${e.y}|0")) } else { .Pass }
+        .Up { .. } => .Send(act("look3.up", "")), .Cancel => .Send(act("look3.up", "")), _ => .Pass
+    } })
+    v.describe(0u8, "The lights from above. Drag one to move it round the scene.")
+    small(mut v, "planh", "From above. Drag a light round.")
+}
+fn l3_colours(a: App, mut v: ui.View<Msg>, g: L3Thing) {
+    let k = look()
+    let now = a.l3_colour(g)
+    let own = side_hsv(side_hex(now) ?? 0xffffffu32)
+    let all: Vec<(str, str)> = if g.kind == 0 { [("Brand accent", a.doc.text("brand/accent")), ("Red", "#c8261a"), ("Orange", "#ec7a1c"), ("Yellow", "#f2c12e"), ("Green", "#3f8f4a"), ("Blue", "#2a62c9"), ("White", "#f2f0ea"), ("Black", "#17161a")] }
+        else { [("Brand accent", a.doc.text("brand/accent")), ("Candle", "#ff9a4a"), ("Warm", "#ffd2a1"), ("Daylight", "#ffffff"), ("Cool", "#cfe0ff"), ("Blue", "#5c8dff"), ("Pink", "#ff6fb5"), ("Green", "#7dffb0")] }
+    v.col("colour", ui.Box { gap: 6.0 }) { mut v =>
+        small(mut v, "l", "Colour")
+        v.row("r", ui.Box { gap: 4.0, align: .Center }) { mut v => for i in 0..all.len() { if side_hex(all[i].1) is .Some(n) {
+            let on = now == all[i].1
+            let st = v.style(ui.Style { bg: .Some(rgb(n)), hover_bg: .Some(rgb(n)), pressed_bg: .Some(rgb(n)), border: .Some(if on { k.accent } else { k.line }), border_w: if on { 2.5 } else { 1.0 }, radius: 11.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+            v.button_box("c$i", all[i].0, .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, act("look3.colour", all[i].1))
+        } } }
+        l3_slide(a, mut v, "hue", "Hue", if own.s > 0.02 { own.h } else { a.look3.hue }, 0.0, 359.0, 1.0, now)
+        l3_slide(a, mut v, "rich", "Strength of colour", own.s, 0.0, 1.0, 0.01, l3_part(own.s))
+        if g.kind == 0 { l3_slide(a, mut v, "bright", "Light or dark", own.v, 0.02, 1.0, 0.01, l3_part(own.v)) }
+    }
+}
+
+// ---------- the pointer
+
+fn l3_input(a: App, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if !a.l3_live_now() { return .Pass }
+    match e.kind {
+        .Down { .. } => .Send(act("look3.down", "${e.x}|${e.y}|${if e.mods.shift { "1" } else { "0" }}"))
+        .Move => if a.look3.drag.kind.is_empty() { .Pass } else { .Send(act("look3.move", "${e.x}|${e.y}")) }
+        .Up { .. } => .Send(act("look3.up", "")), .Cancel => .Send(act("look3.up", ""))
+        .Wheel { dy, precise, .. } => .Send(act("look3.wheel", "${if precise { dy } else { dy * 12.0 }}"))
+        .Key { key, .. } => {
+            if e.mods.cmd || e.mods.ctrl { return .Pass }
+            match key {
+                .Escape => .Send(if a.look3.sel.is_empty() { act("look3.close", "") } else { act("look3.pick", "none") })
+                .Left => .Send(act("look3.key", "-1|0")), .Right => .Send(act("look3.key", "1|0")), .Up => .Send(act("look3.key", "0|1")), .Down => .Send(act("look3.key", "0|-1"))
+                _ => .Pass
+            }
+        }
+        _ => .Pass
+    }
+}
+
+// ---------- changes
+
+fn l3_json(x: f64) -> std.json.Value { std.json.Value.from_f64(l3_near(x)) }
+fn l3_triple(p: (f64, f64, f64)) -> std.json.Value { json_list([std.json.Value.from_f64(p.0), std.json.Value.from_f64(p.1), std.json.Value.from_f64(p.2)]) }
+/// What has to be known about a thing to find it again in every frame, once, with its first change.
+fn l3_known(a: App, g: L3Thing, mut all: Vec<(str, std.json.Value)>) {
+    let e = a.l3_edit(g.i.to_i64())
+    if !a.doc.has("$e/kind") { all.push(("$e/kind", std.json.Value.from_i64(g.kind))); all.push(("$e/was", l3_triple(l3_v(if g.kind == 0 { g.colour } else { g.glow }, 0)))) }
+    if g.kind == 0 && !a.doc.has("$e/pivot") { all.push(("$e/pivot", l3_triple(l3_middle(g.box)))) }
+    if g.kind != 0 && !a.doc.has("$e/round") { all.push(("$e/round", l3_triple(l3_v(a.look3.said.cam, 4)))); all.push(("$e/at", l3_triple(l3_v(g.m, 12)))) }
+}
+/// Sets fields of everything that is picked. Changes with the same group in a row are one undo step.
+fn l3_change(mut a: App, fields: Vec<(str, std.json.Value)>, group: str) {
+    let all: Vec<(str, std.json.Value)> = []
+    for s in a.look3.sel {
+        if s != L3_CAMERA { let g = a.l3_thing(s) ?? { continue }; l3_known(a, g, mut all) }
+        for f in fields { all.push(("${a.l3_edit(s)}/${f.0}", f.1.clone())) }
+    }
+    if !all.is_empty() { a.doc.set_all(all, "look3.$group", a.now) }
+}
+fn l3_camera_to(mut a: App, fields: Vec<(str, f64)>, group: str) {
+    let all: Vec<(str, std.json.Value)> = []
+    for f in fields { all.push(("${a.l3_edit(L3_CAMERA)}/${f.0}", l3_json(f.1))) }
+    a.doc.set_all(all, "look3.$group", a.now)
+}
+fn l3_material(mut a: App, kind: str) {
+    // Roughness, clear coat, its roughness, metal, glass, and a colour where the material has one of its own.
+    let (rough, coat, skin, metal, glass, colour): (f64, f64, f64, f64, bool, str) = match kind {
+        "plastic" => (0.32, 0.0, 0.1, 0.0, false, ""), "candy" => (0.3, 1.0, 0.03, 0.0, false, ""), "glass" => (0.02, 0.0, 0.1, 0.0, true, "#eef6f5")
+        "metal" => (0.2, 0.0, 0.1, 1.0, false, "#d3d5d8"), "gold" => (0.16, 0.0, 0.1, 1.0, false, "#fbd38a"), "rubber" => (0.68, 0.0, 0.1, 0.0, false, ""), _ => (0.96, 0.0, 0.1, 0.0, false, "")
+    }
+    let f: Vec<(str, std.json.Value)> = [("material", json_text(kind)), ("rough", l3_json(rough)), ("coat", l3_json(coat)), ("coatRough", l3_json(skin)), ("metal", l3_json(metal)), ("glass", std.json.Value.Bool { value: glass })]
+    if !colour.is_empty() { f.push(("color", json_text(colour))) }
+    if glass && a.look3.sel.len() > 0 { if a.l3_thing(a.look3.sel[0]) is .Some(g) { if g.box.len() > 5 { f.push(("thick", std.json.Value.from_f64(l3_len(l3_sub(l3_at(g.m, l3_v(g.box, 3)), l3_at(g.m, l3_v(g.box, 0)))) * 0.5))) } } }
+    l3_change(mut a, f, "material.$kind")
+}
+fn l3_choose(mut a: App, i: i64, more: bool) {
+    a.doc.group = ""
+    if !more || i == L3_CAMERA || l3_has(a.look3.sel, L3_CAMERA) { a.look3.sel = [i]; return }
+    if !l3_has(a.look3.sel, i) { a.look3.sel.push(i); return }
+    let left: Vec<i64> = []
+    for x in a.look3.sel { if x != i { left.push(x) } }
+    a.look3.sel = left
+}
+fn l3_down(mut a: App, x: f64, y: f64, more: bool) {
+    let g = a.l3_view()
+    let (px, py) = ((x - g.x.to_f64()) / g.w.to_f64(), (y - g.y.to_f64()) / g.h.to_f64())
+    if a.look3.compare { a.look3.drag = L3Drag { kind: "split" }; a.look3.split = std.num.clamp<f64>(px, 0.0, 1.0); return }
+    a.look3.steps += 1
+    let d = L3Drag { kind: if more { "slide" } else { "wait" }, x0: x, y0: y, x, y, more, from: l3_aim(a.doc, a.l3_edit(L3_CAMERA)) }
+    if px >= 0.0 && py >= 0.0 && px <= 1.0 && py <= 1.0 {
+        // A light that stands in the picture is picked by its ring; what it lights is asked from the engine.
+        let eye = a.l3_eye()
+        for t in a.look3.said.things { if t.kind != 0 { if eye.see(a.l3_lamp(t), a.l3_shape()) is .Some(p) {
+            if std.f64.abs(p.0 - px) * g.w.to_f64() < 10.0 && std.f64.abs(p.1 - py) * g.h.to_f64() < 10.0 { l3_choose(mut a, t.i.to_i64(), more); return }
+        } } }
+        a.look3.press += 1
+        a.look3.press_x = std.num.min<u64>((px * a.look3.state.w.to_f64()).to_u64(), a.look3.state.w - 1)
+        a.look3.press_y = std.num.min<u64>((py * a.look3.state.h.to_f64()).to_u64(), a.look3.state.h - 1)
+    } else { d.kind = if more { "slide" } else { "orbit" } }
+    a.look3.drag = move d
+}
+/// The engine said what is under the press: a drag on something already picked moves it, any other drag turns the camera.
+fn l3_hit(mut a: App) {
+    if a.look3.drag.kind != "wait" && a.look3.drag.kind != "slide" && a.look3.drag.kind != "click" { return }
+    let hit = a.look3.said.hit
+    if a.look3.drag.kind == "click" { let more = a.look3.drag.more; a.look3.drag = L3Drag {}; if hit >= 0 { l3_choose(mut a, hit, more) } else { a.look3.sel = [] }; return }
+    if a.look3.drag.kind != "wait" { return }
+    a.look3.drag.kind = "orbit"
+    let g = a.l3_thing(hit) ?? { return }
+    if !l3_has(a.look3.sel, hit) || a.l3_fixed(g) { return }
+    let eye = a.l3_eye()
+    // How far one point of the pointer is at the distance of what was pressed.
+    a.look3.drag.per = 2.0 * l3_dot(l3_sub(a.l3_where(g, l3_middle(g.box)), eye.eye), eye.fwd) * eye.k / a.l3_view().h.to_f64()
+    a.look3.drag.kind = "carry"
+    for s in a.look3.sel { if a.l3_thing(s) is .Some(t) { if !a.l3_fixed(t) { let m = l3_nums(a.doc, "${a.l3_edit(s)}/move"); a.look3.drag.moves.push((s, [m.0, m.1, m.2])) } } }
+}
+fn l3_follow(mut a: App) {
+    let d = a.look3.drag.clone()
+    a.look3.drag.fresh = false
+    let (dx, dy) = (d.x - d.x0, d.y - d.y0)
+    if d.kind == "split" { let g = a.l3_view(); a.look3.split = std.num.clamp<f64>((d.x - g.x.to_f64()) / g.w.to_f64(), 0.0, 1.0); return }
+    if !d.moved { if dx * dx + dy * dy < 9.0 { return }; a.look3.drag.moved = true }
+    let group = "drag.${a.look3.steps}"
+    match d.kind {
+        "orbit" => l3_camera_to(mut a, [("orbit", l3_wrap(d.from[0] - dx * 0.4)), ("tilt", std.num.clamp<f64>(d.from[1] + dy * 0.3, -80.0, 80.0))], group)
+        "slide" => { let eye = a.l3_eye(); let k = 2.0 * eye.k / a.l3_view().h.to_f64(); l3_camera_to(mut a, [("across", d.from[3] - dx * k), ("up", d.from[4] + dy * k)], group) }
+        "carry" => {
+            let eye = a.l3_eye()
+            let by = l3_add(l3_mul(eye.right, dx * d.per), l3_mul(eye.up, -dy * d.per))
+            let all: Vec<(str, std.json.Value)> = []
+            for m in d.moves { if a.l3_thing(m.0) is .Some(g) { l3_known(a, g, mut all); all.push(("${a.l3_edit(m.0)}/move", l3_triple(l3_add(l3_v(m.1, 0), by)))) } }
+            a.doc.set_all(all, "look3.$group", a.now)
+        }
+        _ => {}
+    }
+}
+fn l3_wrap(x: f64) -> f64 { let y = x - 360.0 * std.f64.floor((x + 180.0) / 360.0); if y <= -180.0 { y + 360.0 } else { y } }
+/// A light on the plan is picked, or taken round the scene.
+fn l3_plan_drag(mut a: App, x: f64, y: f64, down: bool) {
+    if down {
+        a.look3.steps += 1
+        let best: (f64, i64) = (256.0, -9)
+        for g in a.look3.said.things { if g.kind != 0 { let p = a.l3_plan_at(g); let (dx, dy) = (x - p.0.to_f64(), y - p.1.to_f64()); if dx * dx + dy * dy < best.0 { best = (dx * dx + dy * dy, g.i.to_i64()) } } }
+        if best.1 < 0 { return }
+        if !l3_has(a.look3.sel, best.1) { l3_choose(mut a, best.1, false) }
+        a.look3.drag = L3Drag { kind: "plan", from: [a.doc.num("${a.l3_edit(best.1)}/angle", 0.0)] , x0: x, y0: y, x, y }
+        return
+    }
+    if a.look3.drag.kind != "plan" { return }
+    let (cx, cy) = ((L3_SIDE - 32.0).to_f64() * 0.5, L3_PLAN.to_f64() * 0.5)
+    let turn = (std.f64.atan2(x - cx, y - cy) - std.f64.atan2(a.look3.drag.x0 - cx, a.look3.drag.y0 - cy)) / 0.01745329252
+    let to = std.f64.round(l3_wrap(a.look3.drag.from[0] + turn))
+    let group = "plan.${a.look3.steps}"
+    l3_change(mut a, [("angle", l3_json(to))], group)
+}
+
+// ---------- opening and drawing
+
+/// The 3D shot a scene shows, when its script is here.
+pub fn shot_of(a: App, scene: str) -> str needs { std.sys.Fs } {
+    let m = a.doc.text("scenes/$scene/media")
+    if !m.starts_with("assets/") || !m.ends_with(".mp4") || m.len() < 13 { return "" }
+    let n = m[7..m.len() - 4].clone()
+    if l3_good_name(n) && is_there("${a.dir}/clips/$n.blood") { n } else { "" }
+}
+/// The helper has the shot open and answers.
+fn App.l3_live_now(a: App) -> bool { a.look3.state.step == "ready" && a.look3.job > 0 }
+fn App.l3_running(a: App) -> bool { for j in a.jobs.all { if j.id == a.look3.job { return j.state == "running" } }; false }
+/// Stops a job of ours without a word: it is started again when it is needed.
+fn l3_stop(mut a: App, kind: str) needs { std.sys.Process, std.sys.Env, std.sys.Fs } { for i in 0..a.jobs.all.len() { if a.jobs.all[i].kind == kind && a.jobs.all[i].state == "running" { stop_group(a.jobs.all[i].pid); a.jobs.all[i].state = "stopped"; a.jobs.all[i].ended = a.now } } }
+/// The last good picture of the shot, to be shown until it is open.
+fn l3_last(mut a: App) -> bool needs { std.sys.Fs } {
+    let s = try { std.json.decode_bytes<L3Still>(std.bytes.of_str(l3_read("${l3_dir(a.look3.dir, a.look3.name)}/still.json")).view_of())? } catch { _ => return false }
+    if s.w == 0 { return false }
+    a.look3.load = 1; a.look3.pic_w = s.w; a.look3.pic_h = s.h; a.look3.t = s.t; a.look3.t_set = true
+    true
+}
+/// A shot that was never opened here starts with a frame of the clip that is in the video. ffmpeg has it in a moment.
+fn l3_from_clip(mut a: App) needs { std.sys.Fs, std.sys.Process } {
+    for m in a.film.media {
+        if !m.path.ends_with("/assets/${a.look3.name}.mp4") || m.w < 2.0 || m.h < 2.0 { continue }
+        let k = L3_SHORT / std.num.min<f64>(m.w, m.h)
+        let s = L3Still { w: (m.w * k / 2.0 + 0.5).to_u64() * 2, h: (m.h * k / 2.0 + 0.5).to_u64() * 2, t: std.num.min<f64>(m.dur * 0.5, 2.0) }
+        let at = l3_dir(a.look3.dir, a.look3.name)
+        let _ = try { std.sys.Fs.make_dir_all(at)?; true } catch { _ => return }
+        let _ = ask_tool("/bin/sh", ["-c", "(\"$$1\" -y -nostdin -loglevel error -ss \"$$3\" -i \"$$2\" -frames:v 1 -vf \"scale=$$4\" -pix_fmt bgra -f rawvideo \"$$5/first.part\" && mv \"$$5/first.part\" \"$$5/still.bgra\" && printf %s \"$$6\" > \"$$5/first.json\" && mv \"$$5/first.json\" \"$$5/still.json\") >/dev/null 2>&1 </dev/null &", "sh", "${a.res}/bin/ffmpeg", m.path.clone(), fixed(s.t, 3), "${s.w}:${s.h}", at, std.json.encode(s)], "", [], 5)
+        return
+    }
+}
+/// Starts the helper for a shot, in place of the one before.
+fn l3_launch(mut a: App, name: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if !a.look3.name.is_empty() { let old = "3d:${a.look3.name}"; l3_stop(mut a, old) }
+    let (opened, hue) = (a.look3.opened, a.look3.hue)
+    a.look3 = Look3 { opened, hue, name: name.clone(), dir: a.dir.clone(), sel: [L3_CAMERA], begun: a.now, step_at: a.now }
+    let at = l3_dir(a.dir, name)
+    for f in ["state.json", "ask.json", "out.json"] { l3_remove("$at/$f") }
+    if !l3_last(mut a) { l3_from_clip(mut a) }
+    a.start_job("3d:$name", "Opening the 3D shot", ["bloodshot", "live", name.clone()])
+    let last = a.jobs.all.len()
+    if last > 0 { a.jobs.all[last - 1].quiet = true; a.look3.job = a.jobs.all[last - 1].id }
+}
+fn l3_open_now(mut a: App, arg: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let name = if arg.is_empty() { shot_of(a, a.scene) } else { arg.clone() }
+    if name.is_empty() || !is_there("${a.dir}/clips/$name.blood") { a.warn("This scene has no 3D shot. Ask Claude on the right to make one."); return }
+    a.playing = false
+    if a.look3.name != name || a.look3.dir != a.dir || !a.l3_running() { l3_launch(mut a, name) }
+    a.look3.opened = true
+    a.look3.compare = false
+    // Without a saved picture the shot opens at the moment the video is at.
+    if !a.look3.t_set { for s in a.film.spans { if s.id == a.scene && a.t >= s.start && a.t < s.end { a.look3.t = a.t - s.start; a.look3.t_set = true } } }
+}
+/// Reads what the helper wrote, and asks for the newest state when that is not what is on screen.
+fn l3_talk(mut a: App) needs { std.sys.Fs, std.sys.Clock } {
+    let at = l3_dir(a.look3.dir, a.look3.name)
+    if a.look3.state.step != "ready" || a.now > a.look3.read_at + 1000000000 {
+        if a.now < a.look3.read_at + 100000000 { return }
+        a.look3.read_at = a.now
+        a.look3.draft = is_there("${a.look3.dir}/.studio/masters/${a.look3.name}.draft")
+        if !a.look3.has_pic && a.look3.load == 0 && a.look3.state.step != "ready" { let _ = l3_last(mut a) }
+        let text = l3_read("$at/state.json")
+        if !text.is_empty() {
+            let s = try { std.json.decode_bytes<L3State>(std.bytes.of_str(text).view_of())? } catch { _ => return }
+            if s.step != a.look3.state.step { a.look3.step_at = a.now; a.look3.out = false; if s.step == "ready" { a.look3.ask = L3Ask { n: a.look3.ask.n } } }
+            // While it rests the helper knows nothing of the shot, so its size and length stay as they were.
+            if s.step == "rest" { s = L3State { w: a.look3.state.w, h: a.look3.state.h, dur: a.look3.state.dur, ..s } }
+            a.look3.state = s
+            if a.look3.pic_h == 0 { a.look3.pic_w = a.look3.state.w; a.look3.pic_h = a.look3.state.h }
+        }
+        a.dirty = a.dirty || a.look3.opened
+    }
+    if a.look3.state.step != "ready" { return }
+    if a.look3.t > a.look3.state.dur && a.look3.state.dur > 0.0 { a.look3.t = a.look3.state.dur - 0.04 }
+    if !a.look3.t_set { a.look3.t = std.num.min<f64>(a.look3.state.dur * 0.5, 2.0); a.look3.t_set = true }
+    if a.look3.out {
+        let text = l3_read("$at/out.json")
+        let s = try { std.json.decode_bytes<L3Said>(std.bytes.of_str(text).view_of())? } catch { _ => return }
+        if s.n != a.look3.ask.n { return }
+        let pressed = s.press != a.look3.said.press
+        let drawn = s.ms != a.look3.said.ms || a.look3.said.n == 0
+        a.look3.said = s
+        a.look3.out = false
+        if drawn { a.look3.load = if a.look3.said.plain { 3 } else { 2 } }
+        if pressed { l3_hit(mut a) }
+        a.dirty = true
+    }
+    if !a.look3.opened { return }
+    if a.look3.rev != a.doc.rev { a.look3.rev = a.doc.rev; let l = l3_lines(a.doc, a.look3.name); if l != a.look3.lines { a.look3.lines = l; a.look3.changed_at = a.now } }
+    // Few samples while something changes, more once it rests.
+    let rest = a.now > a.look3.changed_at + 350000000 && a.look3.drag.kind != "orbit" && a.look3.drag.kind != "carry"
+    let old = a.look3.ask.clone()
+    let want = L3Ask { n: old.n + 1, t: a.look3.t, spp: if rest { 28 } else { 5 }, look: a.look3.lines.clone(), press: a.look3.press, x: a.look3.press_x, y: a.look3.press_y }
+    if a.look3.compare && a.look3.old_t != a.look3.t && old.plain == false && old.t == want.t && old.look == want.look { want.plain = true; want.spp = 28; a.look3.old_t = a.look3.t }
+    else if old.n > 0 && !old.plain && want.t == old.t && want.look == old.look && want.press == old.press && (want.spp == old.spp || old.spp == 28) { return }
+    if !l3_write("$at/ask.json", std.json.encode(want)) { a.warn("The 3D shot can not be drawn: the project folder can not be written."); return }
+    a.look3.ask = want
+    a.look3.out = true
+}
+/// Puts new pictures in the window, which only the main loop has. Call it once on every turn, before the frame is drawn.
+pub fn look3_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs } {
+    if a.look3.load == 0 || !a.look3.opened { return }
+    let which = a.look3.load
+    a.look3.load = 0
+    let at = l3_dir(a.look3.dir, a.look3.name)
+    let (w, h) = if which == 1 { (a.look3.pic_w, a.look3.pic_h) } else { (a.look3.state.w, a.look3.state.h) }
+    let b = try { std.sys.Fs.read("$at/${if which == 1 { "still" } else if which == 2 { "out" } else { "plain" }}.bgra")? } catch { _ => return }
+    if b.len() != w * h * 4 || w == 0 { return }
+    if ui.ExternalSlot.new(if which == 3 { L3_OLD } else { L3_PIC }) is .Some(slot) {
+        if sh.upload_external(slot, b.view_of(), w, h, ui.PixelOrder.Bgra8) { if which == 3 { a.look3.has_old = true } else { a.look3.has_pic = true; a.look3.pic_w = w; a.look3.pic_h = h } }
+    }
+    a.dirty = true
+}
+/// Runs on every turn of the main loop.
+pub fn tick_look3(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    // Another video was opened: the shot of the last one is let go.
+    if !a.look3.name.is_empty() && a.look3.dir != a.dir { let old = "3d:${a.look3.name}"; l3_stop(mut a, old); a.look3 = Look3 {} }
+    // An open shot holds up to a few GB, so it does not outlast the person's interest for long.
+    if !a.look3.opened && !a.look3.name.is_empty() && a.now > a.look3.left_at + 60000000000 { let old = "3d:${a.look3.name}"; l3_stop(mut a, old); a.look3 = Look3 {} }
+    if a.look3.drag.fresh { l3_follow(mut a); a.dirty = true }
+    // A drag held still for a while is still the same undo step.
+    if a.look3.drag.moved && a.doc.group == "look3.drag.${a.look3.steps}" { a.doc.touched = a.now }
+    if !a.look3.name.is_empty() && a.look3.job > 0 { l3_talk(mut a) }
+    if a.look3.opened && a.look3.job > 0 && a.l3_live_now() && !a.l3_running() { 
+        a.look3.state.step = "failed"
+        let job = a.job("3d:${a.look3.name}")
+        a.look3.state.note = if job is .Some(j) { if j.state == "failed" && !j.line.is_empty() { j.line } else { "The 3D shot stopped. Try again." } } else { "The 3D shot stopped. Try again." }
+        a.dirty = true
+    }
+}
+fn l3_list_nums(arg: str) -> Vec<f64> { let out: Vec<f64> = []; for p in arg.split("|") { out.push(std.num.parse_f64(p) ?? 0.0) }; out }
+/// `look3.open NAME` (or nothing, for the picked scene), `look3.close`, `look3.make`, `look3.set FIELD|VALUE`, …
+pub fn do_look3(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let n = l3_list_nums(arg)
+    match what {
+        "open" => l3_open_now(mut a, arg)
+        "close" => { a.look3.opened = false; a.look3.left_at = a.now; a.look3.compare = false; a.look3.drag = L3Drag {}; if !a.look3.lines.is_empty() && l3_late(a) { a.say("Your 3D changes are saved. Press Use in the video to put them in the finished clip.") } }
+        "again" => { let name = a.look3.name.clone(); l3_launch(mut a, name) }
+        "moment" => { a.look3.t = n[0]; a.look3.changed_at = a.now }
+        "compare" => { a.look3.compare = !a.look3.compare; a.look3.old_t = -1.0; a.look3.split = 0.5; a.look3.drag = L3Drag {} }
+        "pick" => if arg == "none" { a.look3.sel = [] } else { l3_choose(mut a, n[0].to_i64(), n.len() > 1 && n[1] > 0.0) }
+        "down" => if n.len() > 2 && a.l3_live_now() { l3_down(mut a, n[0], n[1], n[2] > 0.0) }
+        "move" => if n.len() > 1 && !a.look3.drag.kind.is_empty() { a.look3.drag.x = n[0]; a.look3.drag.y = n[1]; a.look3.drag.fresh = true }
+        "up" => {
+            if a.look3.drag.fresh { l3_follow(mut a) }
+            let d = a.look3.drag.clone()
+            let point = d.kind == "wait" || d.kind == "orbit" || d.kind == "slide" || d.kind == "carry"
+            if point && !d.moved && a.look3.press > 0 {
+                // A press that did not move is a click. The answer may still be on its way.
+                a.look3.drag = L3Drag { kind: "click", more: d.more }
+                if a.look3.said.press == a.look3.press { l3_hit(mut a) }
+            } else { a.look3.drag = L3Drag {} }
+            a.doc.group = ""
+        }
+        "wheel" => { let e = a.l3_edit(L3_CAMERA); let far = std.num.clamp<f64>(a.doc.num("$e/distance", 1.0) * std.f64.exp(n[0] * 0.004), 0.15, 6.0); l3_camera_to(mut a, [("distance", far)], "wheel") }
+        "key" => { let e = a.l3_edit(L3_CAMERA); let (o, t) = (a.doc.num("$e/orbit", 0.0), a.doc.num("$e/tilt", 0.0)); if n.len() > 1 { l3_camera_to(mut a, [("orbit", l3_wrap(o + n[0] * 3.0)), ("tilt", std.num.clamp<f64>(t + n[1] * 3.0, -80.0, 80.0))], "key") } }
+        "plan" => if n.len() > 2 { l3_plan_drag(mut a, n[0], n[1], n[2] > 0.0) }
+        "set" => { let at = try { std.text.find(arg, "|")? } catch { _ => return false }; let f: str = arg[0..at].clone(); l3_field(mut a, f, n[1]) }
+        "material" => l3_material(mut a, arg)
+        "colour" => l3_change(mut a, [("color", json_text(arg))], "colour")
+        "light" => l3_change(mut a, [("off", std.json.Value.Bool { value: arg == "off" })], "")
+        "step" => if n.len() > 2 { l3_step_by(mut a, (n[0], n[1], n[2])) }
+        "reset" => { let all: Vec<str> = []; for s in a.look3.sel { all.push(a.l3_edit(s)) }; stage_drop(mut a, all) }
+        "reset_all" => { let e = "looks/${a.look3.name}"; stage_drop(mut a, [e]); a.look3.compare = false; a.say("The 3D shot is back to how its script draws it. Undo brings your changes back.") }
+        "make" => {
+            let name = a.look3.name.clone()
+            let args: Vec<str> = ["clip", name.clone()]
+            if arg == "draft" { args.push("--draft") }
+            a.start_job("clip:$name", if arg == "draft" { "Making a draft of the 3D shot" } else { "Making the 3D shot" }, args)
+            a.say(if arg == "draft" { "Making a draft: half the size and 15 pictures a second, to judge the movement. Press Use in the video for the full picture." } else { "Making the clip in full quality. You can go on working while it is drawn." })
+        }
+        "fix" => { a.stage.ask = "The 3D shot clips/${a.look3.name}.blood does not open: ${a.look3.state.note.replace("\n", " ")} Find the cause, fix it, and check it with ./studio clip-check ${a.look3.name}."; a.say("Sent to Claude. Watch the terminal on the right.") }
+        _ => return false
+    }
+    true
+}
+/// Whether the clip in the video was made without the newest changes.
+fn l3_late(a: App) -> bool needs { std.sys.Fs } { l3_read("${a.dir}/.studio/masters/${a.look3.name}.look") != l3_lines(a.doc, a.look3.name) }
+fn l3_field(mut a: App, field: str, v: f64) {
+    if a.look3.sel.is_empty() { return }
+    if field == "hue" || field == "rich" || field == "bright" {
+        let g = a.l3_thing(a.look3.sel[0]) ?? { return }
+        let c = side_hsv(side_hex(a.l3_colour(g)) ?? 0xffffffu32)
+        let hue = if c.s > 0.02 { c.h } else { a.look3.hue }
+        let to = match field { "hue" => side_rgb(v, std.num.max<f64>(c.s, 0.15), c.v), "rich" => side_rgb(hue, v, c.v), _ => side_rgb(hue, c.s, v) }
+        a.look3.hue = if field == "hue" { v } else { hue }
+        l3_change(mut a, [("color", json_text(side_hex_text(to)))], "colour")
+        return
+    }
+    l3_change(mut a, [(field.clone(), l3_json(v))], "set.$field")
+}
+/// One step of the Move buttons: a twelfth of the picture's height, seen from the camera.
+fn l3_step_by(mut a: App, by: (f64, f64, f64)) {
+    let eye = a.l3_eye()
+    let g = a.l3_thing(if a.look3.sel.is_empty() { -9 } else { a.look3.sel[0] }) ?? { return }
+    let one = l3_dot(l3_sub(a.l3_where(g, l3_middle(g.box)), eye.eye), eye.fwd) * eye.k * 2.0 / 24.0
+    let level = l3_unit((-eye.fwd.0, 0.0, -eye.fwd.2))
+    let go = l3_mul(l3_add(l3_add(l3_mul(eye.right, by.0), (0.0, by.1, 0.0)), l3_mul(level, by.2)), one)
+    let all: Vec<(str, std.json.Value)> = []
+    for s in a.look3.sel { if a.l3_thing(s) is .Some(t) { l3_known(a, t, mut all); let e = a.l3_edit(s); all.push(("$e/move", l3_triple(l3_add(l3_nums(a.doc, "$e/move"), go)))) } }
+    a.doc.set_all(all, "look3.step", a.now)
+}

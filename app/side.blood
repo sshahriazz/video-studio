@@ -1,0 +1,1201 @@
+/// The left panel: the brief, the picked scene, the picked element, the brand with its fonts, and sound.
+///
+/// Everything shown comes from the document. `Side` keeps only what belongs to the panel itself: what is folded open,
+/// the text box being typed in, the colour picker, and what was found in the project's folders.
+namespace studio
+
+/// A picture, video, sound or font of the open project. `path` is relative to the project.
+pub struct SideFile { path: str, name: str, kind: str, len: u64 = 0, thumb: str = "", pic: ui.ImageId = ui.ImageId.none()
+    /// It was the same size at the last look, so nobody is still copying it; and its small picture was asked for.
+    calm: bool = false, tried: bool = false }
+/// A font the video can use. `path` is what the document stores: a built-in name, or `assets/fonts/X.ttf`.
+/// `letters` are the runs of characters it can draw, from its `cmap`; empty when it could not be read.
+pub struct SideFont { path: str, name: str, built_in: bool, letters: Vec<(u32, u32)> = [], len: u64 = 0, lacks: str = "" }
+
+pub struct Side {
+    opened: bool = false
+    /// Text for Claude. The main loop types it into the terminal and clears it.
+    ask: str = ""
+    /// Sections the person opened or closed against their usual state.
+    folds: Vec<str> = []
+    /// The list of choices that is open, and the colour whose picker is open, by document path.
+    list: str = "", picker: str = ""
+    /// Kept while the picker is open: a grey has no hue of its own to come back to.
+    hue: f64 = 0.0
+    /// A colour being typed, until it is a whole one.
+    draft_path: str = "", draft: str = ""
+    files: Vec<SideFile> = [], fonts: Vec<SideFont> = []
+    /// The folder and time of the last look for files, and the document the letters were checked against.
+    seen_dir: str = "", seen_at: u64 = 0, checked: u64 = 0, stale: bool = false
+    /// Small pictures no file shows any more, to be given back to the window, and when to look for new ones again.
+    gone: Vec<ui.ImageId> = [], thumbs_at: u64 = 0
+    /// The program that is making small pictures. There is never a second one. 0 when none runs.
+    maker: u32 = 0u32
+    /// The 3D shot behind the picked scene's clip, and the scene and document it was looked up for.
+    shot: str = "", shot_of: str = ""
+    /// The text box with the keyboard, by document path, with its caret and selection in bytes.
+    edit: str = "", caret: u64 = 0, anchor: u64 = 0, marked: str = ""
+    /// The document while "before" is shown; empty otherwise. `kept_rev` is the revision that shows it.
+    kept: str = "", kept_rev: u64 = 0, kept_dirty: bool = false
+}
+
+// ---------- small helpers
+
+const SIDE_PAD: f32 = 22.0
+fn App.side_w(a: App) -> f32 { a.left_w - 2.0 * SIDE_PAD }
+fn side_has(all: Vec<str>, x: str) -> bool { for y in all { if y == x { return true } }; false }
+fn side_leaf(path: str) -> str { let at = path.len(); while at > 0 && path.byte(at - 1) != 47u8 { at -= 1 }; path[at..path.len()].clone() }
+fn side_ext(path: str) -> str { let at = path.len(); while at > 0 && path.byte(at - 1) != 46u8 { at -= 1 }; if at == 0 { "" } else { std.text.lower(path[at..path.len()]) } }
+/// `a|b|c` as its parts.
+fn side_split(s: str) -> Vec<str> { let out: Vec<str> = []; for p in s.split("|") { out.push(p.clone()) }; out }
+fn side_num(s: str) -> f64 { std.num.parse_f64(s) ?? 0.0 }
+fn side_kind_of(path: str) -> str {
+    let e = side_ext(path)
+    if e == "png" || e == "jpg" || e == "jpeg" || e == "webp" || e == "heic" || e == "gif" || e == "tiff" { return "picture" }
+    if e == "mp4" || e == "mov" || e == "m4v" || e == "webm" { return "video" }
+    if e == "wav" || e == "mp3" || e == "m4a" || e == "aac" || e == "aiff" || e == "ogg" || e == "flac" { return "sound" }
+    if e == "ttf" || e == "otf" { return "font" }
+    ""
+}
+/// `title` reads `Title`.
+fn side_title(s: str) -> str { if s.is_empty() { return "" }; let b = s.byte(0); if b >= 97u8 && b <= 122u8 { "${std.text.from_scalar(b.to_u32() - 32u32)}${s[1..s.len()]}" } else { s.clone() } }
+/// What an element is called in plain words.
+fn side_name(key: str) -> str {
+    if key == "media" { return "Picture" }
+    if key == "logo" { return "Logo" }
+    if key == "captions" { return "Captions" }
+    if key.starts_with("items.") { return "Point ${(side_num(key[6..key.len()]) + 1.0).to_u64()}" }
+    if key.starts_with("text.") { return side_title(key[5..key.len()].clone()) }
+    side_title(key)
+}
+fn App.side_span(a: App) -> Option<Span> { for s in a.film.spans { if s.id == a.scene { return .Some(s.clone()) } }; .None }
+/// `text`, `picture` or `panel`: what the engine says, or what the name says before the first picture is drawn.
+fn App.side_kind(a: App) -> str {
+    for s in a.film.seen { if s.scene == a.scene && s.key == a.key { return s.kind.clone() } }
+    if a.key == "media" || a.key == "logo" { "picture" } else { "text" }
+}
+fn App.side_full(a: App) -> bool {
+    for s in a.film.seen { if s.scene == a.scene && s.key == a.key { return s.full } }
+    a.key == "media"
+}
+/// Whether something is painted behind the element, so that its colour and corners can be changed. The built-in layouts
+/// are known; a layout made for this video may paint one behind anything.
+fn App.side_backed(a: App) -> bool {
+    if a.key == "captions" || a.key == "text.button" || a.key.starts_with("items.") { return true }
+    if a.key == "text.stars" { return false }
+    if a.side_kind() == "panel" || side_fields(a.doc.text(a.of_scene("layout"))).is_empty() { return true }
+    (a.key == "text.price" || a.key == "text.note") && !a.doc.text(a.of_scene("media")).is_empty()
+}
+fn App.side_place(a: App, field: str) -> str { if a.key == "captions" { "captions/place/captions/$field" } else { "scenes/${a.scene}/place/${a.key}/$field" } }
+/// Several places taken out as one undo step.
+fn side_drop_all(mut d: Doc, paths: Vec<str>, now: u64) {
+    let some = false
+    for p in paths { if d.has(p) { some = true } }
+    if !some { return }
+    d.step("", now)
+    for p in paths { if d.has(p) { d.root = with(d.root, parts_of(p), 0, .None) } }
+    d.rev += 1
+}
+
+/// On or off, in line with the rows around it.
+fn side_switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) {
+    let k = look()
+    v.stack(key, ui.Box { h: .Fixed { pt: 24.0 } }) { mut v =>
+        let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+        v.button_box("hit", label, .Fill, .Fill, hit, msg.clone())
+        v.describe_switch(on)
+        v.row("show", ui.Box.fill()) { mut v =>
+            v.decorative()
+            v.row("in", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                small(mut v, "l", label)
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { k.accent } else { k.line }), pad: ui.Insets { left: if on { 16.0 } else { 2.0 }, top: 2.0, right: 2.0, bottom: 2.0 } })
+                v.row("track", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 20.0 }, style: track }) { mut v =>
+                    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0xffffffu32)), shadow_blur: 2.0, shadow_dy: 0.5, shadow_alpha: 0.25 })
+                    v.rect("knob", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: knob })
+                }
+            }
+        }
+    }
+}
+fn side_flag(a: App, mut v: ui.View<Msg>, path: str, label: str, other: bool) { let on = a.doc.flag(path, other); side_switch(mut v, path, label, on, Msg.Flag { path: path.clone(), on: !on }) }
+
+// ---------- colour
+
+fn side_hex(text: str) -> Option<u32> {
+    let s = if text.starts_with("#") { text[1..text.len()].clone() } else { text.clone() }
+    if s.len() != 6 && s.len() != 3 { return .None }
+    let n: u32 = 0u32
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let d: u32 = if b >= 48u8 && b <= 57u8 { (b - 48u8).to_u32() } else if b >= 97u8 && b <= 102u8 { (b - 87u8).to_u32() } else if b >= 65u8 && b <= 70u8 { (b - 55u8).to_u32() } else { return .None }
+        n = n * 16u32 + d
+        if s.len() == 3 { n = n * 16u32 + d }
+    }
+    .Some(n)
+}
+fn side_hex_text(n: u32) -> str {
+    let out = "#"
+    let digits = "0123456789abcdef"
+    for i in 0..6u64 { let k = ((n >> (20u32 - i.to_u32() * 4u32)) & 15u32).to_u64(); out.push(digits[k..k + 1]) }
+    out
+}
+/// Hue in degrees, saturation and value from 0 to 1.
+struct SideHsv { h: f64, s: f64, v: f64 }
+fn side_hsv(n: u32) -> SideHsv {
+    let (r, g, b): (f64, f64, f64) = (((n >> 16u32) & 255u32).to_f64() / 255.0, ((n >> 8u32) & 255u32).to_f64() / 255.0, (n & 255u32).to_f64() / 255.0)
+    let hi = std.num.max<f64>(r, std.num.max<f64>(g, b))
+    let lo = std.num.min<f64>(r, std.num.min<f64>(g, b))
+    let d = hi - lo
+    if d <= 0.0 { return SideHsv { h: 0.0, s: 0.0, v: hi } }
+    let h = if hi == r { (g - b) / d } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 }
+    SideHsv { h: if h < 0.0 { h * 60.0 + 360.0 } else { h * 60.0 }, s: d / hi, v: hi }
+}
+fn side_rgb(h: f64, s: f64, v: f64) -> u32 {
+    let at = (if h >= 360.0 { h - 360.0 } else { h }) / 60.0
+    let sector = std.f64.floor(at)
+    let f = at - sector
+    let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)))
+    let (r, g, b): (f64, f64, f64) = if sector < 1.0 { (v, t, p) } else if sector < 2.0 { (q, v, p) } else if sector < 3.0 { (p, v, t) } else if sector < 4.0 { (p, q, v) } else if sector < 5.0 { (t, p, v) } else { (v, p, q) }
+    (side_byte(r) << 16u32) | (side_byte(g) << 8u32) | side_byte(b)
+}
+fn side_byte(x: f64) -> u32 { (std.num.clamp<f64>(x, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+// ---------- building blocks
+
+/// A section with a title that folds. `open` is how it starts.
+fn side_section(a: App, mut v: ui.View<Msg>, name: str, title: str, open: bool, body: |mut ui.View<Msg>| -> ()) {
+    let shown = side_has(a.side.folds, name) != open
+    let k = look()
+    v.col(name, ui.Box { gap: 12.0 }) { mut v =>
+        let st = v.style(ui.Style { radius: 6.0, color: .Some(k.ink), hover_bg: .Some(k.chrome) })
+        v.row("head", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, style: st }) { mut v =>
+            v.on_click(act("side.fold", name))
+            let ink = v.style(ui.Style { color: .Some(k.soft) })
+            v.icon_styled("arrow", if shown { "chevron.down" } else { "chevron.right" }, ui.Size { w: 12.0, h: 12.0 }, ui.IconSpec { pt_size: 9.0, weight: 2u8 }, ink)
+            head(mut v, "t", title)
+        }
+        if shown { v.col("body", ui.Box { gap: 14.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 8.0 } }) { mut v => body(mut v) } }
+    }
+    let line = v.style(ui.Style { bg: .Some(k.line) })
+    v.rect("${name}-end", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+}
+/// What can be picked: what is stored, what it is called, and a word about it.
+struct SideChoice { value: str, name: str, note: str = "" }
+/// One of many choices. The list opens under the row, so nothing covers the picture.
+fn side_pick(a: App, mut v: ui.View<Msg>, path: str, label: str, now: str, all: Vec<SideChoice>) {
+    let k = look()
+    let open = a.side.list == path
+    let shown = ""
+    for c in all { if c.value == now { shown = c.name.clone() } }
+    if shown.is_empty() { shown = side_leaf(now) }
+    v.col(path, ui.Box { gap: 4.0 }) { mut v =>
+        small(mut v, "l", label)
+        let st = v.style(ui.Style { bg: .Some(k.field), hover_bg: .Some(k.chrome), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+        v.row("now", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, style: st }) { mut v =>
+            v.on_click(act("side.list", path))
+            v.describe(0u8, label)
+            plain(mut v, "n", shown)
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            v.icon("arrow", if open { "chevron.up" } else { "chevron.down" }, ui.Size { w: 12.0, h: 12.0 }, ui.IconSpec { pt_size: 9.0, weight: 2u8 })
+        }
+        if open {
+            let box_ = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(4.0, 4.0) })
+            v.col("all", ui.Box { style: box_ }) { mut v =>
+                for i in 0..all.len() {
+                    let on = all[i].value == now
+                    let row = v.style(ui.Style { bg: if on { .Some(k.tint) } else { .None }, hover_bg: .Some(if on { k.tint } else { k.chrome }), radius: 4.0, pad: ui.Insets.xy(7.0, 5.0) })
+                    v.col_ix(i, ui.Box { gap: 2.0, style: row }) { mut v =>
+                        v.on_click(act("side.choose", "$path|${all[i].value}"))
+                        plain(mut v, "n", all[i].name)
+                        if !all[i].note.is_empty() { small(mut v, "w", all[i].note) }
+                    }
+                }
+            }
+        }
+    }
+}
+/// A colour: a swatch that opens the picker, and its hex. `other` is what shows when none is set.
+fn side_colour(a: App, mut v: ui.View<Msg>, path: str, label: str, other: str) {
+    let k = look()
+    let own = a.doc.text(path)
+    let hex = if own.is_empty() { other.clone() } else { own.clone() }
+    let open = a.side.picker == path
+    v.col(path, ui.Box { gap: 8.0 }) { mut v =>
+        v.row("row", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0 }) { mut v =>
+            let chip = v.style(ui.Style { bg: .Some(if side_hex(hex) is .Some(n) { rgb(n) } else { k.chrome }), border: .Some(if open { k.accent } else { k.line }), border_w: if open { 2.0 } else { 1.0 }, radius: 6.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+            v.stack("chip-at", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 24.0 } }) { mut v =>
+                v.button_box("chip", "$label, choose a colour", .Fill, .Fill, chip, act("side.picker", path))
+                // No colour of its own yet, which must not look like grey.
+                if hex.is_empty() { v.col("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); let ink = v.style(ui.Style { color: .Some(k.soft) }); v.icon_styled("i", "paintpalette", ui.Size { w: 16.0, h: 16.0 }, ui.IconSpec { pt_size: 12.0 }, ink) } }
+            }
+            plain(mut v, "l", label)
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            if !own.is_empty() && other.is_empty() { push_button(mut v, "r", "Reset", .Ghost, act("doc.drop", path)) }
+            let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(if hex.is_empty() && a.side.draft_path != path { k.soft } else { k.ink }), pad: ui.Insets.xy(8.0, 0.0) })
+            let typed = if a.side.draft_path == path { a.side.draft.clone() } else { hex.clone() }
+            v.field("hex", if hex.is_empty() { "As designed" } else { "$label as hex" }, typed, ui.FieldSpec { w: .Fixed { pt: 88.0 }, h: .Fixed { pt: 26.0 }, font: .Some(ui.Font.sized(12.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("side.hex", "$path|$s") })
+        }
+        if open {
+            let n = side_hex(hex) ?? 0xc8391au32
+            let c = side_hsv(n)
+            let hue = a.side.hue
+            let w = a.side_w()
+            let hue_msg = path.clone()
+            side_field(mut v, path, w, hue, c)
+            v.stack("hue", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 18.0 } }) { mut v =>
+                v.col("bar", ui.Box { pad: ui.Insets.xy(0.0, 3.0) }) { mut v => v.row("cells", ui.Box {}) { mut v => for i in 0..12u64 { side_blend(mut v, i, w / 12.0, 12.0, side_rgb(i.to_f64() * 30.0, 1.0, 1.0), side_rgb((i + 1).to_f64() * 30.0, 1.0, 1.0)) } } }
+                side_knob(mut v, (hue / 360.0).to_f32() * w, 9.0, w, 18.0, rgb(side_rgb(hue, 1.0, 1.0)))
+                let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+                v.button_box("grab", "Hue", .Fill, .Fill, hit, act("side.hue", "$hue_msg|${if hue >= 350.0 { 0.0 } else { hue + 10.0 }}"))
+                v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                    if ev.kind is .Cancel { return .None }
+                    let x = std.num.clamp<f32>((ev.x - ev.rect.x) / ev.rect.w, 0.0, 1.0)
+                    .Some(act("side.hue", "$hue_msg|${x.to_f64() * 359.9}"))
+                })
+            }
+            let brand = ["brand/background", "brand/text", "brand/accent"]
+            let names = ["Background", "Text", "Accent"]
+            v.row("brand", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                small(mut v, "l", "Brand")
+                for i in 0..3u64 {
+                    let own = a.doc.text(brand[i])
+                    if side_hex(own) is .Some(m) {
+                        let st = v.style(ui.Style { bg: .Some(rgb(m)), border: .Some(k.line), border_w: 1.0, radius: 5.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+                        v.button_box(names[i], "Use the brand's ${names[i]} colour", .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, act("side.hex", "$path|$own"))
+                    }
+                }
+                for x in ["#ffffff", "#111111"] {
+                    let st = v.style(ui.Style { bg: .Some(rgb(side_hex(x) ?? 0u32)), border: .Some(k.line), border_w: 1.0, radius: 5.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+                    v.button_box(x, if x == "#ffffff" { "Use white" } else { "Use black" }, .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, act("side.hex", "$path|$x"))
+                }
+            }
+        }
+    }
+}
+/// The round handle of the picker, centred on a point of a box `w` by `h`.
+fn side_knob(mut v: ui.View<Msg>, x: f32, y: f32, w: f32, h: f32, fill: ui.Color) {
+    let left = std.num.clamp<f32>(x - 7.0, 0.0, w - 14.0)
+    let top = std.num.clamp<f32>(y - 7.0, 0.0, h - 14.0)
+    v.col("knob-at", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(fill), border: .Some(rgb(0xffffffu32)), border_w: 2.0, corners: .Circle, shadow_blur: 3.0, shadow_dy: 0.5, shadow_alpha: 0.5 })
+        v.rect("knob", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: st })
+    }
+}
+/// One short stretch from one colour to the next.
+fn side_blend(mut v: ui.View<Msg>, i: u64, w: f32, h: f32, from: u32, to: u32) {
+    let st = v.style(ui.Style { gradient: .Some(ui.Gradient { from: rgb(from), to: rgb(to) }) })
+    v.col_ix(i, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: st }) { mut _v => }
+}
+fn side_tint(path: str, hue: f64, s: f64, v: f64) -> Msg { Msg.Text { path: path.clone(), v: side_hex_text(side_rgb(hue, std.num.clamp<f64>(s, 0.0, 1.0), std.num.clamp<f64>(v, 0.0, 1.0))) } }
+/// The square of the picker: saturation across, brightness up.
+fn side_field(mut v: ui.View<Msg>, path: str, w: f32, hue: f64, c: SideHsv) {
+    let h: f32 = 128.0
+    v.stack("field", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+        // Gradients are mixed in linear light, which is too pale in the middle, so each row is a few short ones.
+        v.col("paint", ui.Box {}) { mut v =>
+            for j in 0..64u64 {
+                v.row_ix(j, ui.Box {}) { mut v =>
+                    let b = 1.0 - (j.to_f64() + 0.5) / 64.0
+                    for i in 0..4u64 { side_blend(mut v, i, w / 4.0, h / 64.0, side_rgb(hue, i.to_f64() / 4.0, b), side_rgb(hue, (i + 1).to_f64() / 4.0, b)) }
+                }
+            }
+        }
+        side_knob(mut v, c.s.to_f32() * w, (1.0 - c.v).to_f32() * h, w, h, rgb(side_rgb(hue, c.s, c.v)))
+        let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+        v.button_box("grab", "Strength and brightness", .Fill, .Fill, hit, Msg.None)
+        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+            if ev.kind is .Cancel { return .None }
+            let x = std.num.clamp<f32>((ev.x - ev.rect.x) / ev.rect.w, 0.0, 1.0)
+            let y = std.num.clamp<f32>((ev.y - ev.rect.y) / ev.rect.h, 0.0, 1.0)
+            .Some(Msg.Text { path: path.clone(), v: side_hex_text(side_rgb(hue, x.to_f64(), 1.0 - y.to_f64())) })
+        })
+        v.on_key(.Left, ui.Mods {}, side_tint(path, hue, c.s - 0.02, c.v))
+        v.on_key(.Right, ui.Mods {}, side_tint(path, hue, c.s + 0.02, c.v))
+        v.on_key(.Up, ui.Mods {}, side_tint(path, hue, c.s, c.v + 0.02))
+        v.on_key(.Down, ui.Mods {}, side_tint(path, hue, c.s, c.v - 0.02))
+    }
+}
+
+// ---------- a text box with several lines
+
+const SIDE_ROW: f32 = 18.0
+@derive(Copy) struct SideRow { from: u64, to: u64 }
+/// Where the text breaks. Widths are taken word by word, so letters that join keep their real width.
+fn side_rows(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> Vec<SideRow> {
+    let out: Vec<SideRow> = []
+    let (from, at, x): (u64, u64, f32) = (0, 0, 0.0)
+    while at < text.len() {
+        if text.byte(at) == 10u8 { out.push(SideRow { from, to: at }); at += 1; from = at; x = 0.0; continue }
+        let end = at
+        while end < text.len() && text.byte(end) != 32u8 && text.byte(end) != 10u8 { end += 1 }
+        while end < text.len() && text.byte(end) == 32u8 { end += 1 }
+        let wide = v.measure_text(text[at..end], font)
+        if x + wide > w + 4.0 && at > from { out.push(SideRow { from, to: at }); from = at; x = 0.0 }
+        if wide > w {
+            // A word longer than the box breaks where it has to.
+            while at < end {
+                let next = std.text.next_grapheme(text, at)
+                let one = v.measure_text(text[at..next], font)
+                if x + one > w && at > from { out.push(SideRow { from, to: at }); from = at; x = 0.0 }
+                x += one
+                at = next
+            }
+        } else { x += wide; at = end }
+    }
+    out.push(SideRow { from, to: text.len() })
+    out
+}
+/// Where the letters of a row begin, for finding the one under the pointer.
+fn side_stops(mut v: ui.View<Msg>, text: str, row: SideRow, font: ui.Font) -> Vec<(u64, f32)> {
+    let out: Vec<(u64, f32)> = [(row.from, 0.0)]
+    let at = row.from
+    while at < row.to { at = std.text.next_grapheme(text, at); out.push((at, v.measure_text(text[row.from..at], font))) }
+    out
+}
+fn side_nearest(stops: Vec<(u64, f32)>, x: f32) -> u64 {
+    let best = stops[0]
+    for s in stops { let (d, e) = (std.f32.abs(s.1 - x), std.f32.abs(best.1 - x)); if d < e { best = s } }
+    best.0
+}
+fn side_row_at(rows: Vec<SideRow>, c: u64) -> u64 { let at: u64 = 0; for i in 0..rows.len() { if c >= rows[i].from { at = i } }; at }
+/// The place in row `to` right above or below a place in row `from`.
+fn side_beside(stops: Vec<Vec<(u64, f32)>>, from: u64, to: u64, c: u64) -> u64 { let x: f32 = 0.0; for s in stops[from] { if s.0 == c { x = s.1 } }; side_nearest(stops[to], x) }
+/// A text box tied to the document that wraps and grows. `least` is how many lines it shows when empty.
+fn side_box(a: App, mut v: ui.View<Msg>, path: str, label: str, hint: str, least: u64) {
+    let k = look()
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    let own = a.doc.text(path)
+    let live = a.side.edit == path
+    let caret = std.num.min<u64>(a.side.caret, own.len())
+    let anchor = std.num.min<u64>(a.side.anchor, own.len())
+    // Letters still being composed show at the caret but are not in the document yet.
+    let text = if live && !a.side.marked.is_empty() { "${own[0..caret]}${a.side.marked}${own[caret..own.len()]}" } else { own.clone() }
+    let shown_caret = if live { caret + a.side.marked.len() } else { caret }
+    let w = a.side_w() - 20.0
+    v.col(path, ui.Box { gap: 4.0 }) { mut v =>
+        if !label.is_empty() { small(mut v, "l", label) }
+        let rows = side_rows(mut v, text, font, w)
+        let n = std.num.max<u64>(rows.len(), least)
+        let high = n.to_f32() * SIDE_ROW + 14.0
+        let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(if live { k.accent } else { k.line }), border_w: 1.0, radius: 6.0, clip_children: true })
+        v.stack("box", ui.Box { h: .Fixed { pt: high }, style: st }) { mut v =>
+            v.col("rows", ui.Box { pad: ui.Insets.xy(9.0, 6.0) }) { mut v =>
+                v.decorative()
+                if text.is_empty() {
+                    let ink = v.style(ui.Style { color: .Some(k.soft), font })
+                    v.text("hint", hint, ink)
+                }
+                let (lo, hi) = if caret < anchor { (caret, anchor) } else { (anchor, caret) }
+                for i in 0..rows.len() {
+                    let row = rows[i]
+                    if text.is_empty() { break }
+                    v.stack_ix(i, ui.Box { h: .Fixed { pt: SIDE_ROW } }) { mut v =>
+                        if live && lo < hi && lo < row.to + 1 && hi > row.from {
+                            let l = v.measure_text(text[row.from..std.num.max<u64>(lo, row.from)], font)
+                            let r = if hi > row.to { v.measure_text(text[row.from..row.to], font) + 4.0 } else { v.measure_text(text[row.from..hi], font) }
+                            let mark = v.style(ui.Style { bg: .Some(k.tint), radius: 2.0 })
+                            v.col("sel-at", ui.Box { h: .Fill, pad: ui.Insets { left: l, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("sel", ui.Box { w: .Fixed { pt: std.num.max<f32>(r - l, 1.0) }, h: .Fill, style: mark }) }
+                        }
+                        let ink = v.style(ui.Style { color: .Some(k.ink), font })
+                        v.text_box("t", text[row.from..row.to], .Fixed { pt: w + 40.0 }, .Fixed { pt: SIDE_ROW }, ink)
+                    }
+                }
+            }
+            if live {
+                let at = side_row_at(rows, shown_caret)
+                let x = v.measure_text(text[rows[at].from..shown_caret], font) + 9.0
+                v.col("caret-at", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: 6.0 + at.to_f32() * SIDE_ROW + 1.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    let bar = v.style(ui.Style { bg: .Some(k.accent) })
+                    v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: SIDE_ROW - 2.0 }, style: bar })
+                }
+            }
+            let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+            v.button_box("type", if label.is_empty() { hint } else { label }, .Fill, .Fill, hit, Msg.None)
+            v.describe(0u8, own)
+            // Where every letter is takes a while to measure in a long text, and only an event needs it.
+            let stops: Vec<Vec<(u64, f32)>> = []
+            let asked = v.input_request is .Some(_)
+            for r in rows { stops.push(if asked { side_stops(mut v, text, r, font) } else { [(r.from, 0.0)] }) }
+            let (row_at, last) = (side_row_at(rows, caret), rows.len() - 1)
+            let (row_from, row_to) = (rows[row_at].from, rows[row_at].to)
+            let above = if row_at == 0 { 0 } else { side_beside(stops, row_at, row_at - 1, caret) }
+            let below = if row_at == last { own.len() } else { side_beside(stops, row_at, row_at + 1, caret) }
+            v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
+                let under = std.num.min<u64>(side_nearest(stops[std.num.clamp<f32>((e.y - 6.0) / SIDE_ROW, 0.0, last.to_f32()).to_u64()], e.x - 9.0), own.len())
+                match e.kind {
+                    .Down { clicks, .. } => {
+                        .Send(act("side.put", "$path|$under|${if clicks == 2u32 { "word" } else if clicks > 2u32 { "all" } else if e.mods.shift { "hold" } else { "" }}"))
+                    }
+                    .Move => if live && a.side.opened && under != caret { .Send(act("side.put", "$path|$under|hold")) } else { .Pass }
+                    .Up { .. } => .Send(act("side.lift", path))
+                    .Text { text } => .Send(act("side.type", "$path|$text"))
+                    .Composing { text, .. } => .Send(act("side.mark", "$path|$text"))
+                    .Focus => .Send(act("side.focus", path))
+                    .Blur => .Send(act("side.blur", path))
+                    .Key { key, .. } => {
+                        let hold = if e.mods.shift { "hold" } else { "" }
+                        match key {
+                            .Space => .Send(act("side.type", "$path| "))
+                            .Enter => .Send(act("side.type", "$path|\n"))
+                            .Up => .Send(act("side.put", "$path|${if e.mods.cmd { 0 } else { above }}|$hold"))
+                            .Down => .Send(act("side.put", "$path|${if e.mods.cmd { own.len() } else { below }}|$hold"))
+                            .Home => .Send(act("side.put", "$path|${row_from}|$hold"))
+                            .End => .Send(act("side.put", "$path|${row_to}|$hold"))
+                            .Left => .Send(if e.mods.cmd { act("side.put", "$path|${row_from}|$hold") } else { act("side.go", "$path|left|${if e.mods.opt { "word" } else { "" }}|$hold") })
+                            .Right => .Send(if e.mods.cmd { act("side.put", "$path|${row_to}|$hold") } else { act("side.go", "$path|right|${if e.mods.opt { "word" } else { "" }}|$hold") })
+                            .Backspace => .Send(act("side.cut", "$path|left|${if e.mods.opt { "word" } else if e.mods.cmd { "line" } else { "" }}"))
+                            .Delete => .Send(act("side.cut", "$path|right|${if e.mods.opt { "word" } else { "" }}"))
+                            .Char { ch } => if !e.mods.cmd { .Pass } else {
+                                if ch == 'a' { .Send(act("side.put", "$path|0|all")) } else if ch == 'c' { .Send(act("side.copy", path)) } else if ch == 'x' { .Send(act("side.copy", "$path|cut")) }
+                                else if ch == 'v' { .Send(act("side.paste", path)) } else if ch == 'z' { .Send(act(if e.mods.shift { "doc.redo" } else { "doc.undo" }, "")) } else { .Pass }
+                            }
+                            _ => .Pass
+                        }
+                    }
+                    _ => .Pass
+                }
+            })
+        }
+    }
+}
+
+// ---------- the panel
+
+const SIDE_TABS: [str; 5] = ["Brief", "Scene", "Element", "Brand", "Sound"]
+/// Draws this part. Never changes the app.
+pub fn view_side(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    v.row("tabs", ui.Box { h: .Fixed { pt: 44.0 }, align: .Center, gap: 2.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        for i in 0..5u64 {
+            let on = a.tab == i
+            let st = v.style(ui.Style { color: .Some(if on { k.accent } else { k.soft }), hover_color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), bg: if on { .Some(k.tint) } else { .Some(ui.Color.clear()) }, radius: 6.0, pad: ui.Insets.xy(8.0, 0.0) })
+            v.button_box(SIDE_TABS[i], SIDE_TABS[i], .Hug, .Fixed { pt: 28.0 }, st, act("app.tab", "$i"))
+        }
+    }
+    let line = v.style(ui.Style { bg: .Some(k.line) })
+    v.rect("under", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+    if a.tab == 4 { v.col("sound", ui.Box.fill()) { mut v => view_sound(a, mut v) }; return }
+    v.scroll("tab${a.tab}", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets { left: SIDE_PAD, top: 14.0, right: SIDE_PAD, bottom: 32.0 } }) { mut v =>
+        match a.tab { 0 => side_brief(a, mut v), 1 => side_scene(a, mut v), 2 => side_element(a, mut v), _ => side_brand(a, mut v) }
+    }
+}
+
+// ---------- brief
+
+fn side_brief(a: App, mut v: ui.View<Msg>) {
+    head(mut v, "h", "What is this video for?")
+    side_box(a, mut v, "brief", "", "Who is it for, what should they do, and what must it say? A few plain sentences are enough.", 7)
+    v.row("go", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        push_button(mut v, "write", "Write it with Claude", .Primary, act("side.write", ""))
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        push_button(mut v, "add", "Add files", .Secondary, act("side.add", ""))
+    }
+    side_section(a, mut v, "files", "Files in this video", true) { mut v =>
+        let some = false
+        for f in a.side.files { if f.kind != "font" { some = true } }
+        if some { side_files(a, mut v, "", "", "side.reveal") }
+        else { small(mut v, "none", "Nothing here yet. Add pictures, videos, a logo or music, and Claude can use them.") }
+    }
+}
+/// The project's files as small pictures, three across. `what` is told the path of the one clicked.
+fn side_files(a: App, mut v: ui.View<Msg>, kinds: str, now: str, what: str) {
+    let k = look()
+    let shown: Vec<u64> = []
+    for i in 0..a.side.files.len() { let f = a.side.files[i].kind.clone(); if f != "font" && (kinds.is_empty() || kinds.contains(f)) { shown.push(i) } }
+    let w = (a.side_w() - 16.0) / 3.0
+    let rows = (shown.len() + 2) / 3
+    for r in 0..rows {
+        v.row_at("files", r, ui.Box { gap: 8.0 }) { mut v =>
+            for c in 0..3u64 {
+                if r * 3 + c >= shown.len() { break }
+                let f = a.side.files[shown[r * 3 + c]].clone()
+                let on = f.path == now
+                let stem = side_short(f.name[0..f.name.len() - side_ext(f.name).len() - 1].clone(), 12)
+                v.col(f.path, ui.Box { w: .Fixed { pt: w }, gap: 3.0 }) { mut v =>
+                    v.on_click(act(what, f.path))
+                    v.describe(0u8, f.name)
+                    let st = v.style(ui.Style { bg: .Some(k.chrome), border: .Some(if on { k.accent } else { k.line }), border_w: if on { 2.0 } else { 1.0 }, radius: 6.0, clip_children: true })
+                    v.stack("pic", ui.Box { h: .Fixed { pt: w }, style: st }) { mut v =>
+                        if f.pic.is_none() {
+                            v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                                let ink = v.style(ui.Style { color: .Some(k.soft) })
+                                v.icon_styled("i", if f.kind == "sound" { "waveform" } else if f.kind == "video" { "film" } else { "photo" }, ui.Size { w: 26.0, h: 26.0 }, ui.IconSpec { pt_size: 20.0 }, ink)
+                            }
+                        } else {
+                            v.image("i", ui.Size { w, h: w }, f.pic)
+                            if f.kind == "video" {
+                                v.col("play", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(6.0, 5.0) }) { mut v =>
+                                    let ink = v.style(ui.Style { color: .Some(rgb(0xffffffu32)), shadow_blur: 2.0, shadow_alpha: 0.6 })
+                                    v.icon_styled("i", "play.fill", ui.Size { w: 13.0, h: 13.0 }, ui.IconSpec { pt_size: 11.0 }, ink)
+                                }
+                            }
+                        }
+                    }
+                    let st2 = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(11.0, ui.FACE_REGULAR) })
+                    v.text("n", stem, st2)
+                }
+            }
+        }
+    }
+}
+/// A long file name with its middle left out.
+fn side_short(s: str, most: u64) -> str {
+    if std.text.char_count(s) <= most { return s.clone() }
+    let head = std.text.floor_char_boundary(s, most / 2)
+    let tail = std.text.floor_char_boundary(s, s.len() - (most - most / 2 - 1))
+    "${s[0..head]}…${s[tail..s.len()]}"
+}
+
+// ---------- scene
+
+const SIDE_MOVES: [str; 6] = ["cut", "fade", "slide", "rise", "zoom", "wipe"]
+/// What each built-in layout has room for.
+fn side_fields(layout: str) -> Vec<str> {
+    if layout == "quote" { return ["quote", "author", "stars"] }
+    if layout == "offer" { return ["title", "price", "note"] }
+    if layout == "cta" { return ["title", "button", "contact"] }
+    if layout == "list" { return ["title"] }
+    if layout == "title" || layout == "media" { return ["title", "subtitle"] }
+    []
+}
+fn side_scene(a: App, mut v: ui.View<Msg>) {
+    if a.scene.is_empty() || !a.doc.has("scenes/${a.scene}") {
+        head(mut v, "h", "No scene picked")
+        small(mut v, "t", if a.doc.count("scenes") == 0 { "This video has no scenes yet. Write a brief and let Claude make them, or add one in the timeline." } else { "Click a scene in the timeline to change its words, picture and timing." })
+        return
+    }
+    let layout = a.doc.text(a.of_scene("layout"))
+    side_box(a, mut v, a.of_scene("say"), "What the voice says", "Leave empty for a scene without a voice.", 2)
+    let layouts: Vec<SideChoice> = [
+        SideChoice { value: "title", name: "Title", note: "Big words, with or without a picture" }, SideChoice { value: "media", name: "Full picture", note: "A picture or video with words on it" }
+        SideChoice { value: "list", name: "List", note: "Points that appear as they are said" }, SideChoice { value: "quote", name: "Quote", note: "What a customer said, with stars" }
+        SideChoice { value: "offer", name: "Offer", note: "A price that counts up" }, SideChoice { value: "cta", name: "Closing", note: "What to do next, with a button" }]
+    let known = false
+    for c in layouts { if c.value == layout { known = true } }
+    if !known { layouts.push(SideChoice { value: layout.clone(), name: side_title(layout), note: "Made for this video" }) }
+    side_pick(a, mut v, a.of_scene("layout"), "Layout", layout, layouts)
+    side_section(a, mut v, "words", "Words on screen", true) { mut v =>
+        let fields = side_fields(layout)
+        for x in a.doc.keys(a.of_scene("text")) { if !side_has(fields, x) { fields.push(x.clone()) } }
+        for x in fields { side_box(a, mut v, a.of_scene("text/$x"), side_title(x), "", 1) }
+        if layout == "list" || layout == "offer" || a.doc.count(a.of_scene("items")) > 0 { side_items(a, mut v) }
+    }
+    let media = a.doc.text(a.of_scene("media"))
+    let video = side_kind_of(media) == "video"
+    side_section(a, mut v, "picture", "Picture or video", true) { mut v =>
+        let none = v.style(ui.Style { color: .Some(look().soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+        v.row("now", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.text("n", if media.is_empty() { "None" } else { side_short(side_leaf(media), 24) }, none)
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            if !media.is_empty() { push_button(mut v, "x", "Take out", .Ghost, act("side.media", "")) }
+            push_button(mut v, "add", "Add files", .Secondary, act("side.add", "media"))
+        }
+        side_shot(a, mut v)
+        side_files(a, mut v, "picture video", media, "side.media")
+    }
+    if video {
+        side_section(a, mut v, "video", "Video", true) { mut v =>
+            num_row(a, mut v, a.of_scene("mediaStart"), "Start at", 0.0, 30.0, 0.1, 0.0, " s")
+            num_row(a, mut v, a.of_scene("speed"), "Speed", 0.25, 4.0, 0.05, 1.0, "×")
+            let held = a.doc.has(a.of_scene("freeze"))
+            side_switch(mut v, "freeze", "Freeze frame", held, act("side.freeze", ""))
+            if held { num_row(a, mut v, a.of_scene("freeze"), "Stand still at", 0.0, 30.0, 0.05, 0.0, " s") }
+            side_flag(a, mut v, a.of_scene("mediaSound"), "Keep the video's own sound", false)
+        }
+    }
+    side_section(a, mut v, "timing", "Timing", true) { mut v =>
+        let (long, least): (f64, f64) = if a.side_span() is .Some(s) { (s.end - s.start, s.min) } else { (3.0, 0.5) }
+        num_row(a, mut v, a.of_scene("duration"), "Length", std.f64.floor(least * 10.0) / 10.0, 20.0, 0.1, long, " s")
+        if !a.doc.text(a.of_scene("say")).is_empty() { small(mut v, "why", "A scene is never shorter than its voice.") }
+        let base = if a.doc.has("transition") { a.doc.text("transition") } else { "fade" }
+        let moves: Vec<SideChoice> = [SideChoice { value: "", name: "Same as the video (${std.text.lower(side_title(base))})" }]
+        for m in SIDE_MOVES { moves.push(SideChoice { value: m.clone(), name: side_title(m) }) }
+        side_pick(a, mut v, a.of_scene("transition"), "How it comes in", a.doc.text(a.of_scene("transition")), moves)
+        let own = a.doc.text(a.of_scene("transition"))
+        if (if own.is_empty() { base.clone() } else { own.clone() }) != "cut" { num_row(a, mut v, a.of_scene("transitionLen"), "Takes", 0.1, 1.5, 0.05, 0.45, " s") }
+    }
+    side_section(a, mut v, "mood", "More", false) { mut v =>
+        num_row(a, mut v, a.of_scene("vignette"), "Dark edges", 0.0, 1.0, 0.05, 0.0, "")
+        num_row(a, mut v, a.of_scene("grain"), "Film grain", 0.0, 1.0, 0.05, 0.0, "")
+        side_flag(a, mut v, a.of_scene("captions"), "Captions in this scene", true)
+        side_flag(a, mut v, "captions/on", "Captions in the whole video", true)
+    }
+}
+/// The way into the 3D editor, for a clip that was made as a 3D shot.
+fn side_shot(a: App, mut v: ui.View<Msg>) { if !a.side.shot.is_empty() { v.row("shot", ui.Box {}) { mut v => push_button(mut v, "b", "Edit in 3D", .Secondary, act("look3.open", "")) } } }
+/// The points of a list: each can be changed, moved and taken out.
+fn side_items(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    let n = a.doc.count(a.of_scene("items"))
+    v.col("items", ui.Box { gap: 6.0 }) { mut v =>
+        small(mut v, "l", "Points")
+        for i in 0..n {
+            let path = a.of_scene("items/$i")
+            v.row_ix(i, ui.Box { align: .Center, gap: 2.0 }) { mut v =>
+                let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+                v.field("f", "Point ${i + 1}", a.doc.text(path), ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
+                if i > 0 { side_small_button(mut v, "up", "Move point ${i + 1} up", "chevron.up", act("side.item", "up|$i")) }
+                if i + 1 < n { side_small_button(mut v, "down", "Move point ${i + 1} down", "chevron.down", act("side.item", "down|$i")) }
+                side_small_button(mut v, "x", "Take out point ${i + 1}", "xmark", act("side.item", "drop|$i"))
+            }
+        }
+        v.row("more", ui.Box {}) { mut v => push_button(mut v, "add", "Add a point", .Ghost, act("side.item", "add|")) }
+    }
+}
+fn side_small_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, msg: Msg) { ui.kit.icon_button(mut v, key, label, symbol, .Sm, .Ghost, .Light, msg.clone()) }
+
+// ---------- element
+
+/// The elements of the picked scene: what is on screen now, then what its text fields are called.
+fn App.side_elements(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in a.film.seen { if s.scene == a.scene && !side_has(out, s.key) && s.key != "captions" { out.push(s.key.clone()) } }
+    for x in a.doc.keys(a.of_scene("text")) { let key = "text.$x"; if !side_has(out, key) && !a.doc.text(a.of_scene("text/$x")).is_empty() { out.push(key) } }
+    if !a.doc.text(a.of_scene("media")).is_empty() && !side_has(out, "media") { out.push("media") }
+    out.push("captions")
+    out
+}
+fn side_element(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    if a.scene.is_empty() && a.key != "captions" {
+        head(mut v, "h", "Nothing picked")
+        small(mut v, "t", "Click something in the picture, or pick a scene in the timeline, to move it and change how it looks.")
+        return
+    }
+    // Three names to a line, so long ones stay readable. The lines are worked out before anything is drawn: while the
+    // window handles a click it may skip what is inside a box, so nothing in there may be needed to go on.
+    let all = a.side_elements()
+    let lines: Vec<(u64, u64)> = []
+    let (from, used): (u64, f32) = (0, 0.0)
+    for x in 0..all.len() {
+        let wide = v.measure_text(side_name(all[x]), ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 20.0
+        if x > from && used + wide > a.side_w() { lines.push((from, x)); from = x; used = 0.0 }
+        used += wide + 6.0
+    }
+    lines.push((from, all.len()))
+    for l in lines {
+        v.row_at("els", l.0, ui.Box { gap: 6.0 }) { mut v =>
+            for x in l.0..l.1 {
+                let name = side_name(all[x])
+                let on = all[x] == a.key
+                let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 13.0, pad: ui.Insets.xy(10.0, 0.0) })
+                v.button_box(all[x], name, .Hug, .Fixed { pt: 26.0 }, st, act("app.pick", "${a.scene}|${all[x]}"))
+            }
+        }
+    }
+    if a.key.is_empty() { small(mut v, "t", "Pick one of these, or click it in the picture."); return }
+    let (kind, full) = (a.side_kind(), a.side_full())
+    v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        head(mut v, "h", side_name(a.key))
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        let before = !a.side.kept.is_empty()
+        push_button(mut v, "cmp", if before { "Showing before" } else { "Hold for before" }, .Ghost, act("side.before", if before { "off" } else { "on" }))
+        v.on_drag(|ev: ui.DragEvent| -> Option<Msg> { match ev.kind { .Start => .Some(act("side.before", "on")), .Move => .None, _ => .Some(act("side.before", "off")) } })
+        push_button(mut v, "reset", "Reset all", .Ghost, act("side.reset", ""))
+    }
+    let words = a.key.starts_with("text.")
+    if words { side_box(a, mut v, a.of_scene("text/${a.key[5..a.key.len()]}"), if a.key == "text.stars" { "How many, up to 5" } else { "Words" }, "", 1) }
+    if !full {
+        side_section(a, mut v, "place", "Position", true) { mut v =>
+            num_row(a, mut v, a.side_place("x"), "Left or right", -60.0, 60.0, 1.0, 0.0, "%")
+            num_row(a, mut v, a.side_place("y"), "Up or down", -60.0, 60.0, 1.0, 0.0, "%")
+            num_row(a, mut v, a.side_place("s"), "Size", 0.2, 3.0, 0.05, 1.0, "×")
+            num_row(a, mut v, a.of_key("turn"), "Turn", -180.0, 180.0, 1.0, 0.0, "°")
+        }
+    } else {
+        side_section(a, mut v, "aim", "Framing", true) { mut v =>
+            num_row(a, mut v, a.side_place("s"), "Zoom", 1.0, 4.0, 0.05, 1.0, "×")
+            num_row(a, mut v, a.side_place("px"), "Aim left or right", 0.0, 100.0, 1.0, 50.0, "%")
+            num_row(a, mut v, a.side_place("py"), "Aim up or down", 0.0, 100.0, 1.0, 50.0, "%")
+            if a.doc.num(a.side_place("s"), 1.0) <= 1.0 { small(mut v, "why", "Aiming needs picture outside the frame. Zoom in if nothing moves.") }
+        }
+    }
+    if kind == "picture" {
+        if a.key == "media" { side_shot(a, mut v) }
+        side_section(a, mut v, "grade", "Picture", true) { mut v =>
+            num_row(a, mut v, a.of_key("exposure"), "Brightness", -2.0, 2.0, 0.05, 0.0, "")
+            num_row(a, mut v, a.of_key("contrast"), "Contrast", 0.5, 2.0, 0.05, 1.0, "")
+            num_row(a, mut v, a.of_key("saturation"), "Colour", 0.0, 2.0, 0.05, 1.0, "")
+            num_row(a, mut v, a.of_key("warmth"), "Cool or warm", -1.0, 1.0, 0.05, 0.0, "")
+            if side_has(a.side.folds, "grade-more") { num_row(a, mut v, a.of_key("tint"), "Green or pink", -1.0, 1.0, 0.05, 0.0, "") }
+            side_more(a, mut v, "grade-more")
+        }
+        side_section(a, mut v, "green", "Green screen", a.doc.has(a.of_key("key"))) { mut v =>
+            num_row(a, mut v, a.of_key("key"), "Take out the colour", 0.0, 1.0, 0.05, 0.0, "")
+            if a.doc.num(a.of_key("key"), 0.0) > 0.0 {
+                side_colour(a, mut v, a.of_key("screen"), "Screen colour", "#00ff00")
+                num_row(a, mut v, a.of_key("key_edge"), "Soft edge", 0.0, 1.0, 0.05, 0.2, "")
+            }
+        }
+    }
+    side_section(a, mut v, "look", "Look", true) { mut v =>
+        let backed = kind != "picture" && a.side_backed()
+        if kind != "picture" {
+            if kind == "text" || a.key == "text.stars" { side_colour(a, mut v, a.of_key("color"), if kind == "text" { "Words" } else { "Stars" }, "") }
+            if backed { side_colour(a, mut v, a.of_key("fill"), "Behind", "") }
+            if kind == "text" { side_font_pick(a, mut v, a.of_key("font"), "Font", true) }
+        }
+        num_row(a, mut v, a.of_key("opacity"), "Opacity", 0.0, 1.0, 0.05, 1.0, "")
+        side_flag(a, mut v, a.of_key("hidden"), "Hide it", false)
+        if side_has(a.side.folds, "look-more") {
+            if backed || (kind == "picture" && !full) { num_row(a, mut v, a.of_key("round"), "Round corners", 0.0, 20.0, 0.5, 0.0, "") }
+            if !full { num_row(a, mut v, a.of_key("shadow"), "Shadow", 0.0, 1.0, 0.05, 0.0, "") }
+            num_row(a, mut v, a.of_key("glow"), "Glow", 0.0, 1.0, 0.05, 0.0, "")
+            num_row(a, mut v, a.of_key("blur"), "Blur", 0.0, 10.0, 0.25, 0.0, "")
+            // Nothing lies under a picture that fills the frame.
+            if full { side_more(a, mut v, "look-more"); return }
+            let blends: Vec<SideChoice> = [SideChoice { value: "", name: "Normal" }, SideChoice { value: "multiply", name: "Multiply", note: "Darkens what is under it" }, SideChoice { value: "screen", name: "Screen", note: "Lightens what is under it" }
+                SideChoice { value: "overlay", name: "Overlay", note: "Stronger light and dark" }, SideChoice { value: "softlight", name: "Soft light", note: "A gentle overlay" }, SideChoice { value: "add", name: "Add", note: "Like light on light" }]
+            side_pick(a, mut v, a.of_key("blend"), "Mix with what is under it", a.doc.text(a.of_key("blend")), blends)
+        }
+        side_more(a, mut v, "look-more")
+    }
+}
+fn side_more(a: App, mut v: ui.View<Msg>, name: str) { v.row("$name-row", ui.Box {}) { mut v => push_button(mut v, "b", if side_has(a.side.folds, name) { "Less" } else { "More" }, .Ghost, act("side.fold", name)) } }
+
+// ---------- brand
+
+/// A font from the list. `inherit` adds the way back to the video's own font.
+fn side_font_pick(a: App, mut v: ui.View<Msg>, path: str, label: str, inherit: bool) {
+    let now = a.doc.text(path)
+    let all: Vec<SideChoice> = []
+    if inherit { all.push(SideChoice { value: "", name: "Same as the video" }) }
+    let found = false
+    for f in a.side.fonts {
+        if f.path == now { found = true }
+        all.push(SideChoice { value: f.path.clone(), name: f.name.clone(), note: if f.lacks.is_empty() { if f.built_in { "" } else { "Your font" } } else if f.built_in { "No ${f.lacks}" } else { "Your font. No ${f.lacks}" } })
+    }
+    side_pick(a, mut v, path, label, now, all)
+    let warn_ = v.style(ui.Style { color: .Some(look().bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let soft = v.style(ui.Style { color: .Some(look().soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    if !now.is_empty() && !found { v.text("$path-gone", "This font is not in the video's files any more. Pick another one.", warn_) }
+    for f in a.side.fonts { if f.path == now && !f.lacks.is_empty() { v.text("$path-lacks", "${f.name} has no ${f.lacks}. Your Mac's own font is used there instead.", soft) } }
+}
+fn side_brand(a: App, mut v: ui.View<Msg>) {
+    let k = look()
+    side_section(a, mut v, "fonts", "Fonts", true) { mut v =>
+        side_font_pick(a, mut v, "brand/font", "Headlines", false)
+        side_font_pick(a, mut v, "brand/bodyFont", "Other text", false)
+        side_font_pick(a, mut v, "captions/fx/captions/font", "Captions", true)
+        v.col("yours", ui.Box { gap: 6.0 }) { mut v =>
+            let own: u64 = 0
+            for f in a.side.fonts { if !f.built_in { own += 1 } }
+            small(mut v, "l", if own == 0 { "Use your own font: a .ttf or .otf file." } else { "Your fonts" })
+            for i in 0..a.side.fonts.len() {
+                let f = a.side.fonts[i].clone()
+                if f.built_in { continue }
+                let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(9.0, 6.0) })
+                v.row_ix(i, ui.Box { align: .Center, gap: 6.0, style: st }) { mut v =>
+                    v.col("w", ui.Box { gap: 2.0 }) { mut v =>
+                        plain(mut v, "n", f.name)
+                        small(mut v, "f", if f.letters.len() == 0 { "This file could not be read as a font." } else if f.lacks.is_empty() { "Has every letter this video uses" } else { "No ${f.lacks}" })
+                    }
+                    push_button(mut v, "all", "Use in titles", .Ghost, act("side.choose", "brand/font|${f.path}"))
+                }
+            }
+            v.row("add", ui.Box {}) { mut v => push_button(mut v, "b", "Add font", .Secondary, act("side.font", "")) }
+        }
+        small(mut v, "one", "For one text only, click it in the picture and choose its font under Element.")
+    }
+    side_section(a, mut v, "colours", "Colours", true) { mut v =>
+        side_colour(a, mut v, "brand/background", "Background", "#ffffff")
+        side_colour(a, mut v, "brand/text", "Text", "#111111")
+        side_colour(a, mut v, "brand/accent", "Accent", "#c8391a")
+    }
+    side_section(a, mut v, "logo", "Logo", true) { mut v =>
+        let logo = a.doc.text("brand/logo")
+        v.row("now", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            small(mut v, "n", if logo.is_empty() { "None" } else { side_short(side_leaf(logo), 24) })
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            if !logo.is_empty() { push_button(mut v, "x", "Take out", .Ghost, act("side.logo", "")) }
+            push_button(mut v, "add", "Add files", .Secondary, act("side.add", "logo"))
+        }
+        side_files(a, mut v, "picture", logo, "side.logo")
+    }
+}
+
+// ---------- fonts from their files
+
+fn side_u16(b: Vec<u8>, at: u64) -> u64 { if at + 2 > b.len() { 0 } else { b[at].to_u64() * 256 + b[at + 1].to_u64() } }
+fn side_u32(b: Vec<u8>, at: u64) -> u64 { side_u16(b, at) * 65536 + side_u16(b, at + 2) }
+/// Where a table of the font file starts. 0 when there is none.
+fn side_table(b: Vec<u8>, tag: str) -> u64 {
+    // A collection holds several fonts; the first one is used.
+    let top = if b.len() > 16 && b[0] == 116u8 && b[1] == 116u8 && b[2] == 99u8 { side_u32(b, 12) } else { 0 }
+    for i in 0..side_u16(b, top + 4) {
+        let at = top + 12 + i * 16
+        if at + 16 > b.len() { return 0 }
+        if b[at] == tag.byte(0) && b[at + 1] == tag.byte(1) && b[at + 2] == tag.byte(2) && b[at + 3] == tag.byte(3) { return side_u32(b, at + 8) }
+    }
+    0
+}
+/// The name the font gives itself, with its style when it is not the regular one.
+fn side_font_name(b: Vec<u8>) -> str {
+    let t = side_table(b, "name")
+    if t == 0 { return "" }
+    let text = t + side_u16(b, t + 4)
+    let (family, style, family2, style2) = ("", "", "", "")
+    for i in 0..side_u16(b, t + 2) {
+        let r = t + 6 + i * 12
+        let (platform, lang, id, n, at) = (side_u16(b, r), side_u16(b, r + 4), side_u16(b, r + 6), side_u16(b, r + 8), text + side_u16(b, r + 10))
+        if at + n > b.len() || !(id == 1 || id == 2 || id == 16 || id == 17) { continue }
+        let s = ""
+        if platform == 1 { for j in 0..n { if b[at + j] < 128u8 { s.push(std.text.from_scalar(b[at + j].to_u32())) } } }
+        else {
+            if platform == 3 && lang != 0x409 && !family.is_empty() { continue }
+            for j in 0..n / 2 { let c = side_u16(b, at + j * 2); if c >= 32 && (c < 0xd800 || c > 0xdfff) { s.push(std.text.from_scalar(c.to_u32())) } }
+        }
+        if s.is_empty() { continue }
+        if id == 1 { family = move s } else if id == 2 { style = move s } else if id == 16 { family2 = move s } else { style2 = move s }
+    }
+    let f = if family2.is_empty() { move family } else { move family2 }
+    let st = if style2.is_empty() { move style } else { move style2 }
+    if f.is_empty() || st.is_empty() || st == "Regular" || f.contains(st) { f } else { "$f $st" }
+}
+/// The runs of characters the font has shapes for, from the widest `cmap` it carries.
+fn side_letters(b: Vec<u8>) -> Vec<(u32, u32)> {
+    let out: Vec<(u32, u32)> = []
+    let t = side_table(b, "cmap")
+    if t == 0 { return out }
+    let (small_, large): (u64, u64) = (0, 0)
+    for i in 0..side_u16(b, t + 2) {
+        let at = t + side_u32(b, t + 4 + i * 8 + 4)
+        let form = side_u16(b, at)
+        if form == 4 { small_ = at }
+        if form == 12 { large = at }
+    }
+    if large > 0 {
+        for i in 0..std.num.min<u64>(side_u32(b, large + 12), 20000) { let g = large + 16 + i * 12; out.push((side_u32(b, g).to_u32(), side_u32(b, g + 4).to_u32())) }
+    } else if small_ > 0 {
+        let n = side_u16(b, small_ + 6)
+        for i in 0..n / 2 { let (hi, lo) = (side_u16(b, small_ + 14 + i * 2), side_u16(b, small_ + 16 + n + i * 2)); if lo <= hi && lo != 0xffff { out.push((lo.to_u32(), hi.to_u32())) } }
+    }
+    out
+}
+/// What the video writes that the font cannot: `Bangla letters`, or the few signs themselves.
+fn side_lacks(f: SideFont, used: Vec<u32>) -> str {
+    if f.letters.len() == 0 { return "" }
+    let (bangla, few, many): (bool, str, u64) = (false, "", 0)
+    for c in used {
+        let has = false
+        for r in f.letters { if c >= r.0 && c <= r.1 { has = true; break } }
+        if has { continue }
+        if c >= 0x980u32 && c <= 0x9ffu32 && c != 0x9f3u32 { bangla = true; continue }
+        many += 1
+        if many <= 6 { if !few.is_empty() { few.push(" ") }; few.push(std.text.from_scalar(c)) }
+    }
+    if bangla && few.is_empty() { "Bangla letters" } else if bangla { "Bangla letters, or $few" } else { few }
+}
+/// Every character the video writes on screen, once.
+fn App.side_used(a: App) -> Vec<u32> {
+    let all = ""
+    for id in a.doc.scenes() {
+        for x in a.doc.keys("scenes/$id/text") { all.push(a.doc.text("scenes/$id/text/$x")) }
+        for i in 0..a.doc.count("scenes/$id/items") { all.push(a.doc.text("scenes/$id/items/$i")) }
+        all.push(a.doc.text("scenes/$id/say"))
+    }
+    let out: Vec<u32> = []
+    for c in std.text.chars(all) {
+        let n: u32 = c
+        if n <= 32u32 || (n >= 0x200bu32 && n <= 0x200fu32) || n == 0xfe0fu32 { continue }
+        let known = false
+        for x in out { if x == n { known = true; break } }
+        if !known { out.push(n) }
+    }
+    out
+}
+
+// ---------- what is in the folders
+
+/// The built-in fonts: the name the document stores, and the file that says which letters it has.
+const SIDE_FONTS: [(str, str); 4] = [("Bricolage Grotesque", "BricolageGrotesque-ExtraBold.ttf"), ("DM Sans", "DMSans-Medium.ttf"), ("Hind Siliguri", "HindSiliguri-Medium.ttf"), ("Gloock", "Gloock-Regular.ttf")]
+fn side_look_for(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let fresh = a.side.seen_dir != a.dir
+    if fresh { side_forget(mut a) }
+    a.side.seen_dir = a.dir.clone()
+    a.side.seen_at = a.now
+    a.side.stale = false
+    let next: Vec<SideFile> = []
+    let fonts: Vec<SideFont> = []
+    if fresh {
+        for f in SIDE_FONTS { let b = try { std.sys.Fs.read("${a.res}/fonts/${f.1}")? } catch { _ => [] }; fonts.push(SideFont { path: f.0.clone(), name: f.0.clone(), built_in: true, letters: side_letters(b) }) }
+    } else { for f in a.side.fonts { if f.built_in { fonts.push(f.clone()) } } }
+    for dir in ["assets", "clips", "assets/fonts"] {
+        let all = try { std.sys.Fs.list("${a.dir}/$dir")? } catch { _ => [] }
+        for e in all {
+            let path = "$dir/${e.name}"
+            let kind = side_kind_of(path)
+            if e.name.starts_with(".") || kind.is_empty() { continue }
+            let len = try { std.sys.Fs.stat("${a.dir}/$path")?.len } catch { _ => 0 }
+            if kind == "font" {
+                let old: Option<SideFont> = .None
+                for f in a.side.fonts { if f.path == path && f.len == len { old = .Some(f.clone()) } }
+                if old is .Some(f) { fonts.push(f.clone()); continue }
+                let b = try { std.sys.Fs.read("${a.dir}/$path")? } catch { _ => [] }
+                let name = side_font_name(b)
+                fonts.push(SideFont { path: path.clone(), name: if name.is_empty() { e.name.clone() } else { name }, built_in: false, letters: side_letters(b), len })
+                a.side.checked = 0
+                continue
+            }
+            let f = SideFile { path: path.clone(), name: e.name.clone(), kind, len, thumb: "${a.dir}/.studio/thumbs/${side_mark("$path $len 2")}.rgba" }
+            f.calm = fresh
+            for o in a.side.files { if o.path == path && o.len == len { f.pic = o.pic; f.tried = o.tried; f.calm = true } }
+            next.push(f)
+        }
+    }
+    // The same order every time, whatever the disk says.
+    let i: u64 = 1
+    while i < next.len() { let j = i; while j > 0 && next[j].path < next[j - 1].path { let t = next[j].clone(); next[j] = next[j - 1].clone(); next[j - 1] = t; j -= 1 }; i += 1 }
+    let same = next.len() == a.side.files.len() && fonts.len() == a.side.fonts.len()
+    if same { for i in 0..next.len() { if next[i].path != a.side.files[i].path || next[i].len != a.side.files[i].len { same = false } } }
+    for o in a.side.files { if !o.pic.is_none() { let used = false; for f in next { if f.pic == o.pic { used = true; break } }; if !used { a.side.gone.push(o.pic) } } }
+    a.side.files = next
+    a.side.fonts = fonts
+    if !same { a.dirty = true }
+    side_make_thumbs(mut a)
+}
+/// Lets go of everything found in a project, when another one is opened or none is.
+fn side_forget(mut a: App) needs { std.sys.Process } {
+    for f in a.side.files { if !f.pic.is_none() { a.side.gone.push(f.pic) } }
+    a.side.files = []; a.side.fonts = []; a.side.checked = 0; a.side.seen_dir = ""
+    stop_group(a.side.maker)
+    a.side.maker = 0u32
+}
+/// A short name for a text, the same every time.
+fn side_mark(s: str) -> str { let h: u64 = 14695981039346656037u64; for i in 0..s.len() { h = (h ^ s.byte(i).to_u64()).wrapping_mul(1099511628211u64) }; "$h" }
+const SIDE_THUMB: u64 = 168
+/// The window has room for 256 pictures. The rest are left for the start screen.
+const SIDE_MOST: u64 = 180
+/// Small pictures are made by one program in the background, one after another, and picked up when they are there. It
+/// ends with the app. Each picture is made small first: choosing among 40 full-size frames of a 4K video takes 900 MB.
+const SIDE_MAKE: str = "f=\"$$1\"; app=$$2; shift 2; set -m; (while [ $$# -gt 1 ] && kill -0 $$app; do \"$$f\" -v error -nostdin -y -threads 2 -i \"$$1\" -frames:v 1 -vf 'scale=168:168:force_original_aspect_ratio=increase,crop=168:168,thumbnail=40' -pix_fmt rgba -f rawvideo \"$$2.part\" && mv \"$$2.part\" \"$$2\"; shift 2; done) >/dev/null 2>&1 </dev/null & echo $$!"
+fn side_make_thumbs(mut a: App) needs { std.sys.Fs, std.sys.Process } {
+    if a.side.maker != 0u32 { if side_run("kill -0 \"$$1\" 2>/dev/null && echo on", "${a.side.maker}").is_empty() { a.side.maker = 0u32 } else { return } }
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", SIDE_MAKE, "sh", "${a.res}/bin/ffmpeg", "${std.sys.Process.pid()}"]
+    let n = cmd.args.len()
+    for i in 0..a.side.files.len() {
+        let f = a.side.files[i].clone()
+        if f.tried || !f.calm || f.kind == "sound" { continue }
+        a.side.files[i].tried = true
+        if try { std.sys.Fs.exists(f.thumb)? } catch { _ => true } { continue }
+        cmd.args.push("${a.dir}/${f.path}")
+        cmd.args.push(f.thumb)
+    }
+    if cmd.args.len() == n { return }
+    let _ = try { std.sys.Fs.make_dir_all("${a.dir}/.studio/thumbs")?; true } catch { _ => false }
+    a.side.maker = std.num.parse_u32(try { std.sys.Process.run_status(cmd)?.stdout.trim() } catch { _ => "" }) ?? 0u32
+}
+/// Puts finished small pictures in the window, one a turn, and gives back the ones nobody shows. The main loop calls it
+/// because only it has the window.
+pub fn side_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs, std.sys.Process } {
+    if a.dir.is_empty() && !a.side.seen_dir.is_empty() { side_forget(mut a) }
+    for p in a.side.gone { sh.release_image(p) }
+    a.side.gone = []
+    if a.tab == 4 || a.dir.is_empty() || a.now < a.side.thumbs_at { return }
+    let shown: u64 = 0
+    for f in a.side.files { if !f.pic.is_none() { shown += 1 } }
+    for i in 0..a.side.files.len() {
+        if shown >= SIDE_MOST { break }
+        let f = a.side.files[i].clone()
+        if !f.pic.is_none() || f.kind == "sound" || !(try { std.sys.Fs.exists(f.thumb)? } catch { _ => false }) { continue }
+        let b = try { std.sys.Fs.read(f.thumb)? } catch { _ => [] }
+        if b.len() != SIDE_THUMB * SIDE_THUMB * 4 { continue }
+        let pic = sh.upload_image(b.view_of(), SIDE_THUMB, SIDE_THUMB)
+        if pic.is_none() { break }
+        a.side.files[i].pic = pic
+        a.dirty = true
+        return
+    }
+    a.side.thumbs_at = a.now + 300000000
+}
+
+// ---------- actions
+
+fn side_run(line: str, arg: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", line.clone(), "sh", arg.clone()]
+    try { std.sys.Process.run_status(cmd)?.stdout } catch { _ => "" }
+}
+fn side_ask_files(exts: Vec<str>, prompt: str) -> Vec<str> needs { ui.desktop.Host } {
+    let got = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { prompt: .Some(prompt.clone()), allows_multiple: true, allowed_extensions: exts.clone() })? } catch { _ => .None }
+    got ?? []
+}
+fn side_take_colour(mut a: App, path: str) { if side_hex(a.doc.text(path)) is .Some(n) { let c = side_hsv(n); if c.s > 0.02 && c.v > 0.02 { a.side.hue = c.h } } }
+/// Moves one step, or one word, from a place in the text.
+fn side_step(s: str, at: u64, right: bool, how: str) -> u64 {
+    if how == "line" { let x = at; while x > 0 && s.byte(x - 1) != 10u8 { x -= 1 }; return if x == at && x > 0 { x - 1 } else { x } }
+    if right {
+        if at >= s.len() { return at }
+        if how != "word" { return std.text.next_grapheme(s, at) }
+        let x = at
+        while x < s.len() && s.byte(x) <= 32u8 { x += 1 }
+        while x < s.len() && s.byte(x) > 32u8 { x += 1 }
+        x
+    } else {
+        if at == 0 { return 0 }
+        if how != "word" { return std.text.prev_grapheme(s, at) }
+        let x = at
+        while x > 0 && s.byte(x - 1) <= 32u8 { x -= 1 }
+        while x > 0 && s.byte(x - 1) > 32u8 { x -= 1 }
+        x
+    }
+}
+/// Puts `new` where the selection is.
+fn side_write(mut a: App, path: str, new: str) {
+    let s = a.doc.text(path)
+    let (c, m) = (std.num.min<u64>(a.side.caret, s.len()), std.num.min<u64>(a.side.anchor, s.len()))
+    let (lo, hi) = if c < m { (c, m) } else { (m, c) }
+    if lo == hi && new.is_empty() { return }
+    a.doc.set(path, json_text("${s[0..lo]}$new${s[hi..s.len()]}"), a.now)
+    a.side.caret = lo + new.len()
+    a.side.anchor = a.side.caret
+    a.side.marked = ""
+}
+/// Shows the element as it was designed, without touching the document on disk, and brings the changes back.
+fn side_before(mut a: App, on: bool) {
+    if on && a.side.kept.is_empty() {
+        if !a.doc.has(a.of_key("")) && !a.doc.has(a.side_place("")) { return }
+        a.side.kept = a.doc.root.encode()
+        a.side.kept_dirty = a.doc.rev != a.doc.saved
+        for p in [a.of_key(""), a.side_place("")] { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } }
+        a.doc.rev += 1
+        a.doc.saved = a.doc.rev
+        a.side.kept_rev = a.doc.rev
+    } else if !on && !a.side.kept.is_empty() {
+        // Claude may have written the project meanwhile: then that is the newest and stays.
+        if a.doc.rev == a.side.kept_rev || a.doc.saved != a.doc.rev {
+            let changed = a.doc.rev != a.side.kept_rev
+            a.doc.root = try { std.json.Value.parse(a.side.kept)? } catch { _ => { a.side.kept = ""; return } }
+            if changed { let _ = try { let _ = a.doc.past.pop()?; true } catch { _ => false }; a.warn("That was the picture before your changes. Change it again now.") }
+            a.doc.rev += 1
+            if !a.side.kept_dirty { a.doc.saved = a.doc.rev }
+        }
+        a.side.kept = ""
+    }
+}
+/// Asks for files and hands them to the part that brings them in, which makes a job of anything slow. `to` is the place
+/// in the document for the first one that fits `kinds`.
+fn side_add(mut a: App, to: str, kinds: str) needs { ui.desktop.Host } {
+    let files = side_ask_files([], "Add")
+    if files.is_empty() { return }
+    let (first, rest) = ("", "")
+    for f in files { if first.is_empty() && !to.is_empty() && !side_kind_of(f).is_empty() && kinds.contains(side_kind_of(f)) { first = f.clone() } else { rest.push("\n$f") } }
+    a.send("home.bring", if first.is_empty() { rest } else { "$to\n$first$rest" })
+}
+/// Carries out `side.*` actions. `what` comes without the prefix. False when there is no such action.
+pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let ps = side_split(arg)
+    match what {
+        "fold" => { let next: Vec<str> = []; let was = false; for x in a.side.folds { if x == arg { was = true } else { next.push(x.clone()) } }; if !was { next.push(arg.clone()) }; a.side.folds = next; true }
+        "list" => { a.side.list = if a.side.list == arg { "" } else { arg.clone() }; true }
+        // `PATH|VALUE`: nothing picked means back to the usual.
+        "choose" => { let v = arg[ps[0].len() + 1..arg.len()].clone(); if v.is_empty() { a.doc.drop(ps[0], a.now) } else { a.doc.set(ps[0], json_text(v), a.now) }; a.side.list = ""; true }
+        "picker" => { a.side.picker = if a.side.picker == arg { "" } else { arg.clone() }; side_take_colour(mut a, arg); true }
+        "hue" => {
+            a.side.hue = side_num(ps[1])
+            let c = side_hsv(side_hex(a.doc.text(ps[0])) ?? 0xc8391au32)
+            let (s, b): (f64, f64) = if c.s < 0.02 || c.v < 0.02 { (0.8, 0.8) } else { (c.s, c.v) }
+            a.doc.set(ps[0], json_text(side_hex_text(side_rgb(a.side.hue, s, b))), a.now)
+            true
+        }
+        "hex" => {
+            if side_hex(ps[1]) is .Some(n) { a.doc.set(ps[0], json_text(side_hex_text(n)), a.now); a.side.draft_path = ""; side_take_colour(mut a, ps[0]) }
+            else { a.side.draft_path = ps[0].clone(); a.side.draft = ps[1].clone() }
+            true
+        }
+        "write" => {
+            let brief = a.doc.text("brief").trim()
+            if brief.is_empty() { a.warn("Write a few words about the video first."); return true }
+            a.side.ask = "Make this video from the brief in project.json. Read AGENTS.md first, use the files in assets/, then write the scenes and check the result.\n\nBrief: $brief"
+            a.say("Sent to Claude Code. Watch it work on the right.")
+            true
+        }
+        "add" => { if arg == "media" { side_add(mut a, a.of_scene("media"), "picture video") } else if arg == "logo" { side_add(mut a, "brand/logo", "picture") } else { side_add(mut a, "", "") }; true }
+        "font" => {
+            let (got, bad) = import_all(a.res, a.dir, if arg.is_empty() { side_ask_files(["ttf", "otf"], "Add font") } else { [arg.clone()] }, false)
+            if got.len() > 0 { side_look_for(mut a); let name = side_leaf(got[0]); for f in a.side.fonts { if f.path == got[0] { name = f.name.clone() } }; a.side.list = "brand/font"; a.say("Added $name. Choose where to use it.") }
+            if bad.len() > 0 { a.warn(std.text.join(bad, " ")) }
+            true
+        }
+        "reveal" => { let _ = try { ui.desktop.reveal_file("${a.dir}/$arg")?; true } catch { _ => false }; true }
+        "media" => { a.doc.set(a.of_scene("media"), json_text(arg), a.now); true }
+        "logo" => { a.doc.set("brand/logo", json_text(arg), a.now); true }
+        "freeze" => {
+            let path = a.of_scene("freeze")
+            if a.doc.has(path) { a.doc.drop(path, a.now); return true }
+            let at = a.doc.num(a.of_scene("mediaStart"), 0.0)
+            if a.side_span() is .Some(s) { at += std.num.max<f64>(a.t - s.start, 0.0) * a.doc.num(a.of_scene("speed"), 1.0) }
+            a.doc.set(path, std.json.Value.from_f64(std.f64.floor(at * 100.0) / 100.0), a.now)
+            true
+        }
+        "item" => {
+            let path = a.of_scene("items")
+            let list: Vec<std.json.Value> = []
+            for i in 0..a.doc.count(path) { list.push(a.doc.get("$path/$i")) }
+            let i = side_num(ps[1]).to_u64()
+            match ps[0] {
+                "add" => list.push(json_text("New point"))
+                "drop" => { let kept: Vec<std.json.Value> = []; for j in 0..list.len() { if j != i { kept.push(list[j].clone()) } }; list = kept }
+                "up" => if i > 0 && i < list.len() { let t = list[i].clone(); list[i] = list[i - 1].clone(); list[i - 1] = t }
+                _ => if i + 1 < list.len() { let t = list[i].clone(); list[i] = list[i + 1].clone(); list[i + 1] = t }
+            }
+            a.doc.set_all([(path, json_list(list))], "", a.now)
+            true
+        }
+        "reset" => { side_before(mut a, false); side_drop_all(mut a.doc, [a.of_key(""), a.side_place("")], a.now); true }
+        "before" => { side_before(mut a, arg == "on"); true }
+        "focus" => { if a.side.edit != arg { a.side.edit = arg.clone(); a.side.caret = a.doc.text(arg).len(); a.side.anchor = a.side.caret; a.side.marked = "" }; true }
+        "blur" => { if a.side.edit == arg { a.side.edit = ""; a.side.marked = ""; a.side.opened = false }; true }
+        // `opened` is true while the mouse button is down in a text box.
+        "lift" => { a.side.opened = false; true }
+        "put" => {
+            let s = a.doc.text(ps[0])
+            let at = std.num.min<u64>(side_num(ps[1]).to_u64(), s.len())
+            a.side.edit = ps[0].clone()
+            a.side.caret = at
+            a.side.opened = true
+            match ps[2] {
+                "hold" => {}
+                "all" => { a.side.anchor = 0; a.side.caret = s.len() }
+                "word" => { let (l, r) = (at, at); while l > 0 && s.byte(l - 1) > 32u8 { l -= 1 }; while r < s.len() && s.byte(r) > 32u8 { r += 1 }; a.side.anchor = l; a.side.caret = r }
+                _ => a.side.anchor = at
+            }
+            true
+        }
+        "go" => {
+            let s = a.doc.text(ps[0])
+            let (c, m) = (std.num.min<u64>(a.side.caret, s.len()), std.num.min<u64>(a.side.anchor, s.len()))
+            let right = ps[1] == "right"
+            // An arrow with something selected goes to that end of it.
+            a.side.caret = if c != m && ps[3].is_empty() && ps[2].is_empty() { if right { std.num.max<u64>(c, m) } else { std.num.min<u64>(c, m) } } else { side_step(s, c, right, ps[2]) }
+            if ps[3].is_empty() { a.side.anchor = a.side.caret }
+            true
+        }
+        "cut" => { let s = a.doc.text(ps[0]); if a.side.caret == a.side.anchor { a.side.anchor = side_step(s, std.num.min<u64>(a.side.caret, s.len()), ps[1] == "right", ps[2]) }; side_write(mut a, ps[0], ""); true }
+        "type" => { side_write(mut a, ps[0], arg[ps[0].len() + 1..arg.len()]); true }
+        "mark" => { if a.side.caret != a.side.anchor { side_write(mut a, ps[0], "") }; a.side.marked = arg[ps[0].len() + 1..arg.len()].clone(); true }
+        "copy" => {
+            let s = a.doc.text(ps[0])
+            let (lo, hi) = if a.side.caret < a.side.anchor { (a.side.caret, a.side.anchor) } else { (a.side.anchor, a.side.caret) }
+            if lo < hi && hi <= s.len() { let _ = side_run("printf %s \"$$1\" | LC_ALL=en_US.UTF-8 pbcopy", s[lo..hi]); if ps.len() > 1 { side_write(mut a, ps[0], "") } }
+            true
+        }
+        "paste" => { let got = side_run("LC_ALL=en_US.UTF-8 pbpaste", ""); side_write(mut a, ps[0], got.replace("\r\n", "\n")); true }
+        _ => false
+    }
+}
+/// Runs on every turn of the main loop.
+pub fn tick_side(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.side.seen_dir != a.dir || a.side.stale || a.now > a.side.seen_at + 2000000000 { side_look_for(mut a) }
+    if !a.side.kept.is_empty() && a.doc.rev != a.side.kept_rev { side_before(mut a, false) }
+    let at = "${a.scene} ${a.doc.rev} ${a.side.seen_at}"
+    if a.side.shot_of != at { let shot = shot_of(a, a.scene); if shot != a.side.shot { a.side.shot = shot; a.dirty = true }; a.side.shot_of = at }
+    if a.side.checked != a.doc.rev + 1 && (a.tab == 2 || a.tab == 3) {
+        let used = a.side_used()
+        for i in 0..a.side.fonts.len() { a.side.fonts[i].lacks = side_lacks(a.side.fonts[i], used) }
+        a.side.checked = a.doc.rev + 1
+        a.dirty = true
+    }
+}

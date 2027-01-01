@@ -1,0 +1,28 @@
+{
+  "name": "Untitled",
+  "format": "9:16",
+  "fps": 30,
+  "brief": "",
+  "brand": {
+    "background": "#ffffff",
+    "text": "#171a18",
+    "accent": "#c8391a",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": ""
+  },
+  "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+  },
+  "music": {
+    "file": "",
+    "volume": 0.35
+  },
+  "captions": {
+    "on": true
+  },
+  "transition": "slide",
+  "scenes": []
+}

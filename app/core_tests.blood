@@ -1,0 +1,17 @@
+namespace studio
+test "document paths, undo and unknown fields" {
+    let d = Doc {}
+    assert d.take("{\"name\":\"A\",\"x\":{\"y\":[1,2]},\"scenes\":[{\"id\":\"hook\",\"text\":{\"title\":\"Hi\"}},{\"id\":\"end\"}]}", 1)
+    assert d.text("scenes/hook/text/title") == "Hi"
+    d.set("scenes/end/fx/text.title/blur", std.json.Value.from_f64(4.5), 10)
+    assert d.num("scenes/end/fx/text.title/blur", 0.0) == 4.5
+    d.set("scenes/end/fx/text.title/blur", std.json.Value.from_f64(6.0), 20)
+    assert d.past.len() == 1
+    assert d.undo()
+    assert !d.has("scenes/end/fx")
+    assert d.redo()
+    assert d.num("scenes/end/fx/text.title/blur", 0.0) == 6.0
+    d.drop("scenes/hook", 30)
+    assert d.scenes().len() == 1
+    assert d.num("x/y/1", 0.0) == 2.0
+}

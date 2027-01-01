@@ -1,0 +1,139 @@
+/// Opens a film file and runs it: kept open for the editor with `--live`, or as an ordinary Bloodshot film.
+namespace bloodshot.studio
+
+fn bad(why: str) -> bloodshot.Error { bloodshot.Error { kind: bloodshot.ErrorKind.Io, detail: why.clone() } }
+fn wide_white(accent: ui.Color) -> ui.Color {
+    let l = accent.r * 0.2126 + accent.g * 0.7152 + accent.b * 0.0722
+    if 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 * 0.8 { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) } else { ui.Color.srgb(17u8, 17u8, 17u8, 1.0) }
+}
+fn slot_of(fonts: Fonts, path: str) -> Option<u8> { if !path.is_empty() { for i in 0..fonts.more.len() { if fonts.more[i] == path { return .Some(19u8 + i.to_u8()) } } }; .None }
+fn caption_slot(file: FilmFile) -> u8 { for x in file.caption_style { if x.k == "captions" { return slot_of(file.fonts, x.font) ?? 18u8 } }; 18u8 }
+/// Draws one emoji to a picture file and writes its path, in `src/mac/studio_emoji_mac.m`. A film's `main` provides it.
+pub shareable extern service EmojiHost { fn draw(text: [u8], mut path: [u8]) -> u64 = "bloodshot_studio_emoji" }
+fn emoji_picture(text: str) -> Option<str> needs { EmojiHost } {
+    provide { Arena } {
+        let path: [u8] = std.slice.new<u8>(1024, 0u8)
+        let n = EmojiHost.draw(text, mut path)
+        if n == 0 { return .None }
+        let name = std.bytes.Bytes.new()
+        name.push_bytes(path[0..n])
+        .Some(name.to_str() ?? "")
+    }
+}
+/// `type` is the lettering of the film as it was, so that an edit shapes only the new words. It is taken when this succeeds.
+/// `short` is the short side of the picture in pixels: 1080 for a normal video, 2160 for 4K, less for a quick look.
+fn open(path: str, short: u32, own: fn(Film, SceneFile, Now, mut Pen) -> bool, mut kept: Vec<bloodshot.KeptVideo>, mut type: Type) -> bloodshot.Scene<Reel>
+    needs { std.sys.Fs, bloodshot.Host, bloodshot.TextHost, EmojiHost } fails { bloodshot.Error } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => fail bad("cannot read $path") }
+    let file = try { std.json.decode<FilmFile>(text)? } catch { _ => fail bad("the film file is not complete") }
+    for f in [(Face.Display, file.fonts.display.clone()), (Face.Body, file.fonts.body.clone()), (Face.Bold, file.fonts.bold.clone())] {
+        if !f.1.is_empty() && !bloodshot.register_font_file(f.1, f.0.slot()) { fail bad("cannot open the font ${f.1}") }
+    }
+    let faces: Vec<u8> = [16u8, 17u8, 18u8]
+    for i in 0..std.num.min<u64>(file.fonts.more.len(), 200) {
+        let slot = 19u8 + i.to_u8()
+        if !bloodshot.register_font_file(file.fonts.more[i], slot) { fail bad("cannot open the font ${file.fonts.more[i]}") }
+    }
+    let k = short.to_f64() / std.num.min<u32>(file.width, file.height).to_f64()
+    let (w, h) = ((file.width.to_f64() * k / 2.0 + 0.5).to_u32() * 2, (file.height.to_f64() * k / 2.0 + 0.5).to_u32() * 2)
+    let track = file.brand.tracking.to_f32()
+    let set = "${file.fonts.display}|${file.fonts.body}|${file.fonts.bold}|$track"
+    for x in file.fonts.more { set.push("|$x") }
+    // Every word ever typed stays shaped until there are many; then only those of the film are shaped again.
+    if type.fonts != set || type.lines.len() > 3000 { type = Type { fonts: move set, ..Type.none() } }
+    type.emoji = Map.new<str, u32>()
+    type.shape_all(faces.view_of(), "0123456789,. ", track)
+    let slots: Vec<u32> = []
+    let plates: Vec<bloodshot.VideoPlate> = []
+    let images: Vec<bloodshot.ImageSpec> = []
+    for f in file.files {
+        if f.video { let at = bloodshot.keep_video(mut kept, f.path)?; slots.push(plates.len().to_u32()); plates.push(kept[at].plate) }
+        else { let n = images.len().to_u32() + 1; slots.push(n); images.push(bloodshot.ImageSpec { slot: n, path: f.path.clone() }) }
+    }
+    if images.len() > 64 { fail bad("a film can show at most 64 pictures; this one has ${images.len()}") }
+    for s in file.scenes {
+        let used = faces.clone()
+        for x in s.style { if slot_of(file.fonts, x.font) is .Some(n) { used.push(n) } }
+        for x in s.text { type.shape_all(used.view_of(), x.v, track) }
+        for x in s.items { type.shape_all(used.view_of(), x, track) }
+        for x in s.data { type.shape_all(used.view_of(), x.v, track) }
+        for x in s.words { type.shape_all([18u8, caption_slot(file)], x.w, track) }
+    }
+    let audio: Vec<bloodshot.AudioClip> = []
+    for i in 0..file.sound.len() {
+        let c = file.sound[i]
+        let keys: Vec<bloodshot.GainKey> = []
+        for q in c.keys { keys.push(bloodshot.GainKey { at_ns: (q.at * 1000000000.0).to_u64(), gain_db: q.db.to_f32() }) }
+        audio.push(bloodshot.AudioClip {
+            id: bloodshot.ClipId { raw: i.to_u32() }, path: c.path.clone(), start_ns: (c.at * 1000000000.0).to_u64(), gain_db: c.gain.to_f32(), src_in_ns: (c.from * 1000000000.0).to_u64()
+            src_out_ns: if c.to > 0.0 { .Some((c.to * 1000000000.0).to_u64()) } else { .None }, fade_in_ns: (c.fade_in * 1000000000.0).to_u64(), fade_out_ns: (c.fade_out * 1000000000.0).to_u64(), gain_keys: move keys
+        })
+    }
+    let ns = (file.dur * 1000000000.0).to_u64()
+    let accent = colour(file.brand.accent, ui.Color.from_rgb(0xe4572eu32, 1.0))
+    let film = Film {
+        w: w.to_f32(), h: h.to_f32(), u: std.num.min<u32>(w, h).to_f32() / 100.0
+        back: colour(file.brand.background, ui.Color.from_rgb(0xf6f1e7u32, 1.0)), ink: colour(file.brand.text, ui.Color.from_rgb(0x1d1b18u32, 1.0)), accent, on_accent: wide_white(accent)
+        logo: file.brand.logo.clone(), chunks: cut_chunks(file), lettering: std.mem.replace(mut type, Type.none()), plates: move plates, slots: move slots, file: file.clone()
+    }
+    let reel = Reel { film: move film, own }
+    reel.learn()
+    let wanted: Vec<str> = []
+    for k in reel.film.lettering.emoji.keys() { wanted.push(k.clone()) }
+    for k in wanted {
+        if images.len() >= 64 { break }
+        if emoji_picture(k) is .Some(at) { let n = images.len().to_u32() + 1; reel.film.lettering.emoji.insert(k.clone(), n); images.push(bloodshot.ImageSpec { slot: n, path: at }) }
+    }
+    bloodshot.Scene<Reel> {
+        title: file.title.clone(), duration_ns: ns
+        spec: bloodshot.CanvasSpec { width_px: bloodshot.EvenPx(w), height_px: bloodshot.EvenPx(h), fps: bloodshot.Fps(file.fps), scale: bloodshot.BackingScale.OneX, shutter_samples: bloodshot.SubSamples(1u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: move reel
+        tl: bloodshot.CompiledTimeline { tracks: [], segs: [], beats: [], duration_ns: ns }
+        audio: move audio, images: move images
+    }
+}
+pub fn run(own: fn(Film, SceneFile, Now, mut Pen) -> bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost, EmojiHost } {
+        let a = std.os.args()
+        if a.len() == 0 { std.sys.Stdio.eprintln("usage: film FILM.json [--short PIXELS] [--live | Bloodshot film options]"); return 2u8 }
+        let path = a[0].clone()
+        let (short, live): (u32, bool) = (1080, false)
+        let rest: Vec<str> = []
+        let (sound, video): (str, str) = ("", "")
+        let i = 1u64
+        while i < a.len() {
+            if a[i] == "--live" { live = true }
+            else if a[i] == "--short" && i + 1 < a.len() { i += 1; short = (std.num.parse_f64(a[i]) ?? 1080.0).to_u32() }
+            else if a[i] == "--audio-out" && i + 1 < a.len() { i += 1; sound = a[i].clone() }
+            else { if (a[i] == "--render" || a[i] == "-o") && i + 1 < a.len() { video = a[i + 1].clone() }; rest.push(a[i].clone()) }
+            i += 1
+        }
+        try {
+            let kept: Vec<bloodshot.KeptVideo> = []
+            let scene = open(path, short, own, mut kept, mut Type.none())?
+            if !sound.is_empty() { write_mix(scene.audio.view_of(), scene.rig.film.file.dur, scene.rig.film.file.loudness.to_f32(), sound)?; return 0u8 }
+            if !live {
+                // Bloodshot's own review of motion and contrast is for its authors; the person has seen the preview.
+                // One moment per frame, as in the preview: blur over a frame would also smear the person's own footage.
+                if !video.is_empty() { rest.push("--no-verify"); if !rest.contains("--shutter-samples") { rest.push("--shutter-samples"); rest.push("1") } }
+                let track = "$video.sound.wav"
+                if !video.is_empty() { scene.audio = finished(scene.audio.view_of(), scene.rig.film.file.dur, scene.rig.film.file.loudness.to_f32(), track)? }
+                defer { if !video.is_empty() { try { std.sys.Fs.remove(track)?; std.sys.Fs.remove("$track.json")? } catch { _ => {} } } }
+                let params = try { bloodshot.FilmParams.parse(rest)? } catch { u => return cli.report(u) }
+                let .Some(opts) = params.finish()? else { return 0u8 }
+                return bloodshot.run_scene_cli(scene, opts)
+            }
+            let desk = bloodshot.LiveDesk.new(scene)
+            while !desk.ended() {
+                match desk.next(scene)? {
+                    .Load => {
+                        let words = std.mem.replace(mut scene.rig.film.lettering, Type.none())
+                        try { let next = open(path, short, own, mut kept, mut words)?; scene = move next; desk.loaded(scene); let used: Vec<str> = []; for f in scene.rig.film.file.files { if f.video { used.push(f.path.clone()) } }; bloodshot.drop_videos(mut kept, used) } catch { e => { scene.rig.film.lettering = move words; desk.failed(e.detail) } }
+                    }
+                    .Seen(t) => desk.say("{\"ok\":true,\"seen\":${std.json.encode(scene.rig.seen(t))}}\n")
+                    .Nothing => {}
+                }
+            }
+            desk.close()
+            0u8
+        } catch { e => { std.sys.Stdio.eprintln("error: ${e.detail}"); 1u8 } }
+}

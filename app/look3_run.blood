@@ -1,0 +1,631 @@
+/// Building and drawing 3D shots with the installed Bloodshot, outside the window: the commands of `./studio`, and the
+/// helper behind the 3D editor, which keeps one shot open and draws it whenever the editor asks.
+///
+/// Editor and helper talk through small files in `.studio/look3/NAME/`, each replaced in one step: `ask.json` from the
+/// editor, `state.json` (what the helper is doing), `out.json` and `out.bgra` (its newest answer), and `still.*` (the
+/// last good picture, shown at once the next time).
+namespace studio
+
+/// Goes up when our additions to Bloodshot change, so shots built with older ones are built again.
+const L3_MARK: str = "look3-3"
+const L3_SHORT: f64 = 540.0
+
+@derive(std.Json, Eq) pub struct L3Ask { pub n: u64 = 0, pub t: f64 = 0.0, pub spp: u64 = 6, pub look: str = "", pub plain: bool = false
+    /// Goes up with every press on the picture; `x` and `y` are pixels of it.
+    pub press: u64 = 0, pub x: u64 = 0, pub y: u64 = 0, pub quit: bool = false }
+/// One thing the shot draws, as the shot itself made it. `i` is its place in the drawing order.
+@derive(std.Json) pub struct L3Thing { pub i: u64, pub kind: i64, pub m: Vec<f64>, pub colour: Vec<f64>, pub glow: Vec<f64>, pub rough: f64, pub metal: f64, pub coat: f64, pub ior: f64, pub box: Vec<f64> = [] }
+@derive(std.Json) pub struct L3Said { pub n: u64 = 0, pub error: str = "", pub t: f64 = -1.0, pub plain: bool = false, pub ms: f64 = 0.0, pub cam: Vec<f64> = [], pub things: Vec<L3Thing> = [], pub press: u64 = 0, pub hit: i64 = -1 }
+/// `step` is `build`, `load`, `draw`, `ready`, `rest` while other big work has the memory, or `failed`; `usual` how many seconds it took the last time.
+@derive(std.Json) pub struct L3State { pub step: str = "", pub usual: f64 = 0.0, pub note: str = "", pub w: u64 = 0, pub h: u64 = 0, pub dur: f64 = 0.0 }
+@derive(std.Json) struct L3Times { build: f64 = 0.0, load: f64 = 0.0, draw: f64 = 0.0
+    /// Seconds for one picture of a draft and of the finished clip.
+    draft: f64 = 0.0, full: f64 = 0.0 }
+@derive(std.Json) pub struct L3Still { pub w: u64 = 0, pub h: u64 = 0, pub t: f64 = 0.0 }
+
+fn l3_dir(dir: str, name: str) -> str { "$dir/.studio/look3/$name" }
+fn l3_read(path: str) -> str needs { std.sys.Fs } { try { std.sys.Fs.read_text(path)? } catch { _ => "" } }
+fn l3_write(path: str, text: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text).view_of())?; true } catch { _ => false } }
+fn l3_remove(path: str) needs { std.sys.Fs } { let _ = try { std.sys.Fs.remove(path)?; true } catch { _ => false } }
+fn l3_state(dir: str, name: str, s: L3State) needs { std.sys.Fs } { let _ = l3_write("${l3_dir(dir, name)}/state.json", std.json.encode(s)) }
+fn l3_times(dir: str, name: str) -> L3Times needs { std.sys.Fs } { try { std.json.decode_bytes<L3Times>(std.bytes.of_str(l3_read("${l3_dir(dir, name)}/times.json")).view_of())? } catch { _ => L3Times {} } }
+
+// ---------- building
+
+fn l3_good_name(n: str) -> bool {
+    if n.len() < 2 || n.len() > 41 { return false }
+    for i in 0..n.len() {
+        let b = n.byte(i)
+        if !((b >= 97u8 && b <= 122u8) || (i > 0 && (b == 95u8 || (b >= 48u8 && b <= 57u8)))) { return false }
+    }
+    true
+}
+/// The script of a shot, once it is sure that it can be built.
+fn l3_source(dir: str, name: str) -> str needs { std.sys.Fs } fails { Trouble } {
+    if !l3_good_name(name) { fail Trouble { why: "Names of 3D shots use lowercase letters, numbers and _, for example: ./studio clip spinning_logo" } }
+    let src = l3_read("$dir/clips/$name.blood")
+    if src.is_empty() { fail Trouble { why: "Write the 3D shot first: clips/$name.blood" } }
+    for l in src.split("\n") { if l.trim().replace(";", "") == "namespace bloodshot.$name" { return src } }
+    fail Trouble { why: "clips/$name.blood must declare: namespace bloodshot.$name" }
+}
+/// Bloodshot's folder, with our additions in it.
+fn l3_engine(res: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let root = "${engines_dir()}/bloodshot"
+    if !is_there("$root/scripts/bloodshot") || !is_there("$root/.toolchain") { fail Trouble { why: "3D shots need Bloodshot 3D. Open System and press Install next to it, then try again." } }
+    lay_source(res, root)?
+    if !l3_read("$root/src/gpu/pathtrace_overrides.h").contains("bs_look_aim") || !l3_read("$root/src/host/commands/session_proto.blood").contains(".bgra") { l3_patch(res, root, L3_PATCH)? }
+    if !is_there("$root/src/geometry/sdf/sdf_keep.blood") { l3_patch(res, root, L3_FAST)? }
+    root
+}
+fn l3_patch(res: str, root: str, text: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let patch = "${engines_dir()}/cache/look3.patch"
+    if !l3_write(patch, text) { fail Trouble { why: "The 3D editor's parts could not be saved. Check the free space on this Mac." } }
+    try { run_tool("/usr/bin/git", ["apply", patch], root, tool_env(res, []), .Quiet)? } catch { _ => fail Trouble { why: "Bloodshot 3D is not the version this app needs. Open System and press Repair next to it, then try again." } }
+}
+/// Bloodshot builds one film at a time in one folder, so every program of ours waits its turn here.
+fn l3_turn() -> std.sys.Fs.Lock needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    let path = "${engines_dir()}/cache/look3.lock"
+    match try { std.sys.Fs.try_lock_path(path)? } catch { _ => Option<std.sys.Fs.Lock>.None } { .Some(l) => return l, .None => {} }
+    tell("Waiting for another 3D shot to finish building")
+    try { std.sys.Fs.lock_path_within(path, std.time.seconds(900))? } catch { _ => fail Trouble { why: "Another 3D shot is still being built. Try again when it is done." } }
+}
+/// Puts only this shot in Bloodshot's build, so a broken one elsewhere cannot stop it. The app's own files there stay.
+fn l3_stage(root: str, name: str, src: str) needs { std.sys.Fs } fails { Trouble } {
+    if is_there("$root/src/examples/flagship/$name.blood") { fail Trouble { why: "\"$name\" is the name of a Bloodshot sample. Pick another." } }
+    let group = "$root/src/examples/studies"
+    try {
+        std.sys.Fs.make_dir_all(group)?
+        for e in std.sys.Fs.list(group)? { if e.name.ends_with(".blood") && e.name != "$name.blood" && e.name != "studio.blood" && e.name != "project.blood" && e.name != "project_main.blood" { std.sys.Fs.remove("$group/${e.name}")? } }
+    } catch { _ => fail Trouble { why: "Bloodshot's folder could not be prepared." } }
+    if l3_read("$group/$name.blood") != src { if !l3_write("$group/$name.blood", src) { fail Trouble { why: "Bloodshot's folder could not be prepared." } } }
+}
+fn l3_built(root: str, name: str, src: str) -> bool needs { std.sys.Fs } { is_there("$root/target/$name") && l3_read("$root/target/$name.$L3_MARK") == src }
+/// The shot as a program. Built only when its script changed, or when `again` asks for its checks.
+fn l3_build(res: str, dir: str, name: str, again: bool) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let src = l3_source(dir, name)?
+    let root = l3_engine(res)?
+    let film = "$root/target/$name"
+    if !again && l3_built(root, name, src) { return film }
+    let turn = l3_turn()?
+    let bad: Option<Trouble> = try {
+        l3_remove("$film.$L3_MARK")
+        let env = tool_env(res, l3_shapes(dir, name, src))
+        let quick = l3_quick(src)
+        l3_stage(root, name, quick)?
+        // A script that is written in an unusual way may not build with the faster shapes. It is built as it is then.
+        if quick == src || !(try { run_tool("$root/scripts/bloodshot", ["verify", name.clone()], root, env.clone(), .Quiet)?; true } catch { _ => false }) {
+            l3_stage(root, name, src)?
+            run_tool("$root/scripts/bloodshot", ["verify", name.clone()], root, env, .Quiet)?
+        }
+        let _ = l3_write("$film.$L3_MARK", src)
+        .None
+    } catch { e => .Some(e) }
+    turn.release()
+    if bad is .Some(e) { fail e }
+    film
+}
+
+/// The script with Bloodshot's shape makers replaced by ours, which use every core and keep the finished shapes. Those
+/// need more rights, so every function on the way to them gets the words for that. Lines keep their numbers.
+fn l3_quick(src: str) -> str {
+    let lines = src.replace("sdf_mesh_field(", "sdf_mesh_field_kept(").replace("sdf_recompute_normals(", "sdf_recompute_normals_kept(").split("\n")
+    let calls: Vec<str> = ["sdf_mesh_field_kept", "sdf_recompute_normals_kept"]
+    let at = 0u64
+    while at < calls.len() {
+        let i = 0u64
+        while i < lines.len() {
+            let l: str = lines[i].clone()
+            if !(l.starts_with("fn ") || l.starts_with("priv fn ") || l.starts_with("pub fn ")) { i += 1; continue }
+            let open = i
+            while open < lines.len() && !lines[open].trim().ends_with("{") && !lines[open].trim().ends_with("}") { open += 1 }
+            let end = open
+            while end < lines.len() && lines[end] != "}" { end += 1 }
+            let name = between("$l(", "fn ", "(").split("<")[0].clone()
+            let known = name == "main"
+            for c in calls { if c == name { known = true } }
+            if !known && end < lines.len() && lines[open].trim().ends_with("{") {
+                let hit = false
+                for k in open + 1..end { if l3_calls(lines[k], calls[at]) { hit = true } }
+                if hit {
+                    let where = open
+                    for k in i..open + 1 { if lines[k].contains("fails {") { where = k } }
+                    let mark = if lines[where].contains("fails {") { "fails {" } else { "{" }
+                    let cut = try { std.text.rfind(lines[where], mark)? } catch { _ => return src.clone() }
+                    lines[where] = "${lines[where][0..cut]}needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } ${lines[where][cut..lines[where].len()]}"
+                    calls.push(name)
+                }
+            }
+            i = open + 1
+        }
+        at += 1
+    }
+    std.text.join(lines, "\n")
+}
+/// Whether a line calls a function of this name, and not one whose name only ends with it.
+fn l3_calls(line: str, name: str) -> bool {
+    let from = 0u64
+    loop {
+        let at = try { std.text.find_from(line, "$name(", from)? } catch { _ => return false }
+        let b = if at == 0 { 32u8 } else { line.byte(at - 1) }
+        if !(b == 95u8 || (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)) { return true }
+        from = at + 1
+    }
+}
+/// Where the finished shapes of a script are kept: a folder for its text and for every file of the project it names.
+fn l3_shapes(dir: str, name: str, src: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let what = "$L3_MARK $name $src"
+    let files = try { std.sys.Fs.list("$dir/assets")? } catch { _ => [] }
+    for f in files { if src.contains(f.name) && f.name != "$name.mp4" { if fk_stat("$dir/assets/${f.name}") is .Some(s) { what.push(" ${f.name} ${s.0} ${s.1}") } } }
+    let all = "${engines_dir()}/cache/shapes"
+    let at = "$all/${std.hash.xxh64(std.bytes.of_str(what).view_of(), 0u64)}"
+    let _ = try { std.sys.Fs.make_dir_all(at)?; true } catch { _ => return [] }
+    // What is used now counts as new, so what goes first is what nobody opened for the longest time.
+    let _ = ask_tool("/usr/bin/find", [at.clone(), "-type", "f", "-exec", "/usr/bin/touch", "{}", "+"], "", [], 20)
+    l3_trim(all, "-type f", 2048)
+    ["BLOODSHOT_SHAPES=$at"]
+}
+/// Keeps the newest `mb` MB of the files that `which` finds in a folder.
+fn l3_trim(at: str, which: str, mb: u64) needs { std.sys.Process } {
+    let _ = ask_tool("/bin/sh", ["-c", "find \"$$1\" $which -exec stat -f '%m %z %N' {} + 2>/dev/null | sort -rn | awk -v most=$$2 '{ sum += $$2; if (sum > most) { sub(/^[0-9]+ [0-9]+ /, \"\"); print } }' | while IFS= read -r f; do rm -f \"$$f\"; done", "sh", at.clone(), "${mb * 1048576}"], "", [], 30)
+}
+
+// ---------- commands
+
+/// The file with a shot's hand edits, or nothing when it has none.
+fn l3_saved(dir: str, name: str) -> (str, str) needs { std.sys.Fs } {
+    let d = try { load_doc(dir)? } catch { _ => return ("", "") }
+    let text = l3_lines(d, name)
+    if text.is_empty() { return ("", "") }
+    // The name says what is in it: finished frames are kept by the edits they were drawn with.
+    let path = "${l3_dir(dir, name)}/look-${std.hash.xxh64(std.bytes.of_str(text).view_of(), 0u64)}.txt"
+    let _ = try { std.sys.Fs.make_dir_all(l3_dir(dir, name))?; true } catch { _ => false }
+    if !l3_write(path, text) { return ("", "") }
+    (path, text)
+}
+/// Runs a film with the noise remover, or without it on a Mac where it did not install.
+fn l3_film(film: str, args: Vec<str>, root: str, res: str, more: Vec<str>, pass: Pass) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let with = more.clone()
+    with.push("BLOODSHOT_DENOISE=oidn")
+    try { run_tool(film, args, root, tool_env(res, with), pass)? } catch { e => {
+        if !l3_no_cleaner(e.why) { fail e }
+        run_tool(film, args, root, tool_env(res, more), pass)?
+    } }
+}
+fn l3_no_cleaner(why: str) -> bool { std.text.ascii_lower_str(why).contains("oidn") || why.contains("Image Denoise") }
+
+/// Half-made clips of runs that were stopped, up to a GB each. The name holds the process, so one still at work stays.
+fn l3_clear_halves(at: str) needs { std.sys.Fs, std.sys.Process } {
+    let all = try { std.sys.Fs.list(at)? } catch { _ => return }
+    for e in all {
+        if !e.name.contains(".rgb.mov") { continue }
+        let pid = std.num.parse_u64(between(e.name, ".", ".rgb.mov")) ?? 0
+        if pid > 0 && !(try { std.sys.Process.kill(pid, 0i32)?; true } catch { _ => false }) { l3_remove("$at/${e.name}") }
+    }
+}
+
+/// `./studio clip NAME [--draft] [--set CONTROL=VALUE]`: draws every frame into assets/NAME.mp4.
+fn l3_clip(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let name = ""
+    let draft = false
+    let sets: Vec<str> = []
+    let i = 0u64
+    while i < args.len() {
+        if args[i] == "--draft" { draft = true }
+        else if args[i] == "--set" { if i + 1 >= args.len() { fail Trouble { why: "--set needs NAME=VALUE." } }; sets.push("--set"); sets.push(args[i + 1].clone()); i += 1 }
+        else if name.is_empty() && !args[i].starts_with("--") { name = args[i].clone() }
+        i += 1
+    }
+    if name.is_empty() { fail Trouble { why: "Name a 3D shot: ./studio clip NAME" } }
+    tell_part(0.01, "Building the 3D shot")
+    let film = l3_build(res, dir, name, false)?
+    let root = l3_engine(res)?
+    l3_clear_halves("$root/target")
+    let at = l3_dir(dir, name)
+    try { std.sys.Fs.make_dir_all(at)? } catch { _ => fail Trouble { why: "The project folder could not be written." } }
+    // Next to this file Bloodshot keeps every finished frame, so a clip that was stopped goes on where it was.
+    let raw = "$at/${if draft { "draft" } else { "full" }}.rgb.mov"
+    l3_trim("$dir/.studio/look3", "-name '*.png' -path '*.rgb.mov.frames/*'", 1024)
+    let (look, edits) = l3_saved(dir, name)
+    let src = l3_source(dir, name)?
+    let env = l3_shapes(dir, name, if sets.is_empty() { src } else { "$src ${std.text.join(sets, " ")}" })
+    if !look.is_empty() { env.push("BLOODSHOT_LOOK=$look") }
+    let a: Vec<str> = ["--render", raw.clone(), "--resume"]
+    // A draft is a quarter of the picture at 15 pictures a second: seconds instead of minutes.
+    if draft { for x in ["BLOODSHOT_SPP=8", "BLOODSHOT_DENOISE_QUALITY=fast"] { env.push(x.clone()) }; for x in ["--layout-size", "--fps", "15", "--no-audio", "--no-verify"] { a.push(x.clone()) } }
+    for x in sets { a.push(x.clone()) }
+    tell_part(0.03, "Making the shapes")
+    let fill = L3Fill { res: res.clone(), dir: dir.clone(), name: name.clone(), draft, empty: !is_there("$dir/assets/$name.mp4"), fps: if draft { 15.0 } else { std.num.parse_f64(between(src, "Fps(", "u32")) ?? 30.0 } }
+    let bad: Option<Trouble> = try {
+        let with = env.clone()
+        with.push("BLOODSHOT_DENOISE=oidn")
+        try { l3_draw(film, a, root, tool_env(res, with), mut fill)? } catch { e => {
+            if !l3_no_cleaner(e.why) { fail e }
+            l3_draw(film, a, root, tool_env(res, env), mut fill)?
+        } }
+        tell_part(0.95, "Saving the 3D shot")
+        l3_keep(res, dir, name, raw, edits, draft)?
+        .None
+    } catch { e => .Some(e) }
+    // Every pixel without loss is large, so it goes in any case. The frames stay.
+    l3_remove(raw)
+    l3_remove("$raw.bloodshot-tmp.mov")
+    if bad is .Some(e) { fail e }
+    tell_part(1.0, if draft { "Saved a draft: half the size, 15 pictures a second. Press Use in the video before you export." } else { "Saved assets/$name.mp4" })
+    tell_file("assets/$name.mp4")
+    if !draft { tell("Use it as a scene's \"media\": assets/$name.mp4") }
+}
+/// What is known while a clip is drawn. `empty`: the video has no clip of this shot yet, so it gets the frames as they come.
+struct L3Fill { res: str, dir: str, name: str, draft: bool, empty: bool, fps: f64, files: Vec<str> = [], count: u64 = 0, first: u64 = 0, next: u64 = 0, wait: u64 = 3 }
+/// Runs the shot and says how far it is, with the time left from the first picture on.
+fn l3_draw(film: str, args: Vec<str>, root: str, env: Vec<str>, mut fill: L3Fill) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let cmd = std.sys.command(film)
+    cmd.args = args.clone(); cmd.cwd = root.clone(); cmd.env = .Some(env.clone())
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "The 3D shot could not be started." } }
+    let times = l3_times(fill.dir, fill.name)
+    let (got, line, tail) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), "")
+    fill.files = []; fill.first = 0
+    // From the last time. A finished picture takes about ten times as long as one of a draft, until it was measured.
+    let each = if fill.draft { times.draft } else if times.full > 0.0 { times.full } else { times.draft * 10.0 }
+    loop {
+        got.clear()
+        let n = try { kid.read_stdout_some(mut got)? } catch { _ => 0 }
+        if n == 0 { break }
+        for i in 0..got.len() {
+            if got.byte(i) != 10u8 { line.push_byte(got.byte(i)); continue }
+            let s = std.text.from_utf8_lossy(line.view_of()).trim()
+            line.clear()
+            if s.is_empty() { continue }
+            if s.starts_with("render: frame ") {
+                let done = std.num.parse_f64(between(s, "frame ", "/")) ?? 0.0
+                let all = std.num.parse_f64(between(s, "/", " (")) ?? 0.0
+                let now = std.sys.Clock.now()
+                if done <= 1.0 { fill.first = now }
+                // The first picture also prepares the graphics card, so it does not count.
+                else { each = (now - fill.first).to_f64() / 1000000000.0 / (done - 1.0) }
+                if all > 0.0 { tell_part(0.04 + 0.9 * done / all, "Drawing pictures${l3_left(each * (all - done))}") }
+            } else if s.starts_with("kept: frame ") {
+                let rest: str = s[12..s.len()].clone()
+                fill.files.push(try { rest[std.text.find(rest, " ")? + 1..rest.len()].clone() } catch { _ => "" })
+                l3_early(mut fill)
+            } else if s.starts_with("kept: ") {
+                let have = std.num.parse_u64(between(s, "kept: ", " of")) ?? 0
+                fill.count = std.num.parse_u64(s[std.num.min<u64>(s.len(), 6 + "$have of ".len())..s.len()]) ?? 0
+                if have > 0 { tell("$have of ${fill.count} pictures were drawn before and are used again.") }
+                tell_part(0.04, "Drawing pictures${l3_left(each * (fill.count - std.num.min<u64>(have, fill.count)).to_f64())}")
+            } else { tail = "${if tail.len() > 2000 { "" } else { tail }}\n$s" }
+        }
+    }
+    let end = try { kid.wait()? } catch { _ => std.sys.Exit.Unknown }
+    if !ends_well(end) { fail Trouble { why: if tail.is_empty() { "The 3D shot stopped early. Open System to see whether every part of the app works." } else { tail.trim() } } }
+    let t = l3_times(fill.dir, fill.name)
+    if fill.draft { t.draft = each } else { t.full = each }
+    let _ = l3_write("${l3_dir(fill.dir, fill.name)}/times.json", std.json.encode(t))
+}
+fn l3_left(s: f64) -> str { if s < 1.0 { "" } else if s > 90.0 { ", about ${fixed(s / 60.0, 0)} min left" } else { ", about ${fixed(s, 0)} s left" } }
+/// Puts what is drawn so far in the video, the last picture held to the end. Only for a shot that has no clip there yet.
+fn l3_early(mut f: L3Fill) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let now = std.sys.Clock.now()
+    let n = f.files.len()
+    if !f.empty || now < f.next || f.count == 0 || n >= f.count { return }
+    let at = l3_dir(f.dir, f.name)
+    let list = "ffconcat version 1.0\n"
+    for i in 0..n {
+        let file = f.files[i].replace("'", "'\\''")
+        if file.is_empty() { return }
+        list.push("file '$file'\nduration ${fixed((if i + 1 < n { 1 } else { f.count - i }).to_f64() / f.fps, 5)}\n")
+    }
+    let part = "$at/early.mp4"
+    let keep = "${f.dir}/.studio/masters"
+    let ok = try {
+        std.sys.Fs.make_dir_all("${f.dir}/assets")?
+        std.sys.Fs.make_dir_all(keep)?
+        l3_write("$at/early.txt", list) && ask_tool("${f.res}/bin/ffmpeg", ["-y", "-nostdin", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", "$at/early.txt", "-vf", "fps=${fixed(f.fps, 3)},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", part.clone()], "", tool_env(f.res, []), 30).ok
+    } catch { _ => false }
+    if !ok { f.empty = false; return }
+    let _ = l3_write("$keep/${f.name}.draft", "")
+    let _ = try { std.sys.Fs.rename(part, "${f.dir}/assets/${f.name}.mp4")?; true } catch { _ => false }
+    if n == 1 { tell_file("assets/${f.name}.mp4") }
+    f.next = now + f.wait * 1000000000
+    f.wait *= 2
+}
+/// The preview and the export both read this MP4. `NAME.draft` next to the edits says that it is only a draft.
+fn l3_keep(res: str, dir: str, name: str, raw: str, edits: str, draft: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let keep = "$dir/.studio/masters"
+    try { std.sys.Fs.make_dir_all(keep)?; std.sys.Fs.make_dir_all("$dir/assets")? } catch { _ => fail Trouble { why: "The project folder could not be written." } }
+    let small = "$dir/.studio/clip-$name.mp4"
+    let a: Vec<str> = ["-y", "-nostdin", "-loglevel", "error", "-i", raw.clone(), "-vf", "zscale=matrix=709:primaries=709:transfer=709:range=limited:rangein=full:matrixin=gbr:primariesin=709:transferin=709:dither=error_diffusion,format=yuv420p", "-g", "15", "-c:v", "libx264", "-preset", if draft { "veryfast" } else { "medium" }, "-crf", "12", "-pix_fmt", "yuv420p", "-x264-params", "aq-mode=3:aq-strength=0.9:deblock=-1,-1", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", "-an", small.clone()]
+    run_tool("$res/bin/ffmpeg", a, dir, tool_env(res, []), .Quiet)?
+    if draft { let _ = l3_write("$keep/$name.draft", "") } else { l3_remove("$keep/$name.draft") }
+    try { std.sys.Fs.rename(small, "$dir/assets/$name.mp4")? } catch { _ => fail Trouble { why: "assets/$name.mp4 could not be saved." } }
+    // Older versions kept a second, larger copy that nothing reads.
+    l3_remove("$keep/$name.mov")
+    let _ = l3_write("$keep/$name.look", edits)
+}
+/// The 3D shots of a video that are only drafts, for a word before the export.
+pub fn l3_drafts(dir: str, d: Doc) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for s in d.scenes() {
+        let m = d.text("scenes/$s/media")
+        if !m.starts_with("assets/") || !m.ends_with(".mp4") { continue }
+        let name: str = m[7..m.len() - 4].clone()
+        if is_there("$dir/.studio/masters/$name.draft") { out.push(name) }
+    }
+    out
+}
+/// `./studio clip-check NAME [f0,f30]`: the shot's own checks, and stills of it side by side.
+fn l3_check(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    if args.is_empty() { fail Trouble { why: "Name a 3D shot: ./studio clip-check NAME f0,f30,f60" } }
+    let name = args[0].clone()
+    tell_part(0.05, "Building and checking the 3D shot")
+    let film = l3_build(res, dir, name, true)?
+    let root = l3_engine(res)?
+    let out = "$dir/.studio/clip-$name"
+    let _ = try { std.sys.Fs.remove_tree(out)?; true } catch { _ => false }
+    try { std.sys.Fs.make_dir_all(out)? } catch { _ => fail Trouble { why: "The project folder could not be written." } }
+    let (look, _edits) = l3_saved(dir, name)
+    let env = l3_shapes(dir, name, l3_source(dir, name)?)
+    if !look.is_empty() { env.push("BLOODSHOT_LOOK=$look") }
+    tell_part(0.4, "Drawing the stills")
+    l3_film(film, ["--stills", out.clone(), "--at", if args.len() > 1 { args[1].clone() } else { "f0,f30,f60,f90" }], root, res, env, .Echo)?
+    // In time order: f9 comes before f30.
+    let shots: Vec<u64> = []
+    let found = try { std.sys.Fs.list(out)? } catch { _ => [] }
+    for e in found { if e.name.starts_with("f") && e.name.ends_with(".png") { shots.push(std.num.parse_u64(e.name[1..e.name.len() - 4]) ?? 0) } }
+    for i in 1..shots.len() { let j = i; while j > 0 && shots[j] < shots[j - 1] { let x = shots[j]; shots[j] = shots[j - 1]; shots[j - 1] = x; j -= 1 } }
+    let sheet = ""
+    if shots.len() > 1 {
+        let a: Vec<str> = ["-y", "-nostdin", "-loglevel", "error"]
+        let (each, all) = ("", "")
+        for i in 0..shots.len() { a.push("-i"); a.push("$out/f${shots[i]}.png"); each.push("[$i]scale=-2:900,format=rgb24[s$i];"); all.push("[s$i]") }
+        for x in ["-filter_complex", "$each${all}hstack=${shots.len()}", "-frames:v", "1", "$out/sheet.png"] { a.push(x.clone()) }
+        if ask_tool("$res/bin/ffmpeg", a, "", [], 60).ok { sheet = " sheet.png shows them side by side." }
+    }
+    tell_part(1.0, "Stills are in .studio/clip-$name/.$sheet Look at them before you make the clip.")
+}
+/// `./studio bloodshot TOOL …`, for AI tools. Files of the project can be named as they are.
+fn l3_tool(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let known: Vec<str> = ["audio", "beats", "catalog", "daylight", "diff", "flow", "frame", "frames", "image", "inspect", "lab", "list", "movie", "params", "probe", "project", "proof", "qa", "review", "scout", "sheet", "state-diff", "strip", "track", "verify"]
+    let sub = if args.is_empty() { "" } else { args[0].clone() }
+    if sub == "live" && args.len() > 1 { return l3_live(res, dir, args[1])? }
+    let root = l3_engine(res)?
+    if sub == "source" {
+        if args.len() < 2 || args[1].contains("..") || args[1].starts_with("/") { fail Trouble { why: "Name a file: ./studio bloodshot source src/geometry/io/gltf3d.blood 1-80" } }
+        let text = l3_read("$root/${args[1]}")
+        if text.is_empty() { fail Trouble { why: "That file is not part of Bloodshot." } }
+        let (from, to): (u64, u64) = (1, 400)
+        if args.len() > 2 { let p = args[2].split("-"); if p.len() == 2 { from = std.num.parse_u64(p[0]) ?? 1; to = std.num.parse_u64(p[1]) ?? 400 } }
+        let n = 0u64
+        for l in text.split("\n") { n += 1; if n >= from && n <= to { tell("$n: $l") } }
+        return
+    }
+    let fine = sub == "film"
+    for k in known { if k == sub { fine = true } }
+    if !fine { fail Trouble { why: "Use one of: film, source, ${std.text.join(known, ", ")}" } }
+    let mine = ""
+    for i in 1..args.len() { if mine.is_empty() && l3_good_name(args[i]) && is_there("$dir/clips/${args[i]}.blood") { mine = args[i].clone() } }
+    let a: Vec<str> = []
+    for x in args {
+        let ours = false
+        for p in ["assets/", "clips/", ".studio/", "exports/", "voice/"] { if x.starts_with(p) { ours = true } }
+        a.push(if ours { "$dir/$x" } else { x.clone() })
+    }
+    if sub == "film" {
+        if mine.is_empty() { fail Trouble { why: "Name one of your 3D shots: ./studio bloodshot film NAME --params --json" } }
+        let film = l3_build(res, dir, mine, false)?
+        let rest: Vec<str> = []
+        for i in 2..a.len() { rest.push(a[i].clone()) }
+        l3_film(film, rest, root, res, [], .Echo)?
+        return
+    }
+    if mine.is_empty() { run_tool("$root/scripts/bloodshot", a, root, tool_env(res, ["BLOODSHOT_DENOISE=oidn"]), .Echo)?; return }
+    // These tools build the shot themselves, so they take their turn as well.
+    let src = l3_source(dir, mine)?
+    let turn = l3_turn()?
+    let bad: Option<Trouble> = try { l3_stage(root, mine, src)?; run_tool("$root/scripts/bloodshot", a, root, tool_env(res, ["BLOODSHOT_DENOISE=oidn"]), .Echo)?; .None } catch { e => .Some(e) }
+    turn.release()
+    if bad is .Some(e) { fail e }
+}
+fn l3_timed_build(res: str, dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let _ = try { std.sys.Fs.make_dir_all(l3_dir(dir, name))?; true } catch { _ => false }
+    let was = std.sys.Clock.now()
+    let film = l3_build(res, dir, name, false)?
+    let took = (std.sys.Clock.now() - was).to_f64() / 1000000000.0
+    if took > 2.0 { let t = l3_times(dir, name); t.build = took; let _ = l3_write("${l3_dir(dir, name)}/times.json", std.json.encode(t)) }
+    film
+}
+
+// ---------- the helper behind the editor
+
+struct L3Kid { io: std.sys.IoChild, got: std.bytes.Bytes }
+fn L3Kid.ask(mut k: L3Kid, line: str, seconds: u64) -> str fails { Trouble } {
+    k.got.clear()
+    try { k.io.write_all(std.bytes.of_str("$line\n").view_of())? } catch { _ => fail Trouble { why: "" } }
+    loop {
+        let n = try { k.io.read_stdout_within(mut k.got, seconds * 1000000000)? } catch { _ => 0 }
+        if n == 0 { fail Trouble { why: "" } }
+        if k.got.byte(k.got.len() - 1) == 10u8 { return std.text.from_utf8_lossy(k.got.view_of()).trim() }
+    }
+}
+/// An answer that says it worked, as a tree.
+fn l3_reply(text: str) -> std.json.Value fails { Trouble } {
+    let v = try { std.json.Value.parse(text)? } catch { _ => fail Trouble { why: "The 3D shot gave an answer that makes no sense." } }
+    if v.get_view("ok") is .Some(x) { if x.as_bool() ?? false { return v } }
+    let why = if v.get_view("error") is .Some(x) { x.as_str() ?? "" } else { "" }
+    fail Trouble { why: if why.is_empty() { "The 3D shot could not be drawn." } else { why } }
+}
+/// Keeps one shot open and answers the editor until it is told to stop, the app is gone, or nobody asked for a while.
+fn l3_live(res: str, dir: str, name: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let at = l3_dir(dir, name)
+    try { std.sys.Fs.make_dir_all(at)? } catch { _ => fail Trouble { why: "The project folder could not be written." } }
+    let clean = true
+    loop {
+        if !l3_rest(dir, name) { return }
+        let more = try { l3_open(res, dir, name, clean)? } catch { e => {
+            if clean && l3_no_cleaner(e.why) { clean = false; true }
+            else { l3_state(dir, name, L3State { step: "failed", note: e.why.clone() }); fail e }
+        } }
+        if !more { return }
+    }
+}
+/// What needs the memory that an open shot holds, or nothing.
+fn l3_rival() -> str needs { std.sys.Fs, std.sys.Env } { match heavy_now() { "export" => "an export", "clip" | "clip-check" => "the drawing of a 3D clip", "layouts" => "the build of the layouts", "voice-expressive" => "the voice recording", _ => "" } }
+/// Waits, with nothing open, until no big work goes on. False when the editor wants no more.
+fn l3_rest(dir: str, name: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    loop {
+        let why = l3_rival()
+        if why.is_empty() { return true }
+        l3_state(dir, name, L3State { step: "rest", note: why })
+        let ask = try { std.json.decode_bytes<L3Ask>(std.bytes.of_str(l3_read("${l3_dir(dir, name)}/ask.json")).view_of())? } catch { _ => L3Ask {} }
+        if ask.quit { return false }
+        std.sys.Clock.sleep(std.time.millis(1000))
+    }
+}
+/// One session. True when it should start again: the script changed, or something else needed the memory.
+fn l3_open(res: str, dir: str, name: str, clean: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let at = l3_dir(dir, name)
+    let times = l3_times(dir, name)
+    let src = l3_source(dir, name)?
+    let root = l3_engine(res)?
+    if !l3_built(root, name, src) { l3_state(dir, name, L3State { step: "build", usual: times.build }); tell_part(0.05, "Building the 3D shot") }
+    let film = l3_timed_build(res, dir, name)?
+    times = l3_times(dir, name)
+    // The size and length of the clip that is in the video now, or of the video itself.
+    let m = MediaInfo { path: "", len: 0, date: 0, video: true }
+    fk_read_probe(mut m, ask_tool("$res/bin/ffmpeg", ["-hide_banner", "-nostdin", "-i", "$dir/assets/$name.mp4"], "", [], 20).text)
+    if m.w < 2.0 || m.h < 2.0 { let d = load_doc(dir)?; let s = film_size(d.text("format")); m.w = s.0.to_f64(); m.h = s.1.to_f64() }
+    let k = L3_SHORT / std.num.min<f64>(m.w, m.h)
+    let (w, h) = ((m.w * k / 2.0 + 0.5).to_u64() * 2, (m.h * k / 2.0 + 0.5).to_u64() * 2)
+    let state = L3State { step: "load", usual: times.load, w, h, dur: m.dur }
+    l3_state(dir, name, state)
+    tell_part(0.3, "Making the shapes")
+    let env = l3_shapes(dir, name, src)
+    env.push("BLOODSHOT_LOOK=$at/look.txt"); env.push("BLOODSHOT_LOOK_LIST=$at/list.txt")
+    if clean { env.push("BLOODSHOT_DENOISE=oidn"); env.push("BLOODSHOT_DENOISE_QUALITY=fast") }
+    if !l3_write("$at/look.txt", "") { fail Trouble { why: "The project folder could not be written." } }
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", "log=\"$$1\"; shift; exec \"$$@\" 2>\"$$log\"", "sh", "$at/log.txt", film, "--session", "--size", "${w}x$h"]
+    cmd.cwd = root.clone()
+    cmd.env = .Some(tool_env(res, env))
+    let io = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "The 3D shot could not be started." } }
+    let kid = L3Kid { io: move io, got: std.bytes.Bytes.new() }
+    let bad: Option<Trouble> = .None
+    let again = try { l3_serve(mut kid, dir, name, src, state, times)? } catch { e => { bad = .Some(e); false } }
+    let L3Kid { io: last, got: _ } = move kid
+    last.abort()
+    if bad is .Some(e) {
+        if !e.why.is_empty() { fail e }
+        // It ended by itself: its last words say why.
+        let words = "The 3D shot stopped."
+        for l in l3_read("$at/log.txt").split("\n") { if !l.trim().is_empty() { words = l.trim() } }
+        fail Trouble { why: words }
+    }
+    again
+}
+fn l3_serve(mut kid: L3Kid, dir: str, name: str, src: str, move state: L3State, move times: L3Times) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let at = l3_dir(dir, name)
+    let was = std.sys.Clock.now()
+    let _ = l3_reply(kid.ask("{\"cmd\":\"params\"}", 900)?)?
+    times.load = (std.sys.Clock.now() - was).to_f64() / 1000000000.0
+    if state.dur <= 0.0 {
+        // Asking for a frame far past the end makes the shot say how many it has.
+        let said = kid.ask("{\"cmd\":\"render\",\"at\":\"f999999\",\"out\":\"$at/none.png\"}", 60)?
+        let fps = std.num.parse_f64(between(src, "Fps(", "u32")) ?? 30.0
+        state.dur = (std.num.parse_f64(between(said, "outside [0,", ")")) ?? 90.0) / std.num.max<f64>(fps, 1.0)
+    }
+    state.step = "draw"
+    state.usual = times.draw
+    l3_state(dir, name, state)
+    tell_part(0.8, "Preparing the graphics card and drawing")
+    let (said, last) = (L3Said {}, L3Ask { n: 0, t: -1.0 })
+    let (heard, checked) = (std.sys.Clock.now(), std.sys.Clock.now())
+    // Its own first picture, before anything is asked, is number 0. The questions of the app count from 1 and never start again.
+    let first = true
+    loop {
+        let now = std.sys.Clock.now()
+        let text = l3_read("$at/ask.json")
+        let ask = try { std.json.decode_bytes<L3Ask>(std.bytes.of_str(text).view_of())? } catch { _ => L3Ask { n: 0, t: std.num.min<f64>(state.dur * 0.5, 2.0) } }
+        if ask.quit { return false }
+        if ask.n == last.n && !first {
+            // Two seconds after the last change it looks less often, and after twenty minutes it leaves.
+            if now > heard + 1200000000000 { l3_remove("$at/state.json"); return false }
+            if now > checked + 1000000000 { checked = now; if !l3_rival().is_empty() { return true }; let new = l3_read("$dir/clips/$name.blood"); if !new.is_empty() && new != src { return true } }
+            std.sys.Clock.sleep(std.time.millis(if now > heard + 2000000000 { 25 } else { 5 }))
+            continue
+        }
+        heard = now
+        if ask.press != last.press { said.hit = l3_press(mut kid, ask, mut said)? }
+        if first || ask.t != last.t || ask.spp != last.spp || ask.plain != last.plain || ask.look != last.look {
+            let _ = l3_write("$at/look.txt", if ask.plain { "" } else { ask.look })
+            let file = if ask.plain { "plain" } else { "out" }
+            let v = l3_reply(kid.ask("{\"cmd\":\"render\",\"at\":\"${l3_ms(ask.t)}ms\",\"out\":\"$at/$file.bgra\",\"spp\":${ask.spp}}", 900)?)?
+            said.ms = if v.get_view("elapsed_ms") is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
+            if said.t != ask.t || said.things.is_empty() { l3_list(mut said, l3_read("$at/list.txt")); let _ = l3_press(mut kid, L3Ask { t: ask.t }, mut said)? }
+            said.t = ask.t
+            if !ask.plain && ask.spp > 12 && ask.n > 0 { l3_still(at, state, ask.t) }
+        }
+        said.n = ask.n; said.press = ask.press; said.plain = ask.plain
+        let _ = l3_write("$at/out.json", std.json.encode(said))
+        last = move ask
+        if first {
+            first = false
+            times.draw = (std.sys.Clock.now() - was).to_f64() / 1000000000.0 - times.load
+            let _ = l3_write("$at/times.json", std.json.encode(times))
+            state.step = "ready"
+            l3_state(dir, name, state)
+            tell_part(1.0, "The 3D shot is open")
+        }
+    }
+}
+fn l3_ms(t: f64) -> u64 { (std.num.max<f64>(t, 0.0) * 1000.0 + 0.5).to_u64() }
+/// What is at a pixel, and the box round every thing in its own measures.
+fn l3_press(mut kid: L3Kid, ask: L3Ask, mut said: L3Said) -> i64 fails { Trouble } {
+    let v = l3_reply(kid.ask("{\"cmd\":\"pick\",\"at\":\"${l3_ms(ask.t)}ms\",\"out\":\"pick.png\",\"rect\":[${ask.x},${ask.y},1,1]}", 120)?)?
+    if v.get_view("boxes") is .Some(b) {
+        for i in 0..said.things.len() {
+            let n = said.things[i].i
+            let out: Vec<f64> = []
+            if b.at_view(n) is .Some(one) { for k in 0..one.len() { if one.at_view(k) is .Some(x) { out.push(x.as_f64() ?? 0.0) } } }
+            said.things[i].box = out
+        }
+    }
+    if v.get_view("pick") is .Some(p) { if p.get_view("instance_id") is .Some(x) { if x.as_f64() is .Some(n) { return n.to_i64() } } }
+    -1
+}
+/// The camera and what is drawn, from Bloodshot's own list: one record a line, numbers with spaces between.
+fn l3_list(mut said: L3Said, text: str) {
+    said.things = []
+    let at = 0u64
+    for l in text.split("\n") {
+        if l.is_empty() { continue }
+        let n: Vec<f64> = []
+        for x in l.split(" ") { n.push(std.num.parse_f64(x) ?? 0.0) }
+        if at == 0 { said.cam = n.clone() }
+        else if n.len() > 50 {
+            let kind = n[31].to_i64()
+            let m: Vec<f64> = []
+            for k in 0..16u64 { m.push(n[k]) }
+            if kind == 0 || l3_is_light(kind) { said.things.push(L3Thing { i: at - 1, kind, m, colour: [n[16], n[17], n[18]], glow: [n[20], n[21], n[22]], rough: n[19], metal: n[23], coat: n[28], ior: n[27] }) }
+        }
+        at += 1
+    }
+}
+fn l3_is_light(kind: i64) -> bool { kind == 1 || kind == 2 || kind == 5 || kind == 6 || kind == 8 }
+fn l3_still(at: str, s: L3State, t: f64) needs { std.sys.Fs } {
+    let ok = try { let _ = std.sys.Fs.copy_file("$at/out.bgra", "$at/still.part")?; std.sys.Fs.rename("$at/still.part", "$at/still.bgra")?; true } catch { _ => false }
+    if ok { let _ = l3_write("$at/still.json", std.json.encode(L3Still { w: s.w, h: s.h, t })) }
+}
+
+/// `./studio clip NAME`, `clip-check NAME FRAMES`, `catalog …` and `bloodshot …`.
+pub fn clip_command(res: str, dir: str, cmd: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let bad: Option<Trouble> = try {
+        match cmd {
+            "clip" => l3_clip(res, dir, args)?
+            "clip-check" => l3_check(res, dir, args)?
+            "catalog" => { let a: Vec<str> = ["catalog"]; for x in args { a.push(x.clone()) }; l3_tool(res, dir, a)? }
+            _ => l3_tool(res, dir, args)?
+        }
+        .None
+    } catch { e => .Some(e) }
+    if bad is .Some(e) { tell(e.why); return 1u8 }
+    0u8
+}

@@ -1,0 +1,3 @@
+/// Video Studio's stock film: the built-in layouts and nothing else.
+namespace bloodshot.studio.stock
+pub fn main() -> u8 { provide { bloodshot.FilmHost, bloodshot.studio.EmojiHost } { bloodshot.studio.run(bloodshot.studio.no_layouts) } }

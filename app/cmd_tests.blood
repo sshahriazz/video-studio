@@ -1,0 +1,41 @@
+namespace studio
+test "numbers as text" {
+    assert fixed(1.0, 3) == "1.000"
+    assert fixed(0.045, 2) == "0.05"
+    assert fixed(-2.5, 1) == "-2.5"
+    assert fixed(-0.001, 1) == "0.0"
+    assert gb(3600000000) == "3.6 GB"
+    assert between("render: frame 55/90 (61%, ~13.6 fps, 4030 ms)", "fps, ", " ms") == "4030"
+}
+test "a job's lines" {
+    let j = Job { id: 1, kind: "export", title: "Export" }
+    assert !job_line(mut j, "%% 0.420 Drawing pictures, about 9 s left")
+    assert !job_line(mut j, "%% 0.500 Drawing pictures, about 7 s left")
+    assert j.part == 0.5
+    assert j.line == "Drawing pictures, about 7 s left"
+    assert j.log.len() == 1
+    assert !job_line(mut j, "%%file exports/a.mp4")
+    assert j.file == "exports/a.mp4"
+    assert !job_line(mut j, "The disk is full.")
+    assert job_line(mut j, "%%end 1")
+    assert j.state == "failed"
+    assert j.line == "The disk is full."
+}
+test "export choices" {
+    let p = try { read_plan(["--4k", "--codec", "hevc", "--quality", "best", "--fps", "60"])? } catch { _ => ExportPlan {} }
+    assert p.short == 2160u32
+    assert p.fps == 60u32
+    assert p.codec == "hevc"
+    let bad = try { let _ = read_plan(["--size", "900"])?; false } catch { _ => true }
+    assert bad
+    let small = export_bytes(ExportPlan { quality: "small" }, 1080u32, 1920u32, 30u32, 20.0)
+    let best = export_bytes(ExportPlan { quality: "best" }, 1080u32, 1920u32, 30u32, 20.0)
+    assert small < best
+    assert clean_name("a/b: c") == "a-b- c"
+}
+test "an angle far out of range comes back at once" {
+    assert l3_wrap(190.0) == -170.0
+    assert l3_wrap(-180.0) == 180.0
+    let far = l3_wrap(1000000000000.0)
+    assert far > -180.0 && far <= 180.0
+}

@@ -1,0 +1,208 @@
+/// What every part of the app shares: the open project's document, the messages, the look, and the app's state.
+///
+/// The interface is drawn from `App` and never changes it. A control sends a `Msg`: `Num`, `Text` and `Flag` edit the
+/// project document at a path; `Do` names an action, which the module that owns its prefix carries out from the main
+/// loop, where files, processes and dialogs are allowed.
+namespace studio
+
+@derive(Eq)
+pub enum Msg {
+    None
+    /// A control being dragged or typed in. Changes to the same path in a row are one undo step.
+    Num { path: str, v: f64 }
+    Text { path: str, v: str }
+    Flag { path: str, on: bool }
+    /// The playhead, in seconds.
+    Seek { t: f64 }
+    /// `what` is `module.action`, for example `home.open`.
+    Do { what: str, arg: str }
+}
+pub fn act(what: str, arg: str) -> Msg { Msg.Do { what: what.clone(), arg: arg.clone() } }
+
+// ---------- the document
+
+/// project.json as a tree, so fields this app does not know survive. Paths use `/`: `music/volume`, `brand/accent`,
+/// `scenes/hook/text/title`. Under `scenes` the second part is a scene's id. A number picks from a list: `items/0`.
+/// What the person did to one element by hand is under the scene's `place/KEY` and `fx/KEY`, KEY being the element's
+/// name in the film: `scenes/hook/fx/text.title/blur`.
+pub struct Doc {
+    root: std.json.Value = std.json.Value.Null
+    /// Goes up with every change: compare it to know whether something made from the document is out of date.
+    rev: u64 = 0
+    saved: u64 = 0
+    past: Vec<str> = [], next: Vec<str> = []
+    /// The path the last undo step belongs to, and when it was last touched.
+    group: str = "", touched: u64 = 0
+}
+fn parts_of(path: str) -> Vec<str> { let out: Vec<str> = []; for p in path.split("/") { if !p.is_empty() { out.push(p.clone()) } }; out }
+fn child_index(v: std.json.Value, part: str, by_id: bool) -> Option<u64> {
+    match v {
+        .Object { keys, .. } => { for i in 0..keys.len() { if keys[i] == part { return .Some(i) } }; .None }
+        .List { items } => {
+            if by_id { for i in 0..items.len() { if items[i].get_view("id") is .Some(x) { if x.as_str() is .Some(s) { if s == part { return .Some(i) } } } } }
+            let n = std.num.parse_f64(part) ?? -1.0
+            if n >= 0.0 && n.to_u64() < items.len() { return .Some(n.to_u64()) }
+            .None
+        }
+        _ => .None
+    }
+}
+/// Only what was asked for is copied: a panel reads dozens of fields each time it is drawn.
+pub fn Doc.get(d: Doc, path: str) -> std.json.Value { walk(d.root, parts_of(path), 0) }
+fn walk(v: std.json.Value, ps: Vec<str>, i: u64) -> std.json.Value {
+    if i >= ps.len() { return v.clone() }
+    let Some(k) = child_index(v, ps[i], i == 1 && ps[0] == "scenes") else { return std.json.Value.Null }
+    match v { .Object { values, .. } => walk(values[k], ps, i + 1), .List { items } => walk(items[k], ps, i + 1), _ => std.json.Value.Null }
+}
+pub fn Doc.has(d: Doc, path: str) -> bool { !d.get(path).is_null() }
+pub fn Doc.text(d: Doc, path: str) -> str { d.get(path).as_str() ?? "" }
+pub fn Doc.num(d: Doc, path: str, other: f64) -> f64 { d.get(path).as_f64() ?? other }
+pub fn Doc.flag(d: Doc, path: str, other: bool) -> bool { d.get(path).as_bool() ?? other }
+pub fn Doc.count(d: Doc, path: str) -> u64 { let v = d.get(path); if v.is_array() || v.is_object() { v.len() } else { 0 } }
+/// The names inside an object, in order.
+pub fn Doc.keys(d: Doc, path: str) -> Vec<str> { let out: Vec<str> = []; match d.get(path) { .Object { keys, .. } => { for i in 0..keys.len() { out.push(keys[i].clone()) } }, _ => {} }; out }
+pub fn Doc.scenes(d: Doc) -> Vec<str> {
+    let out: Vec<str> = []
+    match d.get("scenes") { .List { items } => { for i in 0..items.len() { if items[i].get_view("id") is .Some(x) { out.push(x.as_str() ?? "") } } }, _ => {} }
+    out
+}
+/// A list from its members, and an object from its pairs.
+pub fn json_list(items: Vec<std.json.Value>) -> std.json.Value {
+    let s = "["
+    for i in 0..items.len() { if i > 0 { s.push(",") }; s.push(items[i].encode()) }
+    s.push("]")
+    try { std.json.Value.parse(s)? } catch { _ => std.json.Value.Null }
+}
+pub fn json_text(v: str) -> std.json.Value { std.json.Value.Str { value: v.clone() } }
+/// The tree with one place changed. `.None` takes the member out. Missing objects on the way are made.
+fn with(v: std.json.Value, ps: Vec<str>, i: u64, new: Option<std.json.Value>) -> std.json.Value {
+    if i >= ps.len() { if new is .Some(x) { return x.clone() }; return std.json.Value.Null }
+    let last = i + 1 == ps.len()
+    let at = child_index(v, ps[i], i == 1 && ps[0] == "scenes")
+    match v {
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for k in 0..items.len() {
+                if at is .Some(n) { if n == k { if last && new is .None { continue }; out.push(with(items[k], ps, i + 1, new.clone())); continue } }
+                out.push(items[k].clone())
+            }
+            if at is .None && new is .Some(_) { out.push(with(std.json.Value.Null, ps, i + 1, new.clone())) }
+            json_list(out)
+        }
+        .Object { keys, values } => {
+            let o = std.json.object()
+            for k in 0..keys.len() {
+                if at is .Some(n) { if n == k { if last && new is .None { continue }; o.push(keys[k], with(values[k], ps, i + 1, new.clone())); continue } }
+                o.push(keys[k], values[k])
+            }
+            if at is .None && new is .Some(_) { o.push(ps[i], with(std.json.Value.Null, ps, i + 1, new.clone())) }
+            o.finish()
+        }
+        _ => { let o = std.json.object(); if new is .Some(_) { o.push(ps[i], with(std.json.Value.Null, ps, i + 1, new.clone())) }; o.finish() }
+    }
+}
+/// Remember the document as it is, unless the last step was the same change still going on. `now` is in nanoseconds.
+fn Doc.step(mut d: Doc, group: str, now: u64) {
+    if !group.is_empty() && group == d.group && now < d.touched + 1200000000 { d.touched = now; return }
+    d.past.push(d.root.encode())
+    if d.past.len() > 200 { let _ = try { let _ = d.past.remove(0)?; true } catch { _ => false } }
+    d.next = []
+    d.group = group.clone()
+    d.touched = now
+}
+pub fn Doc.set(mut d: Doc, path: str, v: std.json.Value, now: u64) { d.step(path, now); d.root = with(d.root, parts_of(path), 0, .Some(v.clone())); d.rev += 1 }
+pub fn Doc.drop(mut d: Doc, path: str, now: u64) { if !d.has(path) { return }; d.step("", now); d.root = with(d.root, parts_of(path), 0, .None); d.rev += 1 }
+/// Several changes as one undo step.
+pub fn Doc.set_all(mut d: Doc, all: Vec<(str, std.json.Value)>, group: str, now: u64) { d.step(group, now); for x in all { d.root = with(d.root, parts_of(x.0), 0, .Some(x.1.clone())) }; d.rev += 1 }
+fn swap(mut d: Doc, text: str) { d.root = try { std.json.Value.parse(text)? } catch { _ => return }; d.group = ""; d.rev += 1 }
+pub fn Doc.undo(mut d: Doc) -> bool { let old = try { d.past.pop()? } catch { _ => return false }; d.next.push(d.root.encode()); swap(mut d, old); true }
+pub fn Doc.redo(mut d: Doc) -> bool { let new = try { d.next.pop()? } catch { _ => return false }; d.past.push(d.root.encode()); swap(mut d, new); true }
+/// The file changed on disk, by the AI tool for example: one undo step, unless it is what is already open.
+pub fn Doc.take(mut d: Doc, text: str, now: u64) -> bool {
+    let v = try { std.json.Value.parse(text)? } catch { _ => return false }
+    if v == d.root { return true }
+    if !d.root.is_null() { d.step("", now) }
+    d.root = move v
+    d.rev += 1
+    d.saved = d.rev
+    true
+}
+
+// ---------- the app
+
+pub struct App {
+    w: f32, h: f32, left_w: f32 = 316.0, term_w: f32 = 440.0, line_h: f32 = 236.0
+    /// Where the person's videos are, and the files that come with the app.
+    root: str, res: str
+    /// The open project's folder. Empty on the start screen.
+    dir: str = "", doc: Doc = Doc {}
+    /// The scene and the element the person picked; empty when none is. `captions` is an element of every scene.
+    scene: str = "", key: str = ""
+    /// The left side: 0 brief, 1 scene, 2 element, 3 brand and fonts, 4 sound.
+    tab: u64 = 0
+    t: f64 = 0.0, playing: bool = false
+    /// Nanoseconds, set at the start of every turn of the main loop.
+    now: u64 = 0
+    /// One line at the foot of the window, and whether it is bad news.
+    note: str = "", bad: bool = false
+    todo: Vec<Msg> = []
+    /// Draw again even when nothing else changed.
+    dirty: bool = true
+    pane: ui.terminal.PaneState, in_term: bool = false
+    home: Home = Home {}, film: FilmState = FilmState {}, stage: Stage = Stage {}, line: Line = Line {}, side: Side = Side {}
+    sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}
+}
+pub fn App.say(mut a: App, text: str) { a.note = text.clone(); a.bad = false; a.dirty = true }
+pub fn App.warn(mut a: App, text: str) { a.note = text.clone(); a.bad = true; a.dirty = true }
+pub fn App.send(mut a: App, what: str, arg: str) { a.todo.push(act(what, arg)) }
+/// The path of a field of the picked scene, and of a setting of the picked element.
+pub fn App.of_scene(a: App, field: str) -> str { "scenes/${a.scene}/$field" }
+pub fn App.of_key(a: App, field: str) -> str { if a.key == "captions" { "captions/fx/captions/$field" } else { "scenes/${a.scene}/fx/${a.key}/$field" } }
+
+// ---------- the look
+
+pub struct Look { chrome: ui.Color, panel: ui.Color, field: ui.Color, line: ui.Color, ink: ui.Color, soft: ui.Color, stage: ui.Color, accent: ui.Color, tint: ui.Color, good: ui.Color, bad: ui.Color, dark: ui.Color }
+pub fn rgb(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
+pub fn look() -> Look {
+    Look { chrome: rgb(0xe9ebe8u32), panel: rgb(0xf6f7f5u32), field: rgb(0xffffffu32), line: rgb(0xd3d7d1u32), ink: rgb(0x1c201du32), soft: rgb(0x59605au32), stage: rgb(0xd9dcd7u32), accent: rgb(0xc8391au32), tint: rgb(0xf7e3ddu32), good: rgb(0x2f7d4fu32), bad: rgb(0xb3261eu32), dark: rgb(0x16181du32) }
+}
+pub fn small(mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(look().soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
+pub fn plain(mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(look().ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
+pub fn head(mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(look().ink), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }); v.text(key, text, s) }
+pub fn push_button(mut v: ui.View<Msg>, key: str, label: str, kind: ui.kit.ButtonKind, msg: Msg) { ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind, size: .Sm }, .Light, msg.clone()) }
+/// A labelled text box tied to the document.
+pub fn text_row(a: App, mut v: ui.View<Msg>, path: str, label: str) {
+    v.col(path, ui.Box { gap: 4.0 }) { mut v =>
+        small(mut v, "l", label)
+        let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, color: .Some(look().ink), pad: ui.Insets.xy(9.0, 0.0) })
+        v.field("f", label, a.doc.text(path), ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
+    }
+}
+/// A labelled slider tied to the document, with its value and a way back to `other`, the value it has when unset.
+pub fn num_row(a: App, mut v: ui.View<Msg>, path: str, label: str, min: f64, max: f64, step: f64, other: f64, unit: str) {
+    let now = a.doc.num(path, other)
+    v.col(path, ui.Box { gap: 2.0 }) { mut v =>
+        v.row("h", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, gap: 6.0 }) { mut v =>
+            small(mut v, "l", label)
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            let digits = if step >= 1.0 { "${(now + if now < 0.0 { -0.5 } else { 0.5 }).to_i64()}" } else { let c = (now * 100.0 + if now < 0.0 { -0.5 } else { 0.5 }).to_i64(); let m = if c < 0 { -c } else { c }; "${if c < 0 { "-" } else { "" }}${m / 100}.${if m % 100 < 10 { "0" } else { "" }}${m % 100}" }
+            plain(mut v, "v", "$digits$unit")
+            if now != other { push_button(mut v, "r", "Reset", .Ghost, act("doc.drop", path)) }
+        }
+        ui.kit.slider(mut v, "s", label, now.to_f32(), ui.kit.SliderSpec { min: min.to_f32(), max: max.to_f32(), step: step.to_f32(), width: a.left_w - 44.0 }, .Light, |x: f32| -> Msg { Msg.Num { path: path.clone(), v: x.to_f64() } })
+    }
+}
+pub fn flag_row(a: App, mut v: ui.View<Msg>, path: str, label: str, other: bool) {
+    let on = a.doc.flag(path, other)
+    ui.kit.switch(mut v, path, label, on, Msg.Flag { path: path.clone(), on: !on }, .Light)
+}
+/// One of a few choices, stored as text.
+pub fn pick_row(a: App, mut v: ui.View<Msg>, path: str, label: str, names: [str], values: [str], other: str) {
+    let now = if a.doc.has(path) { a.doc.text(path) } else { other.clone() }
+    let at: u64 = 0
+    for i in 0..values.len { if values[i] == now { at = i } }
+    v.col(path, ui.Box { gap: 4.0 }) { mut v =>
+        small(mut v, "l", label)
+        ui.kit.segments(mut v, "s", names, at, a.left_w - 44.0, .Light, |i: u64| -> Msg { Msg.Text { path: path.clone(), v: values[i].clone() } })
+    }
+}

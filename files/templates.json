@@ -1,0 +1,374 @@
+[
+ {
+  "id": "offer",
+  "title": "Offer",
+  "about": "A price or sale, what is included, how to get it",
+  "thumb": "offer",
+  "project": {
+   "brief": "What are you offering: \nPrice: \nWhat is included: \nWhen it ends: \nHow people buy or book: ",
+   "brand": {
+    "background": "#ffd23f",
+    "text": "#1b1a17",
+    "accent": "#c81d3a",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_bella",
+    "speed": 1
+   },
+   "transition": "slide",
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "media",
+     "say": "[One line about what they get].",
+     "media": "",
+     "text": {
+      "title": "[What they get]",
+      "subtitle": ""
+     }
+    },
+    {
+     "id": "offer",
+     "layout": "offer",
+     "say": "[Offer name], for [price in words].",
+     "media": "",
+     "text": {
+      "title": "[Offer name]",
+      "price": "[Price]",
+      "note": "[Terms and end date]"
+     },
+     "items": [
+      "[Included 1]",
+      "[Included 2]"
+     ]
+    },
+    {
+     "id": "included",
+     "layout": "list",
+     "say": "You get [included 1], [included 2] and [included 3].",
+     "media": "",
+     "text": {
+      "title": "What you get"
+     },
+     "items": [
+      "[Included 1]",
+      "[Included 2]",
+      "[Included 3]"
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "[How to order].",
+     "media": "",
+     "text": {
+      "title": "[Reason to act]",
+      "button": "[Button]",
+      "contact": "[Phone or website]"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "tips",
+  "title": "Tips",
+  "about": "A short list people save and share",
+  "thumb": "tips",
+  "project": {
+   "brief": "Topic: \nWho it is for: \nThe tips, one per line: \nWhat viewers should do next: ",
+   "brand": {
+    "background": "#103c2d",
+    "text": "#f3f7ee",
+    "accent": "#9be15d",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_fenrir",
+    "speed": 1
+   },
+   "transition": "rise",
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "Three ways to [result].",
+     "media": "",
+     "text": {
+      "title": "3 ways to [result]",
+      "subtitle": ""
+     }
+    },
+    {
+     "id": "tip-1",
+     "layout": "title",
+     "say": "First, [tip one].",
+     "media": "",
+     "text": {
+      "title": "[Tip 1]",
+      "subtitle": "[Why it works]"
+     }
+    },
+    {
+     "id": "tip-2",
+     "layout": "title",
+     "say": "Second, [tip two].",
+     "media": "",
+     "text": {
+      "title": "[Tip 2]",
+      "subtitle": "[Why it works]"
+     }
+    },
+    {
+     "id": "tip-3",
+     "layout": "title",
+     "say": "Third, [tip three].",
+     "media": "",
+     "text": {
+      "title": "[Tip 3]",
+      "subtitle": "[Why it works]"
+     }
+    },
+    {
+     "id": "recap",
+     "layout": "list",
+     "say": "So: [tip one], [tip two], [tip three].",
+     "media": "",
+     "text": {
+      "title": "Save this"
+     },
+     "items": [
+      "[Tip 1]",
+      "[Tip 2]",
+      "[Tip 3]"
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Follow for more.",
+     "media": "",
+     "text": {
+      "title": "Want more?",
+      "button": "Follow",
+      "contact": "[Your page]"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "review",
+  "title": "Customer story",
+  "about": "A real review, in the customer's words",
+  "thumb": "story",
+  "project": {
+   "brief": "Paste the real review: \nCustomer name and place: \nStars out of 5: \nWhat they bought: \nHow others can get it: ",
+   "brand": {
+    "background": "#e6e2f8",
+    "text": "#221a44",
+    "accent": "#5b3df0",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "bf_emma",
+    "speed": 1
+   },
+   "transition": "fade",
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "[The problem the customer had].",
+     "media": "",
+     "text": {
+      "title": "[The problem]",
+      "subtitle": ""
+     }
+    },
+    {
+     "id": "story",
+     "layout": "quote",
+     "say": "[The review, word for word].",
+     "media": "",
+     "text": {
+      "quote": "[The review]",
+      "author": "[Name, place]",
+      "stars": ""
+     }
+    },
+    {
+     "id": "result",
+     "layout": "media",
+     "say": "[What changed for them].",
+     "media": "",
+     "text": {
+      "title": "[The result]",
+      "subtitle": ""
+     }
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "[How to get the same].",
+     "media": "",
+     "text": {
+      "title": "Your turn",
+      "button": "[Button]",
+      "contact": "[Phone or website]"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "launch",
+  "title": "New product",
+  "about": "Introduce something and show why it matters",
+  "thumb": "reveal",
+  "project": {
+   "brief": "Product name: \nWhat it does: \nTop three benefits: \nPrice and where to buy: ",
+   "brand": {
+    "background": "#0d1117",
+    "text": "#f4f6fa",
+    "accent": "#ff6b35",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_michael",
+    "speed": 1
+   },
+   "transition": "zoom",
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "[The problem it solves]?",
+     "media": "",
+     "text": {
+      "title": "[The problem]?",
+      "subtitle": ""
+     }
+    },
+    {
+     "id": "reveal",
+     "layout": "media",
+     "say": "Meet [product name].",
+     "media": "",
+     "text": {
+      "title": "[Product name]",
+      "subtitle": "[What it does]"
+     }
+    },
+    {
+     "id": "benefits",
+     "layout": "list",
+     "say": "[Benefit one]. [Benefit two]. [Benefit three].",
+     "media": "",
+     "text": {
+      "title": "Why it is better"
+     },
+     "items": [
+      "[Benefit 1]",
+      "[Benefit 2]",
+      "[Benefit 3]"
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "[Where to buy it].",
+     "media": "",
+     "text": {
+      "title": "[Product name]",
+      "button": "[Button]",
+      "contact": "[Website]"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "howto",
+  "title": "How it works",
+  "about": "Explain a service or a process in steps",
+  "thumb": "steps",
+  "project": {
+   "brief": "What are you explaining: \nThe steps, one per line: \nCommon question to answer: \nWhat viewers should do next: ",
+   "brand": {
+    "background": "#d5edf5",
+    "text": "#0d2b36",
+    "accent": "#d1421c",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "Here is how [service] works.",
+     "media": "",
+     "text": {
+      "title": "How [service] works",
+      "subtitle": ""
+     }
+    },
+    {
+     "id": "steps",
+     "layout": "list",
+     "say": "[Step one]. [Step two]. [Step three].",
+     "media": "",
+     "text": {
+      "title": "Three steps"
+     },
+     "items": [
+      "[Step 1]",
+      "[Step 2]",
+      "[Step 3]"
+     ]
+    },
+    {
+     "id": "answer",
+     "layout": "title",
+     "say": "[Common question]? [Answer].",
+     "media": "",
+     "text": {
+      "title": "[Common question]?",
+      "subtitle": "[Answer]"
+     }
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "[How to start].",
+     "media": "",
+     "text": {
+      "title": "Ready to start?",
+      "button": "[Button]",
+      "contact": "[Phone or website]"
+     }
+    }
+   ]
+  }
+ }
+]

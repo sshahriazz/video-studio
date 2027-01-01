@@ -1,0 +1,131 @@
+/// System check: what the app needs, why, how much space it takes, whether it works, and the button that puts it right.
+namespace studio
+
+pub struct Health { opened: bool = false, seen: Option<Check> = .None
+    /// When the first look is due, and whether the person was told of a problem already.
+    due: u64 = 0, told: bool = false
+    /// The part whose removal waits for a second press.
+    sure: str = ""
+    /// Text for the terminal, typed there by the main loop, which empties it. Used to start Claude Code for signing in.
+    ask: str = "" }
+
+fn start_check(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } { a.start_job("probe", "System check", ["probe", a.root.clone()]) }
+/// A check or an install ended.
+fn health_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if j.kind != "probe" {
+        // The layouts of the open video may have waited for this.
+        a.jobs.lay_done = ""
+        start_check(mut a)
+        return
+    }
+    if j.data.is_empty() { if a.health.opened { a.warn("The system check did not finish. Press Check again.") }; return }
+    let c = try { std.json.decode<Check>(j.data)? } catch { _ => { a.warn("The system check gave an odd answer. Press Check again."); return } }
+    let broken = ""
+    for x in c.needs_of { if x.state == "broken" || (x.state == "missing" && x.id != "tools" && x.id != "bloodshot") { broken = x.name.clone() } }
+    if !broken.is_empty() && !a.health.told && !a.bad && !a.health.opened { a.health.told = true; a.warn("$broken needs attention. Press System to see what to do.") }
+    a.health.seen = .Some(c)
+}
+
+/// Draws this part. Never changes the app. It lies over the whole window, and so do the job's log and the export dialog.
+pub fn view_health(a: App, mut v: ui.View<Msg>) {
+    view_jobs_over(a, mut v)
+    if !a.dir.is_empty() { view_move(a, mut v) }
+    if !a.health.opened { return }
+    over(mut v, "health", 660.0, "System", false, act("health.close", "")) { mut v =>
+        wrapped(mut v, "intro", "What Video Studio needs on this Mac, what each part is for and how much space it takes.", 618.0, false)
+        let h = std.num.max<f32>(std.num.min<f32>(a.h - 270.0, 780.0), 200.0)
+        if a.health.seen is .Some(c) {
+            v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0 }) { mut v =>
+                for i in 0..c.needs_of.len() {
+                    if i > 0 { ui.kit.divider_h(mut v, "d$i", .Light) }
+                    need_row(a, mut v, c.needs_of[i])
+                }
+            }
+        } else {
+            v.row("wait", ui.Box { h: .Fixed { pt: h }, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
+                ui.kit.spinner(mut v, "s", 16.0, look().soft)
+                small(mut v, "t", "Looking at this Mac")
+            }
+        }
+        v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            if a.health.seen is .Some(c) { small(mut v, "sum", "Installed parts ${gb(c.used)}. Your videos ${gb(c.videos)}. ${gb(c.free)} free.") }
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(mut v, "folder", "Show folder", .Ghost, act("health.folder", ""))
+            ui.kit.button(mut v, "again", if a.busy("probe") { "Checking" } else { "Check again" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.busy("probe") }, .Light, act("health.check", ""))
+            push_button(mut v, "done", "Done", .Primary, act("health.close", ""))
+        }
+    }
+}
+fn need_row(a: App, mut v: ui.View<Msg>, x: Need) {
+    let kind = "install:${x.id}"
+    let busy = a.busy(kind)
+    v.row(x.id, ui.Box { align: .Start, gap: 14.0, pad: ui.Insets.xy(2.0, 11.0) }) { mut v =>
+        v.col("words", ui.Box { w: .Fixed { pt: 438.0 }, gap: 4.0 }) { mut v =>
+            v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                head(mut v, "name", x.name)
+                let (word, tone): (str, ui.kit.BadgeTone) = if busy { ("Installing", .Link) } else { match x.state { "ready" => ("Ready", .Ok), "optional" => ("Not installed", .Neutral), "missing" => ("Missing", .Warn), "old" => ("Update ready", .Link), _ => ("Needs attention", .Danger) } }
+                ui.kit.badge(mut v, "b", word, tone, .Light)
+            }
+            wrapped(mut v, "why", x.why, 438.0, false)
+            if busy {
+                if a.job(kind) is .Some(j) { wrapped(mut v, "note", j.line, 438.0, true); if j.part >= 0.0 { ui.kit.progress_bar(mut v, "bar", j.part.to_f32(), 300.0, .Light) } }
+            } else if a.health.sure == x.id { wrapped(mut v, "note", "This frees ${gb(x.size)}. You can download it again later.", 438.0, true) }
+            else if !x.note.is_empty() { wrapped(mut v, "note", x.note, 438.0, x.state != "ready") }
+        }
+        v.col("side", ui.Box { w: .Fill, gap: 6.0, align: .End }) { mut v =>
+            if x.size > 0 { small(mut v, "size", gb(x.size)) } else if x.expect > 0 { small(mut v, "size", "needs ${gb(x.expect)}") }
+            if busy { if a.job(kind) is .Some(j) { push_button(mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}")) } }
+            else {
+                match x.act {
+                    "install" => push_button(mut v, "do", "Install", .Secondary, act("health.install", x.id))
+                    "repair" => push_button(mut v, "do", "Repair", .Secondary, act("health.install", x.id))
+                    "update" => push_button(mut v, "do", "Update", .Secondary, act("health.install", x.id))
+                    "remove" => if a.health.sure == x.id { push_button(mut v, "yes", "Remove", .Danger, act("health.remove", x.id)); push_button(mut v, "no", "Keep", .Ghost, act("health.sure", "")) } else { push_button(mut v, "do", "Remove", .Ghost, act("health.sure", x.id)) }
+                    "apple" => push_button(mut v, "do", "Install", .Secondary, act("health.apple", ""))
+                    "signin" => push_button(mut v, "do", "Sign in", .Secondary, act("health.signin", ""))
+                    "guide" => push_button(mut v, "do", "How to install", .Secondary, act("health.guide", ""))
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+/// Carries out `health.*` actions. `what` comes without the prefix. False when there is no such action.
+pub fn do_health(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    match what {
+        "open" => { a.health.opened = true; a.jobs.opened = false; a.jobs.asking = false; start_check(mut a) }
+        "close" => { a.health.opened = false; a.health.sure = "" }
+        "check" => start_check(mut a)
+        "install" => a.start_job("install:$arg", match arg { "voice" => "Installing the voice", "expressive" => "Installing the Expressive voice", "bloodshot" => "Installing Bloodshot 3D", _ => "Preparing 3D shaders" }, ["install", arg.clone()])
+        "sure" => a.health.sure = arg.clone()
+        "remove" => { a.health.sure = ""; a.start_job("install:$arg", "Removing the Expressive voice", ["remove", arg.clone()]) }
+        "apple" => { let _ = ask_tool("/usr/bin/xcode-select", ["--install"], "", [], 5); a.say("macOS is asking to install its Command Line Tools. Accept that, then press Check again.") }
+        "guide" => { let _ = try { ui.desktop.open_url("https://code.claude.com/docs/en/setup")?; true } catch { _ => false } }
+        "signin" => {
+            // The terminal is only on screen while a video is open.
+            if a.dir.is_empty() { a.health.opened = false; a.say("Open a video first. Claude Code starts in its terminal and shows how to sign in."); return true }
+            a.health.opened = false
+            a.health.ask = "claude"
+            a.say("Follow the steps in the terminal on the right to sign in.")
+        }
+        "folder" => { let _ = ask_tool("/usr/bin/open", [engines_dir()], "", [], 5) }
+        _ => return false
+    }
+    true
+}
+/// Runs on every turn of the main loop. The first look comes a few seconds after the start, so it does not slow it down.
+pub fn tick_health(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.health.due == 0 { a.health.due = a.now + 6000000000 }
+    if a.health.due != std.u64.MAX && a.now > a.health.due { a.health.due = std.u64.MAX; if a.health.seen is .None { start_check(mut a) } }
+}
+/// What is ready, as lines for `./studio status`.
+pub fn health_report(res: str, _dir: str) -> str needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let out = "On this Mac:"
+    for x in look_over(res, "").needs_of {
+        let word = match x.state { "ready" => "ready", "optional" => "not installed, optional", "missing" => "missing", "old" => "update ready", _ => "needs attention" }
+        out.push("\n  ${x.name}: $word")
+        if x.size > 0 { out.push(", ${gb(x.size)}") }
+        if !x.note.is_empty() && x.state != "ready" { out.push(". ${x.note}") }
+    }
+    out
+}

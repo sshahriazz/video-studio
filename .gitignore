@@ -1,0 +1,54 @@
+# macOS and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Secrets and personal settings
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+.claude/settings.local.json
+
+# Built app
+/build/
+*.app/
+*.dmg
+
+# Programs that are built or downloaded (see Build in README.md)
+/files/bin/
+
+# Compiler output
+.blood/
+target/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Logs and temporary files
+*.log
+*.new
+.project.lock
+
+# Videos and projects made with the app
+/backup/
+/projects/
+.studio/
+*.mp4
+*.mov
+*.wav
+
+# Samples taken from a private project. The app works without them.
+/engine-src/examples/
+
+# The earlier Tauri version, kept only on the author's Mac
+/src-tauri/
+/ui/
+/runtime/
+/engine/
+/template/
+/templates.json
