@@ -135,8 +135,9 @@ steps.forEach(s => pass.observe(s)); look(steps[0]); addEventListener('resize', 
 const load = v => { if (v.dataset.src) { v.src = v.dataset.src; delete v.dataset.src } }
 const watch = new IntersectionObserver(es => es.forEach(e => { const v = e.target; if (e.isIntersecting) { load(v); if (!calm || !v.muted) v.play().catch(() => {}) } else { v.pause(); if (!v.muted) quiet() } }), { threshold: .3 })
 const reels = $$('.reel')
+let stopSaid = () => {}
 function quiet() { reels.forEach(r => { const v = $('video', r); v.muted = true; r.classList.remove('loud'); $('.hear', r).textContent = 'Hear it' }) }
-reels.forEach(r => { const v = $('video', r); watch.observe(v); $('button', r).onclick = () => { const on = v.muted; quiet(); hush(); load(v); if (on) { v.muted = false; v.currentTime = 0; v.play(); r.classList.add('loud'); $('.hear', r).textContent = 'Mute' } } })
+reels.forEach(r => { const v = $('video', r); watch.observe(v); $('button', r).onclick = () => { const on = v.muted; quiet(); hush(); stopSaid(); load(v); if (on) { v.muted = false; v.currentTime = 0; v.play(); r.classList.add('loud'); $('.hear', r).textContent = 'Mute' } } })
 const hero = $('.film video'); if (calm) { hero.removeAttribute('autoplay'); hero.pause() } else watch.observe(hero)
 
 /* ---- The 3D shot under your finger ---- */
@@ -159,7 +160,7 @@ chips('#noises', 'sound', [['whoosh', 'Whoosh'], ['pop', 'Pop'], ['impact', 'Imp
 const say = new Audio()
 function hush() { say.pause(); $$('.chips .on').forEach(x => x.classList.remove('on')) }
 say.onended = hush
-$$('.chips button').forEach(b => b.onclick = () => { const on = b.classList.contains('on'); hush(); if (on) return; quiet(); say.src = `media/${b.dataset.v}.m4a`; say.play().then(() => b.classList.add('on')).catch(hush) })
+$$('.chips button').forEach(b => b.onclick = () => { const on = b.classList.contains('on'); hush(); stopSaid(); if (on) return; quiet(); say.src = `media/${b.dataset.v}.m4a`; say.play().then(() => b.classList.add('on')).catch(hush) })
 
 const caps = $('#caps'); caps.innerHTML = 'Every word lights up right on time'.split(' ').map(w => `<span>${w}</span>`).join(' ')
 let word = 0; const visible = new Set(), vis = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)))
@@ -182,3 +183,108 @@ $('#copy').onclick = async e => { const b = e.currentTarget; try { await navigat
 const C = [['#ffd23f', '#1b1a17'], ['#103c2d', '#9be15d'], ['#d5edf5', '#d1421c'], ['#0d1117', '#ff6b35'], ['#f3f7ee', '#c81d3a'], ['#9be15d', '#103c2d']]
 const wd = $('#word'); wd.innerHTML = [...'Inhouse'].map((l, i) => l === ' ' ? '<b class="gap"></b>' : `<b style="--i:${i};--c:${C[i % 6][0]};--k:${C[i % 6][1]}">${l}</b>`).join('')
 new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { wd.classList.add('on'); setTimeout(() => wd.classList.add('set'), 1300); o.disconnect() } }, { threshold: .25 }).observe(wd)
+
+/* ---- Cut by words: a recording, its words as the app wrote them down, and how loud it is every 0.04 s ---- */
+const SAID = [["So,", 0.03, 0.36], ["um,", 0.36, 0.59], ["this", 0.66, 0.84], ["is", 0.84, 0.99], ["our", 0.99, 1.08], ["Saturday", 1.08, 1.5], ["class.", 1.54, 2.02], ["We", 2.51, 2.61], ["roast", 2.61, 2.87], ["the", 2.89, 2.97], ["beans", 2.97, 3.33], ["on,", 3.33, 3.65], ["uh,", 3.8, 4.11], ["on", 4.19, 4.38], ["Friday", 4.38, 4.77], ["night", 4.77, 5.05], ["and", 5.34, 5.46], ["you", 5.46, 5.52], ["taste", 5.56, 5.87], ["them,", 5.92, 6.13], ["um,", 6.25, 6.63], ["the", 6.68, 6.78], ["next", 6.78, 7.05], ["morning.", 7.05, 7.46], ["Sorry,", 8.69, 9.15], ["let", 9.15, 9.33], ["me", 9.33, 9.42], ["say", 9.42, 9.63], ["that", 9.63, 9.81], ["again.", 9.81, 10.12], ["You", 10.6, 10.74], ["learn", 10.74, 11.01], ["the", 11.01, 11.1], ["grind,", 11.1, 11.54], ["the", 11.57, 11.63], ["pour", 11.68, 12], ["and", 12, 12.06], ["the", 12.06, 12.18], ["timing.", 12.18, 12.63], ["Bring", 13.13, 13.26], ["a", 13.26, 13.35], ["friend", 13.35, 13.78], ["and", 13.87, 14.19], ["um,", 14.19, 14.52], ["the", 14.67, 14.76], ["second", 14.76, 15.09], ["cup", 15.13, 15.36], ["is", 15.36, 15.45], ["on", 15.45, 15.6], ["us.", 15.6, 15.83]], LOUD = 'BBDUVVCXURWWOOLIGSTDDNMRWXNGDTUTPQJPMKFFMWSOOFDBBBBAAAAAAAAAAAMQRNVUTICBRUFNNRRQQDUUONNNMJIEBAARSSSQMKIBLOQMIDCZXWRQPPNNQROMLECBBBBBBTTSRQCGEOPMHCBCUQOKJHBAURRQQMKKIHBRUOSPHGDERQQNMKJKGECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBCUVSTQQMLMKUTIPQMCESQQRSROLINMKJHICABBAAAAAAAALTSPSSRSTPUQHVYWPPOMNNLEQPBIDPQUSROPMOOGHHNOOLJHKHGCABBBBAAAAAAQUSYWEDZYXTONNNKGBGWNONNBBSQRSQLLLJCBAFPMCBTXJIRIEPMVRHPKHROMOPFCBBBBAA', LONG = 15.96
+{
+  const box = $('#said'), strip = $('#strip'), pen = strip.getContext('2d'), left = $('#left'), less = $('#less')
+  // Every part of the recording is a word with the breath after it, or a pause. Parts that are out take no room.
+  const parts = []
+  SAID.forEach(([w, s, e], i) => {
+    const next = i + 1 < SAID.length ? SAID[i + 1][1] : LONG, gap = next - e > .6
+    parts.push({ w, from: i ? s : 0, to: gap ? e + .12 : next })
+    if (gap) { parts.push({ rest: true, from: e + .12, to: e + .34 }); parts.push({ gap: (next - e).toFixed(1) + ' s', from: e + .34, to: next }) }
+  })
+  parts.forEach(p => { p.out = false; p.k = 1 })
+  const um = p => p.w && /^(um|uh)\W*$/i.test(p.w), bare = p => p.w.toLowerCase().replace(/\W/g, '')
+  const spoken = parts.filter(p => p.w && !um(p))
+  const twice = spoken.filter((p, i) => spoken[i + 1] && bare(p) === bare(spoken[i + 1]))
+  parts.forEach((p, i) => {
+    if (p.rest) return
+    const b = p.b = document.createElement('button')
+    b.type = 'button'; b.textContent = p.w || p.gap; b.dataset.i = i
+    if (p.gap) { b.className = 'gap'; b.setAttribute('aria-label', `Pause, ${p.gap}`) }
+    box.append(b, ' ')
+  })
+  const rest = () => parts.reduce((t, p) => t + (p.out ? 0 : p.to - p.from), 0)
+  function show() {
+    parts.forEach(p => { if (p.b) { p.b.classList.toggle('out', p.out); p.b.setAttribute('aria-pressed', p.out) } })
+    const now = rest(); left.textContent = now.toFixed(1) + ' s'; less.textContent = LONG - now < .05 ? 'Nothing is cut yet' : `${(LONG - now).toFixed(1)} s shorter`
+    wake()
+  }
+  // As in the app, something has to be left.
+  const cut = (list, out = true) => { stop(); list.forEach(p => p.out = out); if (parts.every(p => p.out || !p.w)) list.forEach(p => p.out = false); show() }
+
+  // A click takes a word out or puts it back. Drag over more of them with the mouse.
+  let drag = null
+  const sweep = i => {
+    const [a, b] = [Math.min(i, drag.i), Math.max(i, drag.i)]
+    parts.forEach((p, n) => p.out = drag.was[n])
+    cut(parts.filter((p, n) => n >= a && n <= b && !p.rest), drag.out)
+  }
+  box.addEventListener('pointerdown', e => {
+    const b = e.target.closest('button'); if (!b || e.pointerType === 'touch') return
+    const i = +b.dataset.i; drag = { i, out: !parts[i].out, was: parts.map(p => p.out) }; sweep(i)
+  })
+  addEventListener('pointermove', e => { if (!drag) return; const b = document.elementFromPoint(e.clientX, e.clientY)?.closest('#said button'); if (b) sweep(+b.dataset.i) })
+  addEventListener('pointerup', () => drag = null); addEventListener('pointercancel', () => drag = null)
+  let touch = false
+  box.addEventListener('touchstart', () => touch = true, { passive: true })
+  box.addEventListener('click', e => { const b = e.target.closest('button'); if (b && (e.detail === 0 || touch)) { const p = parts[b.dataset.i]; cut([p], !p.out) } touch = false })
+  $('#ums').onclick = () => cut(parts.filter(um)); $('#twice').onclick = () => cut(twice)
+  $('#gaps').onclick = () => cut(parts.filter(p => p.gap)); $('#whole').onclick = () => cut(parts, false)
+
+  // The sound: what is left, one part after the other, with a short fade at each join, as the app does it.
+  let ctx, clip, run = [], began = 0, plan = [], on = false
+  const play = $('#hearit')
+  async function start() {
+    quiet(); hush(); ctx ??= new AudioContext(); await ctx.resume()
+    clip ??= await fetch('media/talk.m4a').then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b))
+    stop(); plan = []; let at = 0
+    for (const p of parts) { if (p.out) continue; const l = plan.at(-1); if (l && Math.abs(l.to - p.from) < .001) l.to = p.to; else plan.push({ at, from: p.from, to: p.to }); at += p.to - p.from }
+    began = ctx.currentTime + .06
+    for (const q of plan) {
+      const s = ctx.createBufferSource(), g = ctx.createGain(), t = began + q.at, d = q.to - q.from
+      s.buffer = clip; s.connect(g).connect(ctx.destination)
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + .012); g.gain.setValueAtTime(1, Math.max(t + .013, t + d - .012)); g.gain.linearRampToValueAtTime(0, t + d)
+      s.start(t, q.from, d); run.push(s)
+    }
+    on = true; play.textContent = 'Stop'; wake()
+  }
+  function stop() { run.forEach(s => s.stop()); run = []; on = false; play.textContent = 'Play'; parts.forEach(p => p.b?.classList.remove('lit')); wake() }
+  stopSaid = () => { if (on) stop() }
+  play.onclick = () => on ? stop() : start().catch(stop)
+  new IntersectionObserver(es => { if (!es[0].isIntersecting) stopSaid() }).observe($('#recordings'))
+
+  // The strip: parts that go fold up, and the rest closes the gap.
+  let awake = false
+  function wake() { if (!awake) { awake = true; requestAnimationFrame(draw) } }
+  function draw() {
+    awake = false
+    const r = strip.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio), W = Math.round(strip.offsetWidth * dpr), H = Math.round(strip.offsetHeight * dpr)
+    if (strip.width !== W || strip.height !== H) { strip.width = W; strip.height = H }
+    pen.clearRect(0, 0, W, H)
+    const t = on ? ctx.currentTime - began : -1
+    if (on && t >= rest()) { stop(); return }
+    const q = on && plan.findLast(q => q.at <= t), src = q ? q.from + t - q.at : -1
+    const style = getComputedStyle(strip), ink = style.color, hot = style.getPropertyValue('--hot'), px = W / LONG, step = innerWidth < 760 ? 3 : 1, bar = Math.max(1.5, .04 * step * px * .58)
+    let x = 0, head = -1, moving = on
+    for (const p of parts) {
+      const want = p.out ? 0 : 1; p.k = calm || Math.abs(p.k - want) < .004 ? want : p.k + (want - p.k) * .2; if (p.k !== want) moving = true
+      const wide = (p.to - p.from) * px * p.k
+      if (wide > .5) for (let i = Math.ceil(p.from / .04); i * .04 < p.to && i < LOUD.length; i++) {
+        if (i % step) continue
+        const h = Math.max(3 * dpr, (LOUD.charCodeAt(i) - 65) / 25 * H * .92) * (p.out ? p.k : 1)
+        pen.fillStyle = p.out || (src >= 0 && i * .04 <= src) ? hot : ink
+        pen.beginPath(); pen.roundRect(x + (i * .04 - p.from) * px * p.k, (H - h) / 2, Math.max(.5, bar * p.k), h, bar / 2); pen.fill()
+      }
+      const lit = src >= p.from && src < p.to
+      if (lit) head = x + (src - p.from) * px
+      p.b?.classList.toggle('lit', lit); x += wide
+    }
+    if (head >= 0) { pen.fillStyle = hot; pen.fillRect(head - dpr, 0, 2 * dpr, H) }
+    if (moving) wake()
+  }
+  new ResizeObserver(wake).observe(strip)
+  show()
+}
