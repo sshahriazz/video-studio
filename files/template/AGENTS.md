@@ -209,6 +209,17 @@ These go in `fx/KEY` for an element of the layout, and directly on an object.
 
 One strong look in a scene is enough, on its largest words. Keep small text and captions plain so that they can be read. Look at the stills after each change.
 
+### Scenes that look designed
+
+- Give every scene one idea that belongs to the subject: a photo inside a drop for water, a sun on an arc that counts the hours, a ticket for an offer. Then one large word and little else.
+- Depth: a cut-out picture (a PNG with a see-through ground) in front of very large letters. Put the same word two or three times under each other, one filled and the others with `"color": "none"` and an `outline`.
+- A picture or shape may be larger than the frame and move in from outside. Nothing of it is cut off.
+- A full-frame `shape` of `box` is a ground of its own. With `from` on it and on the words above it, one scene changes its whole look on a spoken word. Read the time of a word in `voice/SCENE.json`, and let things start about 0.1 s before it.
+- Things that belong together, such as a card and its text, go into a `group` with one `move`. On a button, give the shape and its words the same `arrive`, `arriveAt` and `stay`; `pop` keeps them together, `bounce` does not.
+- After everything has arrived, keep a little life: a slow `move` to `"s": 1.04`, or a small `stay` on one thing.
+- `"fps": 60` makes fast movement smoother.
+- When it works in one format, look at the others: `./studio stills 1 4 8 --format 16:9`, and correct places and sizes in the scene's `in`.
+
 ## Custom layouts
 
 The built-in layouts with objects and looks reach far, and all of it stays easy to change by hand. For scenes that need a design or motion they cannot give, write your own in `scenes.blood`, in Blood, the language Bloodshot is written in. A layout is a function that draws one moment of a scene with a pen. `layouts` picks the function by the scene's `layout`, and answers `false` for a name it does not know, so the built-in ones still work.

@@ -343,6 +343,8 @@ Press **Add object** under the picture, or open **Add to this scene** in the **E
 | **Picture** | A picture or video of yours. For an SVG, **Use the sharp drawing** keeps it sharp at any size and lets you give it a colour, an outline and the other looks. An SVG with things a drawing cannot hold, such as photos, stays a picture |
 | **Confetti and more** | A shower of small pieces. **How many** and **Size of a piece** |
 
+A picture or shape can be larger than the picture area and come in from outside, so a cup can rise into view or a colour can fill the whole frame.
+
 <!-- auto:things -->
 | Object | How many | Which, with their name in `project.json` |
 |---|---|---|

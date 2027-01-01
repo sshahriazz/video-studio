@@ -144,16 +144,16 @@ input[type=range]::-moz-range-track { height: 8px; border-radius: 8px; backgroun
 .win img.off { opacity: 0; }
 
 /* Videos made in the app */
-.made { background: var(--red); color: #fff; overflow: clip; }
+.made { background: #ff9ec7; color: #3b1747; overflow: clip; }
 .reels { display: flex; justify-content: center; gap: clamp(18px, 3.4vw, 60px); margin-top: clamp(44px, 6vw, 90px); perspective: 1600px; }
 .reel { width: min(27vw, 360px); transition: transform .7s var(--out); transform: rotateY(var(--ry)) translateY(var(--ty, 0)); transform-style: preserve-3d; }
 .js .reel.in { transform: rotateY(calc(var(--ry) * 2.4)) translateY(120px); transition: opacity .8s var(--out), transform 1s var(--out); }
 .js .reel.in.on { transform: rotateY(var(--ry)) translateY(var(--ty, 0)); }
 .reel:hover, .js .reel.in.on:hover, .js .reel.in.loud { transform: rotateY(0) translateY(-10px) translateZ(60px); transition-delay: 0s; }
-.reel button { position: relative; width: 100%; border-radius: 24px; overflow: hidden; background: #000; box-shadow: 0 50px 70px -26px rgb(40 0 8 / .75); aspect-ratio: 9/16; }
+.reel button { position: relative; width: 100%; border-radius: 24px; overflow: hidden; background: #000; box-shadow: 0 44px 60px -30px rgb(75 10 60 / .7); aspect-ratio: 9/16; }
 .reel video { width: 100%; height: 100%; object-fit: cover; }
 .reel .hear { position: absolute; left: 14px; top: 14px; padding: 9px 14px; border-radius: 11px; background: #fff; color: var(--ink); font-weight: 700; font-size: 15px; transition: transform .3s var(--spring); } .reel button:hover .hear { transform: scale(1.08); }
-.reel p { margin-top: 20px; font-weight: 500; } .reel h3 { margin-bottom: 5px; }
+.reel figcaption { position: relative; z-index: 1; padding-top: 26px; } .reel p { font-weight: 500; } .reel h3 { margin-bottom: 8px; }
 
 /* 3D */
 .deep { background: var(--night); color: #f4f6fa; }
