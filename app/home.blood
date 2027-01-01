@@ -192,6 +192,7 @@ fn home_fill(root: str, res: str, to: str, name: str, from: str, format: str, fa
         if !what.is_object() { return "That template is no longer there." }
         if !own.is_empty() { for e in try { std.sys.Fs.list(own)? } catch { _ => [] } { if !temp_only(e.name) && !home_copy("$own/${e.name}", to) { return "${e.name} could not be copied. Check that the disk has room." } } }
         match facts_in(what, facts) { .Object { keys, values } => { for i in 0..keys.len() { p = home_put(p, keys[i], values[i]) } }, _ => {} }
+        if format_size(format).0 > 0u32 { p = begins_in(p, format) }
         p = home_put(p, "template", json_text(id))
     } else if from.starts_with("copy:") {
         let old: str = from[5..from.len()].clone()

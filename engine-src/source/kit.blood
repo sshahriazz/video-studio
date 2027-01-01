@@ -309,7 +309,8 @@ fn chart(f: Film, s: SceneFile, n: Now, mut p: Pen) {
     let (all, u) = (f.safe(), f.u)
     let count = s.items.len()
     // A wide frame has the words on the left and the bars on the right; else they stand under each other.
-    let wide = f.wide()
+    // In a square one a title and a large number would leave no height for the bars, so that counts as wide.
+    let wide = f.wide() || (f.h < f.w * 1.1 && !s.line("number").is_empty())
     let left = if wide { ui.Rect.new(all.x, all.y, all.w * 0.38, all.h) } else { all }
     let safe = if wide { ui.Rect.new(all.x + all.w * 0.44, all.y, all.w * 0.56, all.h) } else { all }
     let m = p.mark()

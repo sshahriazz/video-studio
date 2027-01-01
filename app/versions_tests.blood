@@ -25,6 +25,21 @@ test "a place set in another format stays there" {
     assert !own.has("scenes/hook/in")
     assert own.num("scenes/hook/place/text.title/x", 0.0) == 4.0
 }
+test "a template begun in another format takes what it has for that format" {
+    let d = vt()
+    d.shape = "16:9"
+    d.set("scenes/hook/place/text.title/x", std.json.Value.from_f64(20.0), 1)
+    d.set("scenes/hook/place/objects.star/x", std.json.Value.from_f64(-7.0), 2)
+    d.shape = "1:1"
+    d.set("scenes/hook/place/text.title/x", std.json.Value.from_f64(33.0), 3)
+    let wide = Doc { root: begins_in(d.root, "16:9") }
+    assert wide.num("scenes/hook/place/text.title/x", 0.0) == 20.0
+    assert wide.num("scenes/hook/place/text.title/y", 0.0) == 9.0
+    assert wide.num("scenes/hook/objects/star/x", 0.0) == -7.0
+    assert !wide.has("scenes/hook/in/16:9")
+    assert wide.has("scenes/hook/in/1:1")
+    assert !(Doc { root: begins_in(wide.root, "1:1") }).has("scenes/hook/in")
+}
 test "reset goes back to the video's own format first, then to the design" {
     let d = vt()
     d.shape = "1:1"

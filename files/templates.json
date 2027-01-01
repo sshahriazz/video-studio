@@ -57,8 +57,8 @@
     "background": "#ffd23f",
     "text": "#1b1a17",
     "accent": "#d7263d",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
+    "font": "Titan One",
+    "bodyFont": "Poppins",
     "logo": "",
     "ground": "rays"
    },
@@ -71,6 +71,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Upbeat funky pop, tight drums, slap bass, clean electric guitar chops, bright brass stabs, happy and confident, 116 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -78,10 +81,41 @@
      "say": "[Product]. [Discount], until [End].",
      "media": "",
      "text": {
-      "title": "[Discount] [Product]",
-      "highlight": "[Discount]"
+      "title": "[Discount] [Product]"
      },
-     "tone": "accent"
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "color": "linear(180, #fff06a, #ff9f1a)",
+       "outline": [
+        {
+         "color": "#1a1a1a",
+         "wide": 0.6
+        }
+       ],
+       "depth": 1.6,
+       "depthTurn": 140,
+       "depthColor": "#1a1a1a",
+       "arrive": "bounce",
+       "stay": "beat",
+       "stayMuch": 0.35
+      }
+     },
+     "objects": [
+      {
+       "id": "bang",
+       "type": "shape",
+       "x": 0,
+       "y": -4,
+       "shape": "burst",
+       "w": 118,
+       "color": "#ffffff/18",
+       "sides": 18,
+       "behind": true,
+       "stay": "spin",
+       "stayLen": 24
+      }
+     ]
     },
     {
      "id": "product",
@@ -92,7 +126,31 @@
       "title": "[Product]",
       "subtitle": "[Benefit]",
       "price": "[Price]"
-     }
+     },
+     "fx": {
+      "text.title": {
+       "color": "accent",
+       "outline": [
+        {
+         "color": "#ffffff",
+         "wide": 1
+        }
+       ],
+       "shadow": 0.4
+      }
+     },
+     "objects": [
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 16,
+       "color": "#ffffff",
+       "size": 5
+      }
+     ]
     },
     {
      "id": "included",
@@ -106,7 +164,21 @@
       "[Included 1] | | gift",
       "[Included 2] | | heart",
       "[Included 3] | | check"
-     ]
+     ],
+     "fx": {
+      "text.title": {
+       "depth": 1.4,
+       "depthTurn": 135,
+       "depthColor": "accent",
+       "color": "#ffffff",
+       "outline": [
+        {
+         "color": "text",
+         "wide": 0.5
+        }
+       ]
+      }
+     }
     },
     {
      "id": "end",
@@ -114,10 +186,34 @@
      "say": "But only until [End].",
      "media": "",
      "text": {
-      "title": "Ends [End]",
-      "highlight": "[End]"
+      "title": "Ends [End]"
      },
-     "tone": "ink"
+     "tone": "ink",
+     "fx": {
+      "text.title": {
+       "color": "linear(180, #ffe14d, #ff7a1a)",
+       "glow": 0.5,
+       "glowColor": "#ff5a1a",
+       "stay": "pulse",
+       "stayMuch": 0.6
+      }
+     },
+     "objects": [
+      {
+       "id": "tick",
+       "type": "icon",
+       "x": 0,
+       "y": -3,
+       "shape": "clock",
+       "w": 112,
+       "color": "#ffffff/12",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1,
+       "stay": "swing",
+       "stayMuch": 0.6
+      }
+     ]
     },
     {
      "id": "action",
@@ -129,7 +225,123 @@
       "button": "Order now",
       "contact": "[Contact]"
      },
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "color": "#ffffff",
+       "outline": [
+        {
+         "color": "text",
+         "wide": 0.6
+        }
+       ],
+       "depth": 1.4,
+       "depthTurn": 140,
+       "depthColor": "accent"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "text",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6
+      },
+      {
+       "id": "confetti",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "confetti",
+       "amount": 46,
+       "color": "accent, #ffffff, #1b1a17",
+       "size": 4,
+       "behind": true
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -182,7 +394,7 @@
     "background": "#f3efe6",
     "text": "#14231f",
     "accent": "#0b7a5e",
-    "font": "Bricolage Grotesque",
+    "font": "Archivo Black",
     "bodyFont": "DM Sans",
     "logo": "",
     "ground": "rings"
@@ -196,6 +408,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Upbeat funky pop, tight drums, slap bass, clean electric guitar chops, bright brass stabs, happy and confident, 116 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -207,7 +422,34 @@
       "before": "Before",
       "after": "After"
      },
-     "duration": 5
+     "duration": 5,
+     "fx": {
+      "text.title": {
+       "color": "#ffffff",
+       "outline": [
+        {
+         "color": "#14231f",
+         "wide": 0.5
+        }
+       ],
+       "depth": 1.2,
+       "depthTurn": 135,
+       "depthColor": "#14231f"
+      }
+     },
+     "objects": [
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 20,
+       "color": "#ffffff, #d9fff1",
+       "size": 5,
+       "from": 2.4
+      }
+     ]
     },
     {
      "id": "service",
@@ -217,7 +459,15 @@
      "text": {
       "title": "[Service]"
      },
-     "tone": "accent"
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "depth": 14,
+       "depthTurn": 135,
+       "depthColor": "#08604a",
+       "arrive": "swing"
+      }
+     }
     },
     {
      "id": "steps",
@@ -228,10 +478,15 @@
       "title": "How it works"
      },
      "items": [
-      "[Step 1]",
-      "[Step 2]",
-      "[Step 3]"
-     ]
+      "[Step 1] | | photo",
+      "[Step 2] | | bulb",
+      "[Step 3] | | check"
+     ],
+     "fx": {
+      "text.title": {
+       "color": "accent"
+      }
+     }
     },
     {
      "id": "time",
@@ -242,6 +497,22 @@
      "tone": "ink",
      "items": [
       "[Time] | from start to finish"
+     ],
+     "objects": [
+      {
+       "id": "clock",
+       "type": "icon",
+       "x": 18,
+       "y": 20,
+       "shape": "clock",
+       "w": 92,
+       "color": "accent/45",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1.1,
+       "stay": "wiggle",
+       "stayMuch": 0.3
+      }
      ]
     },
     {
@@ -254,7 +525,129 @@
       "button": "Get started",
       "contact": "[Contact]"
      },
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #0b7a5e, #14b88a)",
+       "arrive": "blur"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "accent",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6
+      },
+      {
+       "id": "spark",
+       "type": "shape",
+       "x": 34,
+       "y": -22,
+       "shape": "sparkle",
+       "w": 13,
+       "color": "#14b88a",
+       "arrive": "pop",
+       "arriveAt": 0.5,
+       "stay": "pulse"
+      },
+      {
+       "id": "spark-2",
+       "type": "shape",
+       "x": -36,
+       "y": -28,
+       "shape": "sparkle",
+       "w": 8,
+       "color": "accent",
+       "arrive": "pop",
+       "arriveAt": 0.7,
+       "stay": "pulse",
+       "stayLen": 1.4
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -312,8 +705,8 @@
     "background": "#2b1055",
     "text": "#fff4fb",
     "accent": "#ff5fa2",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
+    "font": "Bangers",
+    "bodyFont": "Poppins",
     "logo": "",
     "ground": "dots"
    },
@@ -324,7 +717,10 @@
    },
    "transition": "rise",
    "captions": {
-    "style": "box"
+    "style": "brand"
+   },
+   "music": {
+    "about": "Dark modern trap, deep 808 bass, crisp hi-hat rolls, sparse bell melody, hard snare, bold and confident, 140 BPM"
    },
    "scenes": [
     {
@@ -333,10 +729,38 @@
      "say": "[Topic]. Myth, or fact?",
      "media": "",
      "text": {
-      "title": "[Topic] myth or fact?",
-      "highlight": "fact?"
+      "title": "[Topic] myth or fact?"
      },
-     "tone": "accent"
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "color": "dots(1.6, #ffe14d, #ff9f1a)",
+       "outline": [
+        {
+         "color": "#2b1055",
+         "wide": 0.7
+        }
+       ],
+       "depth": 1.8,
+       "depthTurn": 140,
+       "depthColor": "#2b1055",
+       "arrive": "pop"
+      }
+     },
+     "objects": [
+      {
+       "id": "q",
+       "type": "text",
+       "x": 0,
+       "y": -4,
+       "text": "?",
+       "size": 150,
+       "color": "#ffffff/22",
+       "behind": true,
+       "turn": 10,
+       "stay": "swing"
+      }
+     ]
     },
     {
      "id": "one",
@@ -347,6 +771,47 @@
       "title": "[Myth 1]",
       "stamp": "Myth",
       "subtitle": "[Truth 1]"
+     },
+     "objects": [
+      {
+       "id": "pow",
+       "type": "shape",
+       "x": 29,
+       "y": -40,
+       "shape": "burst",
+       "w": 30,
+       "color": "#ffe14d",
+       "sides": 14,
+       "behind": true,
+       "arrive": "spin",
+       "stay": "wiggle"
+      },
+      {
+       "id": "n1",
+       "type": "text",
+       "x": 29,
+       "y": -41.5,
+       "text": "1",
+       "size": 13,
+       "color": "#2b1055",
+       "turn": 8,
+       "arrive": "pop",
+       "arriveAt": 0.2
+      }
+     ],
+     "in": {
+      "16:9": {
+       "objects": {
+        "pow": {
+         "x": 34,
+         "y": -26
+        },
+        "n1": {
+         "x": 34,
+         "y": -26
+        }
+       }
+      }
      }
     },
     {
@@ -358,6 +823,47 @@
       "title": "[Myth 2]",
       "stamp": "Myth",
       "subtitle": "[Truth 2]"
+     },
+     "objects": [
+      {
+       "id": "pow",
+       "type": "shape",
+       "x": 29,
+       "y": -40,
+       "shape": "burst",
+       "w": 30,
+       "color": "#5ce1e6",
+       "sides": 14,
+       "behind": true,
+       "arrive": "spin",
+       "stay": "wiggle"
+      },
+      {
+       "id": "n2",
+       "type": "text",
+       "x": 29,
+       "y": -41.5,
+       "text": "2",
+       "size": 13,
+       "color": "#2b1055",
+       "turn": 8,
+       "arrive": "pop",
+       "arriveAt": 0.2
+      }
+     ],
+     "in": {
+      "16:9": {
+       "objects": {
+        "pow": {
+         "x": 34,
+         "y": -26
+        },
+        "n2": {
+         "x": 34,
+         "y": -26
+        }
+       }
+      }
      }
     },
     {
@@ -369,6 +875,57 @@
       "title": "[Fact]",
       "stamp": "Fact",
       "subtitle": "[Why]"
+     },
+     "objects": [
+      {
+       "id": "pow",
+       "type": "shape",
+       "x": 29,
+       "y": -40,
+       "shape": "burst",
+       "w": 30,
+       "color": "#9be15d",
+       "sides": 14,
+       "behind": true,
+       "arrive": "spin",
+       "stay": "wiggle"
+      },
+      {
+       "id": "n3",
+       "type": "text",
+       "x": 29,
+       "y": -41.5,
+       "text": "3",
+       "size": 13,
+       "color": "#2b1055",
+       "turn": 8,
+       "arrive": "pop",
+       "arriveAt": 0.2
+      },
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 22,
+       "color": "#ffe14d, #ffffff",
+       "size": 5
+      }
+     ],
+     "in": {
+      "16:9": {
+       "objects": {
+        "pow": {
+         "x": 34,
+         "y": -26
+        },
+        "n3": {
+         "x": 34,
+         "y": -26
+        }
+       }
+      }
      }
     },
     {
@@ -381,7 +938,112 @@
       "button": "Follow for more",
       "contact": "[Page]"
      },
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "color": "linear(180, #fff06a, #ff8ac2)",
+       "outline": [
+        {
+         "color": "#2b1055",
+         "wide": 0.5
+        }
+       ],
+       "depth": 1.4,
+       "depthTurn": 140,
+       "depthColor": "accent"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "#ffe14d",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -451,17 +1113,94 @@
    },
    "transition": "fade",
    "captions": {
-    "style": "plain"
+    "style": "word"
+   },
+   "music": {
+    "about": "Warm indie folk pop, fingerpicked acoustic guitar, soft piano, hand claps, upright bass, brushed drums, hopeful and friendly, 104 BPM"
    },
    "scenes": [
     {
      "id": "hook",
-     "layout": "words",
+     "layout": "title",
      "say": "This week: [Dish].",
      "media": "",
      "text": {
-      "title": "[Dish]",
-      "subtitle": "This week only"
+      "title": "[Dish]"
+     },
+     "fx": {
+      "text.title": {
+       "color": "#fff6d8",
+       "outline": [
+        {
+         "color": "#1d2b1f",
+         "wide": 0.35
+        }
+       ],
+       "depth": 1.2,
+       "depthTurn": 135,
+       "depthColor": "#1d2b1f",
+       "shadow": 0.8,
+       "arrive": "blur",
+       "by": "letters"
+      }
+     },
+     "objects": [
+      {
+       "id": "seal",
+       "type": "shape",
+       "x": 27,
+       "y": -33,
+       "shape": "flower",
+       "w": 33,
+       "color": "accent",
+       "arrive": "spin",
+       "stay": "spin",
+       "stayLen": 18
+      },
+      {
+       "id": "round",
+       "type": "text",
+       "x": 27,
+       "y": -33,
+       "text": "This week",
+       "size": 7,
+       "w": 22,
+       "color": "#1d2b1f",
+       "turn": -10,
+       "by": "all",
+       "arrive": "pop",
+       "arriveAt": 0.3
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "seal": {
+         "x": 36,
+         "y": -37,
+         "w": 25
+        },
+        "round": {
+         "x": 36,
+         "y": -37,
+         "size": 5.4
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "seal": {
+         "x": 33,
+         "y": -37,
+         "w": 25
+        },
+        "round": {
+         "x": 33,
+         "y": -37,
+         "size": 5.4
+        }
+       }
+      }
      }
     },
     {
@@ -476,7 +1215,12 @@
       "[Part 1] | 26 | 33",
       "[Part 2] | 76 | 42",
       "[Part 3] | 42 | 58"
-     ]
+     ],
+     "fx": {
+      "text.title": {
+       "shadow": 1
+      }
+     }
     },
     {
      "id": "price",
@@ -486,7 +1230,24 @@
      "text": {
       "title": "[Dish]",
       "price": "[Price]"
-     }
+     },
+     "fx": {
+      "text.title": {
+       "color": "linear(180, #fff6d8, #f2a33a)"
+      }
+     },
+     "objects": [
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 16,
+       "color": "accent, #fff6d8",
+       "size": 4
+      }
+     ]
     },
     {
      "id": "place",
@@ -590,8 +1351,8 @@
     "background": "#0d1526",
     "text": "#f2f6ff",
     "accent": "#b8f34a",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
+    "font": "Righteous",
+    "bodyFont": "Poppins",
     "logo": "",
     "ground": "grid"
    },
@@ -604,6 +1365,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Modern corporate pop, muted electric guitar, light piano, soft synth pulses, steady drums, optimistic and clear, 110 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -611,10 +1375,32 @@
      "say": "[Client], here is your [Month].",
      "media": "",
      "text": {
-      "title": "[Client] in [Month]",
-      "highlight": "[Month]"
+      "title": "[Client] in [Month]"
      },
-     "tone": "accent"
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "depth": 12,
+       "depthTurn": 135,
+       "depthColor": "#86bd24",
+       "arrive": "swing"
+      }
+     },
+     "objects": [
+      {
+       "id": "rise",
+       "type": "icon",
+       "x": 0,
+       "y": -4,
+       "shape": "up",
+       "w": 124,
+       "color": "#0d1526/10",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1.2,
+       "stay": "float"
+      }
+     ]
     },
     {
      "id": "chart",
@@ -631,7 +1417,14 @@
       "[Month 3]",
       "[Month 4]"
      ],
-     "duration": 5
+     "duration": 5,
+     "fx": {
+      "text.number": {
+       "color": "linear(100, #b8f34a, #4de0c8)",
+       "glow": 0.45,
+       "glowColor": "accent"
+      }
+     }
     },
     {
      "id": "numbers",
@@ -646,7 +1439,20 @@
       "[Number 2]",
       "[Number 3]"
      ],
-     "duration": 4.5
+     "duration": 4.5,
+     "objects": [
+      {
+       "id": "bubbles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "bubbles",
+       "amount": 16,
+       "color": "accent/30",
+       "size": 6,
+       "behind": true
+      }
+     ]
     },
     {
      "id": "next",
@@ -660,7 +1466,12 @@
       "[Next 1]",
       "[Next 2]",
       "[Next 3]"
-     ]
+     ],
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #b8f34a, #4de0c8)"
+      }
+     }
     },
     {
      "id": "end",
@@ -672,7 +1483,23 @@
       "contact": "[Agency]"
      },
      "tone": "ink",
-     "duration": 2.8
+     "duration": 2.8,
+     "objects": [
+      {
+       "id": "talk",
+       "type": "icon",
+       "x": 0,
+       "y": -2,
+       "shape": "chat",
+       "w": 104,
+       "color": "accent/45",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 0.9,
+       "stay": "wiggle",
+       "stayMuch": 0.3
+      }
+     ]
     }
    ]
   }
@@ -750,8 +1577,8 @@
     "background": "#eaf0ff",
     "text": "#131a3a",
     "accent": "#3d5afe",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
+    "font": "Poppins",
+    "bodyFont": "Poppins",
     "logo": "",
     "ground": "blobs"
    },
@@ -764,6 +1591,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Sleek futuristic electronica, pulsing synth arpeggio, tight electronic drums, deep clean bass, precise and modern, 120 BPM"
+   },
    "scenes": [
     {
      "id": "problem",
@@ -773,7 +1603,29 @@
      "text": {
       "title": "[Problem]"
      },
-     "tone": "ink"
+     "tone": "ink",
+     "fx": {
+      "text.title": {
+       "glitch": 0.45
+      }
+     },
+     "objects": [
+      {
+       "id": "worry",
+       "type": "icon",
+       "x": 0,
+       "y": -4,
+       "shape": "phone",
+       "w": 108,
+       "color": "#ff6b6b/30",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1,
+       "stay": "wiggle",
+       "stayMuch": 1.2,
+       "stayLen": 0.9
+      }
+     ]
     },
     {
      "id": "answer",
@@ -783,7 +1635,25 @@
      "text": {
       "title": "[Answer]",
       "icon": "bulb"
-     }
+     },
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #3d5afe, #a23dfe)"
+      }
+     },
+     "objects": [
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 20,
+       "color": "#3d5afe, #ffb02e",
+       "size": 5,
+       "behind": true
+      }
+     ]
     },
     {
      "id": "look",
@@ -800,7 +1670,12 @@
       "[Screen 2] | calendar",
       "[Screen 3] | bell"
      ],
-     "duration": 5
+     "duration": 5,
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #3d5afe, #a23dfe)"
+      }
+     }
     },
     {
      "id": "steps",
@@ -827,7 +1702,117 @@
       "contact": "[Contact]"
      },
      "tone": "accent",
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "depth": 10,
+       "depthTurn": 135,
+       "depthColor": "#2b41cf",
+       "arrive": "bounce"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "#ffe14d",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6
+      },
+      {
+       "id": "confetti",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "confetti",
+       "amount": 40,
+       "color": "#ffe14d, #ffffff, #ff7ab8",
+       "size": 4,
+       "behind": true
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -865,8 +1850,8 @@
     "background": "#e4331d",
     "text": "#fff1dc",
     "accent": "#ffc83a",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
+    "font": "Bangers",
+    "bodyFont": "Poppins",
     "logo": "",
     "ground": "stripes"
    },
@@ -880,6 +1865,9 @@
     "on": false
    },
    "loop": true,
+   "music": {
+    "about": "Dark modern trap, deep 808 bass, crisp hi-hat rolls, sparse bell melody, hard snare, bold and confident, 140 BPM"
+   },
    "scenes": [
     {
      "id": "offer",
@@ -891,7 +1879,14 @@
       "subtitle": "[Terms]",
       "rows": "[Product]"
      },
-     "duration": 4
+     "duration": 4,
+     "fx": {
+      "text.title": {
+       "stay": "beat",
+       "stayMuch": 0.7,
+       "stayLen": 1
+      }
+     }
     },
     {
      "id": "product",
@@ -902,7 +1897,39 @@
       "title": "[Product]",
       "price": "[Price]"
      },
-     "duration": 4
+     "duration": 4,
+     "fx": {
+      "text.title": {
+       "color": "linear(180, #fff06a, #ffb01a)",
+       "outline": [
+        {
+         "color": "#5c0f06",
+         "wide": 0.5
+        }
+       ],
+       "depth": 2,
+       "depthTurn": 140,
+       "depthColor": "#5c0f06",
+       "stay": "wave",
+       "stayMuch": 0.5,
+       "stayLen": 2
+      }
+     },
+     "objects": [
+      {
+       "id": "rays",
+       "type": "shape",
+       "x": 0,
+       "y": -12,
+       "shape": "burst",
+       "w": 150,
+       "color": "#ffc83a/35",
+       "sides": 24,
+       "behind": true,
+       "stay": "spin",
+       "stayLen": 24
+      }
+     ]
     }
    ]
   }
@@ -968,6 +1995,9 @@
    "transition": "zoom",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Sleek futuristic electronica, pulsing synth arpeggio, tight electronic drums, deep clean bass, precise and modern, 120 BPM"
    },
    "scenes": [
     {
@@ -1124,6 +2154,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Elegant deep house, soft Rhodes chords, smooth bass, crisp minimal percussion, airy pads, sophisticated and stylish, 118 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -1264,6 +2297,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Modern corporate pop, muted electric guitar, light piano, soft synth pulses, steady drums, optimistic and clear, 110 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -1385,6 +2421,9 @@
    "transition": "fade",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Warm indie folk pop, fingerpicked acoustic guitar, soft piano, hand claps, upright bass, brushed drums, hopeful and friendly, 104 BPM"
    },
    "scenes": [
     {
@@ -1546,6 +2585,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Modern corporate pop, muted electric guitar, light piano, soft synth pulses, steady drums, optimistic and clear, 110 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -1555,6 +2597,11 @@
      "text": {
       "title": "[Client] had a problem",
       "highlight": "problem"
+     },
+     "fx": {
+      "text.title": {
+       "glitch": 0.5
+      }
      }
     },
     {
@@ -1566,7 +2613,22 @@
       "title": "[Problem]",
       "subtitle": "Before"
      },
-     "tone": "ink"
+     "tone": "ink",
+     "objects": [
+      {
+       "id": "lost",
+       "type": "icon",
+       "x": 0,
+       "y": -4,
+       "shape": "search",
+       "w": 112,
+       "color": "#10231d/6",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1,
+       "stay": "swing"
+      }
+     ]
     },
     {
      "id": "did",
@@ -1681,6 +2743,9 @@
    "transition": "rise",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Upbeat funky pop, tight drums, slap bass, clean electric guitar chops, bright brass stabs, happy and confident, 116 BPM"
    },
    "scenes": [
     {
@@ -1828,6 +2893,9 @@
    "transition": "slide",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Energetic electronic dance, punchy kick, driving bassline, bright synth lead, risers and drops, exciting, 126 BPM"
    },
    "scenes": [
     {
@@ -2039,6 +3107,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Playful quirky pop, pizzicato strings, marimba, ukulele, finger snaps, light bass, cheerful and cute, 120 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -2046,10 +3117,35 @@
      "say": "Three mistakes with [Topic].",
      "media": "",
      "text": {
-      "title": "3 mistakes with [Topic]",
-      "highlight": "3 mistakes"
+      "title": "3 mistakes with [Topic]"
      },
-     "tone": "accent"
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "wobble": 0.5,
+       "color": "#ffffff",
+       "outline": [
+        {
+         "color": "#222018",
+         "wide": 0.5
+        }
+       ]
+      }
+     },
+     "objects": [
+      {
+       "id": "no",
+       "type": "icon",
+       "x": 0,
+       "y": -4,
+       "shape": "cross",
+       "w": 128,
+       "color": "#222018/25",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 0.8
+      }
+     ]
     },
     {
      "id": "one",
@@ -2063,6 +3159,38 @@
      },
      "data": {
       "answer": "no"
+     },
+     "objects": [
+      {
+       "id": "n1",
+       "type": "text",
+       "x": -35,
+       "y": -42,
+       "text": "1",
+       "size": 20,
+       "color": "accent",
+       "wobble": 0.5,
+       "arrive": "pop",
+       "turn": -8
+      }
+     ],
+     "in": {
+      "16:9": {
+       "objects": {
+        "n1": {
+         "x": -35,
+         "y": -24
+        }
+       }
+      },
+      "1:1": {
+       "objects": {
+        "n1": {
+         "x": -36,
+         "y": -32
+        }
+       }
+      }
      }
     },
     {
@@ -2077,6 +3205,38 @@
      },
      "data": {
       "answer": "no"
+     },
+     "objects": [
+      {
+       "id": "n2",
+       "type": "text",
+       "x": -35,
+       "y": -42,
+       "text": "2",
+       "size": 20,
+       "color": "accent",
+       "wobble": 0.5,
+       "arrive": "pop",
+       "turn": -8
+      }
+     ],
+     "in": {
+      "16:9": {
+       "objects": {
+        "n2": {
+         "x": -35,
+         "y": -24
+        }
+       }
+      },
+      "1:1": {
+       "objects": {
+        "n2": {
+         "x": -36,
+         "y": -32
+        }
+       }
+      }
      }
     },
     {
@@ -2091,6 +3251,38 @@
      },
      "data": {
       "answer": "no"
+     },
+     "objects": [
+      {
+       "id": "n3",
+       "type": "text",
+       "x": -35,
+       "y": -42,
+       "text": "3",
+       "size": 20,
+       "color": "accent",
+       "wobble": 0.5,
+       "arrive": "pop",
+       "turn": -8
+      }
+     ],
+     "in": {
+      "16:9": {
+       "objects": {
+        "n3": {
+         "x": -35,
+         "y": -24
+        }
+       }
+      },
+      "1:1": {
+       "objects": {
+        "n3": {
+         "x": -36,
+         "y": -32
+        }
+       }
+      }
      }
     },
     {
@@ -2104,7 +3296,105 @@
       "contact": "[Page]"
      },
      "tone": "ink",
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "wobble": 0.4,
+       "color": "#ffe14d"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "#ffe14d",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6,
+       "wobble": 0.4
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -2160,6 +3450,9 @@
    "transition": "rise",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Playful quirky pop, pizzicato strings, marimba, ukulele, finger snaps, light bass, cheerful and cute, 120 BPM"
    },
    "scenes": [
     {
@@ -2328,6 +3621,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Warm indie folk pop, fingerpicked acoustic guitar, soft piano, hand claps, upright bass, brushed drums, hopeful and friendly, 104 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -2337,6 +3633,90 @@
      "text": {
       "title": "[Headline]",
       "subtitle": "[Address]"
+     },
+     "fx": {
+      "text.title": {
+       "shadow": 1,
+       "arrive": "blur"
+      }
+     },
+     "objects": [
+      {
+       "id": "frame",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -43,
+         -44
+        ],
+        [
+         43,
+         -44
+        ],
+        [
+         43,
+         44
+        ],
+        [
+         -43,
+         44
+        ],
+        [
+         -43,
+         -44
+        ]
+       ],
+       "wide": 0.5,
+       "color": "#f4efe8",
+       "arrive": "draw",
+       "arriveLen": 1.6
+      },
+      {
+       "id": "key",
+       "type": "icon",
+       "x": 0,
+       "y": -28,
+       "shape": "home",
+       "w": 17,
+       "color": "#f4efe8",
+       "arrive": "draw",
+       "arriveAt": 0.3,
+       "arriveLen": 1
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "key": {
+         "y": -3,
+         "w": 78,
+         "color": "#f4efe8/25",
+         "behind": true
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "key": {
+         "y": -3,
+         "w": 88,
+         "color": "#f4efe8/25",
+         "behind": true
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "key": {
+         "y": -3,
+         "w": 78,
+         "color": "#f4efe8/25",
+         "behind": true
+        }
+       }
+      }
      }
     },
     {
@@ -2346,7 +3726,37 @@
      "media": "",
      "text": {
       "title": "[Room 1]"
-     }
+     },
+     "fx": {
+      "text.title": {
+       "shadow": 1
+      }
+     },
+     "objects": [
+      {
+       "id": "tag",
+       "type": "shape",
+       "x": -28,
+       "y": -38,
+       "shape": "pill",
+       "w": 26,
+       "color": "#f4efe8",
+       "h": 9,
+       "arrive": "left"
+      },
+      {
+       "id": "room",
+       "type": "text",
+       "x": -28,
+       "y": -38,
+       "text": "1 of 3",
+       "size": 4.4,
+       "face": "bold",
+       "color": "#20262b",
+       "by": "all",
+       "arrive": "left"
+      }
+     ]
     },
     {
      "id": "two",
@@ -2355,7 +3765,37 @@
      "media": "",
      "text": {
       "title": "[Room 2]"
-     }
+     },
+     "fx": {
+      "text.title": {
+       "shadow": 1
+      }
+     },
+     "objects": [
+      {
+       "id": "tag",
+       "type": "shape",
+       "x": -28,
+       "y": -38,
+       "shape": "pill",
+       "w": 26,
+       "color": "#f4efe8",
+       "h": 9,
+       "arrive": "left"
+      },
+      {
+       "id": "room",
+       "type": "text",
+       "x": -28,
+       "y": -38,
+       "text": "2 of 3",
+       "size": 4.4,
+       "face": "bold",
+       "color": "#20262b",
+       "by": "all",
+       "arrive": "left"
+      }
+     ]
     },
     {
      "id": "three",
@@ -2364,7 +3804,37 @@
      "media": "",
      "text": {
       "title": "[Room 3]"
-     }
+     },
+     "fx": {
+      "text.title": {
+       "shadow": 1
+      }
+     },
+     "objects": [
+      {
+       "id": "tag",
+       "type": "shape",
+       "x": -28,
+       "y": -38,
+       "shape": "pill",
+       "w": 26,
+       "color": "#f4efe8",
+       "h": 9,
+       "arrive": "left"
+      },
+      {
+       "id": "room",
+       "type": "text",
+       "x": -28,
+       "y": -38,
+       "text": "3 of 3",
+       "size": 4.4,
+       "face": "bold",
+       "color": "#20262b",
+       "by": "all",
+       "arrive": "left"
+      }
+     ]
     },
     {
      "id": "numbers",
@@ -2378,7 +3848,26 @@
       "[Fact 1]",
       "[Fact 2]"
      ],
-     "duration": 3.6
+     "duration": 3.6,
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #b0793a, #e0b070)"
+      }
+     },
+     "objects": [
+      {
+       "id": "house",
+       "type": "icon",
+       "x": 20,
+       "y": 20,
+       "shape": "home",
+       "w": 96,
+       "color": "accent/22",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1.4
+      }
+     ]
     },
     {
      "id": "action",
@@ -2391,7 +3880,103 @@
       "contact": "[Contact]"
      },
      "tone": "ink",
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "color": "linear(180, #fff3d6, #d9a25a)"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "accent",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -2462,6 +4047,9 @@
    "transition": "zoom",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Energetic electronic dance, punchy kick, driving bassline, bright synth lead, risers and drops, exciting, 126 BPM"
    },
    "scenes": [
     {
@@ -2590,6 +4178,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Upbeat funky pop, tight drums, slap bass, clean electric guitar chops, bright brass stabs, happy and confident, 116 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -2713,7 +4304,10 @@
    },
    "transition": "slide",
    "captions": {
-    "style": "box"
+    "style": "brand"
+   },
+   "music": {
+    "about": "Modern corporate pop, muted electric guitar, light piano, soft synth pulses, steady drums, optimistic and clear, 110 BPM"
    },
    "scenes": [
     {
@@ -2723,7 +4317,31 @@
      "media": "",
      "text": {
       "title": "[Problem]"
-     }
+     },
+     "fx": {
+      "text.title": {
+       "slant": 12,
+       "streak": 2.2,
+       "streakTurn": 90,
+       "arrive": "right"
+      }
+     },
+     "objects": [
+      {
+       "id": "late",
+       "type": "icon",
+       "x": 0,
+       "y": -4,
+       "shape": "clock",
+       "w": 110,
+       "color": "accent/16",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1,
+       "stay": "spin",
+       "stayLen": 8
+      }
+     ]
     },
     {
      "id": "service",
@@ -2732,9 +4350,36 @@
      "media": "",
      "text": {
       "title": "[Service]",
-      "icon": "calendar"
+      "icon": "play"
      },
-     "tone": "accent"
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "s1",
+       "type": "shape",
+       "x": -36,
+       "y": -34,
+       "shape": "star",
+       "w": 14,
+       "color": "#16123a",
+       "arrive": "spin",
+       "stay": "spin",
+       "stayLen": 9
+      },
+      {
+       "id": "s2",
+       "type": "shape",
+       "x": 37,
+       "y": 22,
+       "shape": "star",
+       "w": 9,
+       "color": "#ffffff",
+       "arrive": "spin",
+       "arriveAt": 0.3,
+       "stay": "spin",
+       "stayLen": 7
+      }
+     ]
     },
     {
      "id": "get",
@@ -2748,7 +4393,12 @@
       "[Get 1]",
       "[Get 2]",
       "[Get 3]"
-     ]
+     ],
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #ffcf3f, #ff7ab8)"
+      }
+     }
     },
     {
      "id": "price",
@@ -2759,7 +4409,39 @@
       "title": "All of it",
       "price": "[Price]"
      },
-     "duration": 3
+     "duration": 3,
+     "fx": {
+      "text.price": {
+       "color": "linear(180, #fff3a8, #ffb01a)",
+       "glow": 0.4,
+       "glowColor": "accent"
+      }
+     },
+     "objects": [
+      {
+       "id": "sun",
+       "type": "shape",
+       "x": 0,
+       "y": 0,
+       "shape": "burst",
+       "w": 120,
+       "color": "accent/12",
+       "sides": 20,
+       "behind": true,
+       "stay": "spin",
+       "stayLen": 30
+      },
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 20,
+       "color": "accent, #ffffff",
+       "size": 5
+      }
+     ]
     },
     {
      "id": "action",
@@ -2771,7 +4453,103 @@
       "button": "Book a call",
       "contact": "[Contact]"
      },
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #ffcf3f, #ff7ab8)"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "#ff7ab8",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -2837,6 +4615,9 @@
    "transition": "slide",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Upbeat funky pop, tight drums, slap bass, clean electric guitar chops, bright brass stabs, happy and confident, 116 BPM"
    },
    "scenes": [
     {
@@ -2978,6 +4759,9 @@
    "transition": "wipe",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Modern corporate pop, muted electric guitar, light piano, soft synth pulses, steady drums, optimistic and clear, 110 BPM"
    },
    "scenes": [
     {
@@ -3198,6 +4982,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Upbeat funky pop, tight drums, slap bass, clean electric guitar chops, bright brass stabs, happy and confident, 116 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -3390,6 +5177,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Sleek futuristic electronica, pulsing synth arpeggio, tight electronic drums, deep clean bass, precise and modern, 120 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -3400,7 +5190,29 @@
       "title": "[Promise]",
       "subtitle": "[App]"
      },
-     "tone": "accent"
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "depth": 12,
+       "depthTurn": 135,
+       "depthColor": "#2f68d8",
+       "arrive": "swing"
+      }
+     },
+     "objects": [
+      {
+       "id": "fast",
+       "type": "shape",
+       "x": 0,
+       "y": -4,
+       "shape": "bolt",
+       "w": 120,
+       "color": "#ffffff/16",
+       "behind": true,
+       "arrive": "zoom",
+       "stay": "float"
+      }
+     ]
     },
     {
      "id": "web",
@@ -3417,7 +5229,12 @@
       "[Row 1] | calendar",
       "[Row 2] | check"
      ],
-     "duration": 4
+     "duration": 4,
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #7fb0ff, #7cf5d0)"
+      }
+     }
     },
     {
      "id": "phone",
@@ -3433,7 +5250,25 @@
       "[Row 1] | calendar",
       "[Row 2] | check"
      ],
-     "duration": 4
+     "duration": 4,
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #7fb0ff, #7cf5d0)"
+      }
+     },
+     "objects": [
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 18,
+       "color": "#7cf5d0, #ffffff",
+       "size": 5,
+       "behind": true
+      }
+     ]
     },
     {
      "id": "points",
@@ -3446,6 +5281,21 @@
      "items": [
       "[Point 1]",
       "[Point 2]"
+     ],
+     "objects": [
+      {
+       "id": "love",
+       "type": "icon",
+       "x": 20,
+       "y": 22,
+       "shape": "heart",
+       "w": 84,
+       "color": "accent/25",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1.2,
+       "stay": "beat"
+      }
      ]
     },
     {
@@ -3458,7 +5308,105 @@
       "button": "[Button]",
       "contact": "[Address]"
      },
-     "duration": 2.8
+     "duration": 2.8,
+     "fx": {
+      "text.title": {
+       "color": "linear(100, #7fb0ff, #7cf5d0)",
+       "glow": 0.35,
+       "glowColor": "accent"
+      }
+     },
+     "objects": [
+      {
+       "id": "arrow",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -40,
+         19
+        ],
+        [
+         -44,
+         8
+        ],
+        [
+         -30,
+         1
+        ]
+       ],
+       "wide": 1.3,
+       "bend": true,
+       "ends": "arrow",
+       "color": "#7cf5d0",
+       "arrive": "draw",
+       "arriveAt": 0.9,
+       "arriveLen": 0.6
+      }
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -36,
+           24
+          ],
+          [
+           -38,
+           12
+          ],
+          [
+           -26,
+           5
+          ]
+         ]
+        }
+       }
+      },
+      "4:5": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -38,
+           22
+          ],
+          [
+           -41,
+           10
+          ],
+          [
+           -29,
+           3
+          ]
+         ]
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "arrow": {
+         "points": [
+          [
+           -22,
+           24
+          ],
+          [
+           -24,
+           12
+          ],
+          [
+           -14,
+           5
+          ]
+         ]
+        }
+       }
+      }
+     }
     }
    ]
   }
@@ -3524,6 +5472,9 @@
    "transition": "rise",
    "captions": {
     "style": "box"
+   },
+   "music": {
+    "about": "Playful quirky pop, pizzicato strings, marimba, ukulele, finger snaps, light bass, cheerful and cute, 120 BPM"
    },
    "scenes": [
     {
@@ -3688,6 +5639,9 @@
    "captions": {
     "style": "box"
    },
+   "music": {
+    "about": "Sleek futuristic electronica, pulsing synth arpeggio, tight electronic drums, deep clean bass, precise and modern, 120 BPM"
+   },
    "scenes": [
     {
      "id": "hook",
@@ -3800,6 +5754,9 @@
     "on": false
    },
    "loop": true,
+   "music": {
+    "about": "Elegant deep house, soft Rhodes chords, smooth bass, crisp minimal percussion, airy pads, sophisticated and stylish, 118 BPM"
+   },
    "scenes": [
     {
      "id": "picture",
@@ -3876,6 +5833,9 @@
     "on": false
    },
    "loop": true,
+   "music": {
+    "about": "Calm ambient, soft felt piano, warm evolving pads, gentle bells, slow and peaceful, spacious, 70 BPM"
+   },
    "scenes": [
     {
      "id": "quote",
@@ -3976,6 +5936,9 @@
     "on": false
    },
    "loop": true,
+   "music": {
+    "about": "Calm ambient, soft felt piano, warm evolving pads, gentle bells, slow and peaceful, spacious, 70 BPM"
+   },
    "scenes": [
     {
      "id": "name",
@@ -4098,6 +6061,9 @@
     "on": false
    },
    "loop": true,
+   "music": {
+    "about": "Energetic electronic dance, punchy kick, driving bassline, bright synth lead, risers and drops, exciting, 126 BPM"
+   },
    "scenes": [
     {
      "id": "one",

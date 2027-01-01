@@ -307,6 +307,32 @@ fn in_this(v: std.json.Value, shape: str) -> std.json.Value {
     let out = o.finish()
     if over.is_object() { laid_over(out, over) } else { out }
 }
+/// A project that begins in a format of its own: what its scenes and captions have for that format becomes theirs.
+pub fn begins_in(root: std.json.Value, shape: str) -> std.json.Value {
+    let .Object { keys, values } = root else { return root.clone() }
+    let o = std.json.object()
+    for i in 0..keys.len() {
+        match keys[i] {
+            "captions" => o.push(keys[i], begun(values[i], shape))
+            "scenes" => match values[i] {
+                .List { items } => { let out: Vec<std.json.Value> = []; for k in 0..items.len() { out.push(begun(items[k], shape)) }; o.push(keys[i], json_list(out)) }
+                _ => o.push(keys[i], values[i])
+            }
+            _ => o.push(keys[i], values[i])
+        }
+    }
+    o.finish()
+}
+fn begun(v: std.json.Value, shape: str) -> std.json.Value {
+    let .Object { keys, values } = v else { return v.clone() }
+    let Some(all) = v.get_view("in") else { return v.clone() }
+    if all.get_view(shape) is .None { return v.clone() }
+    let (o, rest, more) = (std.json.object(), std.json.object(), false)
+    for i in 0..keys.len() { if keys[i] != "in" { o.push(keys[i], values[i]) } }
+    if all is .Object { keys: ks, values: vs } { for k in 0..ks.len() { if ks[k] != shape { rest.push(ks[k], vs[k]); more = true } } }
+    let out = laid_over(o.finish(), fk_sub(all, shape))
+    if more { json_put(out, [("in", rest.finish())]) } else { out }
+}
 /// The same version of another state of the project.
 pub fn Doc.like(d: Doc, root: std.json.Value) -> Doc { Doc { root: root.clone(), shape: d.shape.clone(), swaps: d.swaps.clone(), only: d.only } }
 /// A short name for the version on show, safe in a file name; empty for the video itself.
