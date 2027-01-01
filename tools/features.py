@@ -19,10 +19,10 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # Functions that put a control with a name on the screen. Their capitalised texts are the names people see.
 CONTROLS = ("push_button|ui.kit.button|ui.kit.icon_button|ui.kit.checkbox|num_row|side_flag|side_switch|side_pick|side_section"
             "|side_colour|side_font_pick|side_small_button|sound_strip|choice|SideChoice|side_box"
-            "|pick_row|l3_slide|line_icon|home_start|sound_toggle|sg_button").replace(".", r"\.")
+            "|side_paint|ThingKind|chips|pick_row|l3_slide|line_icon|home_start|sound_toggle|sg_button").replace(".", r"\.")
 CALL = re.compile(rf"(?<![\w.])(?:{CONTROLS})\b\s*[({{]")
 # Lists that the panels turn into controls.
-LISTS = re.compile(r"(?:const (?:SIDE_TABS|L3_KINDS)\b[^=]*= |for m in )(?=\[)")
+LISTS = re.compile(r"(?:const (?:SIDE_TABS|L3_KINDS)\b[^=]*= |for [mx] in )(?=\[)")
 
 
 def read(name):
@@ -65,7 +65,7 @@ def controls():
         for start in [m.end() - 1 for m in CALL.finditer(source)] + [m.end() for m in LISTS.finditer(source)]:
             for text in STRING.findall(call_text(source, start)):
                 name = text.strip()
-                if re.match(r"[A-Z0-9][^$\\]*$", name) and 2 < len(name) <= 48 and not name.endswith((".", "?")) and re.search("[a-z]", name):
+                if re.match(r"[A-Z0-9][^$\\]*$", name) and 2 < len(name) <= 48 and not name.endswith((".", "?")) and re.search("[a-z]", name) and not re.search("[:=]", name):
                     found.setdefault(name, path.name)
     return found
 
@@ -83,13 +83,30 @@ def commands():
 def templates():
     rows = []
     for t in json.loads((ROOT / "files/templates.json").read_text()):
-        rows.append((t["title"], t["about"], len(t["project"]["scenes"])))
-    return table(("Template", "Good for", "Scenes"), rows)
+        rows.append((t["title"], t["group"], t["about"], len(t["project"]["scenes"])))
+    return table(("Template", "Goal", "Good for", "Scenes"), rows)
 
 
 def layouts():
     rows = re.findall(r'LayoutInfo \{ value: "([^"]+)", name: "([^"]+)", note: "([^"]+)"', read("layouts.blood"))
     return table(("Layout", "What it shows", "Name in `project.json`"), [(n, w, f"`{v}`") for v, n, w in rows])
+
+
+def things():
+    """Shapes, signs and pieces, with the names that project.json uses."""
+    text, rows = read("thing.blood"), []
+    for name, what in (("shapes", "Shape"), ("icons", "Icon"), ("pieces", "Confetti and more")):
+        found = re.findall(r'value: "([^"]+)", name: "([^"]+)"', re.search(rf"fn thing_{name}\(\).*?\n\] }}", text, re.S).group(0))
+        rows.append((what, len(found), ", ".join(f"{n} `{v}`" for v, n in found)))
+    return table(("Object", "How many", "Which, with their name in `project.json`"), rows)
+
+
+def looks():
+    return ", ".join(f"{l['name']} `{l['id']}`" for l in json.loads((ROOT / "files/looks.json").read_text())) + "."
+
+
+def fonts():
+    return ", ".join(re.findall(r'BuiltFont \{ name: "([^"]+)"', read("film.blood"))) + "."
 
 
 def keys():
@@ -119,7 +136,8 @@ def changes(before="HEAD"):
 
 
 def undescribed(text):
-    return {n: f for n, f in controls().items() if n not in text}
+    text = text.lower()
+    return {n: f for n, f in controls().items() if n.lower() not in text}
 
 
 def main():
@@ -132,7 +150,7 @@ def main():
         return 0
     text = FEATURES.read_text()
     auto = re.compile(r"(<!-- auto:(\w+) -->\n).*?(<!-- /auto -->)", re.S)
-    blocks = {"commands": commands(), "templates": templates(), "layouts": layouts(), "parts": parts(), "keys": keys()}
+    blocks = {"commands": commands(), "templates": templates(), "layouts": layouts(), "parts": parts(), "keys": keys(), "things": things(), "looks": looks(), "fonts": fonts()}
     missing = undescribed(auto.sub("", text) + "".join(blocks.values()))
     blocks["missing"] = "Nothing. Every control in the app is described above."
     if missing:

@@ -13,3 +13,7 @@
 - A new voice goes in `speakers()` in `app/voice_menu.blood`, and its sample is made with `tools/voice-samples.sh APP`. The list of keys is in `app/keys.blood`, which FEATURES.md copies.
 - A new field of `project.json` goes into `files/template/project.schema.json` too, with its limits, or `./studio check` calls it unknown.
 - `app/check.blood` holds what `./studio check` finds; each finding has a short `code` that programs rely on, so do not rename one. `app/review.blood` holds the list of changes from outside.
+- Templates come from `tools/templates/make.py`, never from editing `files/templates.json`. After a change to one, look at it in all four formats and film `files/previews/ID.mp4` again. Sample pictures must be CC0 and named in `tools/templates/pictures/CREDITS.md`.
+- Everything a person can set by hand, Claude Code can set too, and the other way round: one field in `project.json`, a control in the panel, a line in `files/template/AGENTS.md` and the schema.
+- The list of fonts is `built_fonts()` in `app/film.blood`, the shapes, signs and pieces are in `app/thing.blood`, and the ready looks in `files/looks.json`. FEATURES.md copies all three.
+- With a new version, go through README.md, FEATURES.md, `files/template/AGENTS.md` and `site/` and take out what is no longer true.

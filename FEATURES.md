@@ -18,23 +18,25 @@ Changes since v0.6.0:
 
 1. [The window](#1-the-window)
 2. [Your videos](#2-your-videos)
-3. [Working with Claude Code](#3-working-with-claude-code)
-4. [The picture](#4-the-picture)
-5. [The timeline](#5-the-timeline)
-6. [Scenes](#6-scenes)
-7. [Elements](#7-elements)
-8. [Brand](#8-brand)
-9. [Sound and voice](#9-sound-and-voice)
-10. [3D shots](#10-3d-shots)
-11. [Layouts made for one video](#11-layouts-made-for-one-video)
-12. [Export](#12-export)
-13. [Jobs](#13-jobs)
-14. [System](#14-system)
-15. [Keyboard](#15-keyboard)
-16. [Commands](#16-commands)
-17. [Files of a video](#17-files-of-a-video)
-18. [Safety and limits](#18-safety-and-limits)
-19. [Not described yet](#19-not-described-yet)
+3. [Templates](#3-templates)
+4. [Working with Claude Code](#4-working-with-claude-code)
+5. [The picture](#5-the-picture)
+6. [The timeline](#6-the-timeline)
+7. [Scenes](#7-scenes)
+8. [Elements](#8-elements)
+9. [Objects and looks](#9-objects-and-looks)
+10. [Brand](#10-brand)
+11. [Sound and voice](#11-sound-and-voice)
+12. [3D shots](#12-3d-shots)
+13. [Layouts made for one video](#13-layouts-made-for-one-video)
+14. [Export](#14-export)
+15. [Jobs](#15-jobs)
+16. [System](#16-system)
+17. [Keyboard](#17-keyboard)
+18. [Commands](#18-commands)
+19. [Files of a video](#19-files-of-a-video)
+20. [Safety and limits](#20-safety-and-limits)
+21. [Not described yet](#21-not-described-yet)
 
 ## 1. The window
 
@@ -46,11 +48,11 @@ Changes since v0.6.0:
 | Right | The terminal, where Claude Code works |
 | Bottom | What just happened, and what is being worked on |
 
-Your changes are saved by themselves, shortly after you make them. **Undo** and **Redo** cover changes by you and by Claude Code. Sliders have a **Reset** that appears once a value was changed.
+Your changes are saved by themselves, shortly after you make them. **Undo** and **Redo** cover changes by you and by Claude Code. Claude Code can do everything that you can do by hand, because both change the same file. Sliders have a **Reset** that appears once a value was changed.
 
 ## 2. Your videos
 
-The start screen shows your videos, the last changed first.
+The start screen has two pages: **Your videos**, the last changed first, and [**Templates**](#3-templates).
 
 **Where your videos are:** new videos go in `~/Movies/Video Studio` until you choose another place.
 
@@ -63,27 +65,69 @@ The start screen shows your videos, the last changed first.
 - **New video**: give it a **Name**, pick a **Format**, and choose what to start from. **Create** makes it, **Cancel** closes the window.
   - Formats: 9:16 for Reels, TikTok and Shorts, 4:5 for Instagram and Facebook feed, 1:1 for square posts, 16:9 for YouTube and websites.
   - **Brand**, when you have saved one: the colours, fonts, logo and caption style to start with.
-  - **Start from**: **Blank** (“Start with no scenes”), one of the templates below, or a copy of one of your videos.
+  - **Start from**: **Blank** (“Start with no scenes”), or a copy of one of your videos. **Choose a template** opens the page with templates.
   - **Keep it in** shows where the video goes. **Choose folder** picks another place for this video alone.
 - **Open** opens a video. **Copy** and then **Make a copy** makes a new one with the same scenes, files and voice. Finished videos stay with the original.
 - **Show in Finder** shows the video's folder.
 - **Restore** appears when a video cannot be opened because its `project.json` is damaged. It brings back the last version that worked and keeps the damaged file as `project-damaged.json`.
 
-<!-- auto:templates -->
-| Template | Good for | Scenes |
-|---|---|---|
-| Offer | A price or sale, what is included, how to get it | 4 |
-| Tips | A short list people save and share | 6 |
-| Customer story | A real review, in the customer's words | 4 |
-| New product | Introduce something and show why it matters | 4 |
-| How it works | Explain a service or a process in steps | 4 |
-<!-- /auto -->
-
-Template text is in [brackets]. Replace all of it, because the app will not export a video that still has some.
-
 **Videos from the old app:** a message offers **Move this video to the new app**, or **Not now**. The old files are copied to an `old-app` folder first. Layouts that were written in code are written again by Claude Code. If that was not finished, press **Ask Claude Code again**. **Move this video** over the picture opens the same message.
 
-## 3. Working with Claude Code
+## 3. Templates
+
+A template is a finished design that asks for your facts. The app comes with the ones below, and you can keep your own. Press **Templates** on the start screen.
+
+- **Look around:** every template plays its own moving picture. Press a goal, such as **Sell** or **Local business**, type in **Search templates**, or press the star to put one under **Favourites**. **All** shows everything and **Yours** the ones you made.
+- **Make a video:** click a template. Give the **Name of the video**, choose the **Format** and, when you have saved one, the **Brand**. **As it is** keeps the template's own colours. Fill in **Your facts** and press **Make this video**. The video belongs to you from then on, and everything in it can be changed.
+- **What you leave empty** keeps its [brackets]. Fill it in later, or ask Claude Code to. The app will not export a video that still has some.
+- The pictures in a template are examples. Put your own in their place.
+
+<!-- auto:templates -->
+| Template | Goal | Good for | Scenes |
+|---|---|---|---|
+| Limited offer | Sell | A sale with an end date | 5 |
+| Product launch | Sell | Build it up, then show it | 5 |
+| Product showcase | Sell | One product from every side | 4 |
+| Choose a plan | Sell | Your prices next to each other, and which to pick | 4 |
+| Before and after | Build trust | Show the change, then how you did it | 5 |
+| Customer review | Build trust | One happy customer, in their own words | 4 |
+| Case study | Build trust | The problem, what you did, and the numbers | 5 |
+| Why us | Build trust | Three good reasons, and proof | 6 |
+| Myth or fact | Get followers | Three things people believe, and the truth | 5 |
+| Three tips | Get followers | Quick, useful, easy to save | 5 |
+| Common mistakes | Get followers | What people get wrong, and what to do instead | 5 |
+| Question and answer | Get followers | A question people really ask, answered fast | 5 |
+| Dish of the week | Local business | A plate, what is in it, where to eat it | 4 |
+| Property tour | Local business | Walk through a home in twenty seconds | 6 |
+| Event invite | Local business | What, when, where, and why to come | 4 |
+| Opening day | Local business | We are open, and here is a reason to come | 4 |
+| Monthly results | Agency | What happened this month, in numbers a client enjoys | 5 |
+| Service explainer | Agency | What you do, for whom, and what it costs | 5 |
+| We are hiring | Agency | A job ad people watch to the end | 5 |
+| Announcement | Agency | One piece of news for clients, said clearly | 4 |
+| Explainer | Explain | The problem, your answer, how it works | 5 |
+| How to, in three steps | Explain | Show how something is done, one step at a time | 6 |
+| App walkthrough | Explain | Show your app or website and what it does | 5 |
+| What is it? | Explain | A hard word made easy in twenty seconds | 6 |
+| The numbers | Explain | A few figures that tell a story | 4 |
+| Offer loop | Loop | Plays round and round, for ads and shop screens | 2 |
+| Product loop | Loop | One product turning in the light, without an end | 2 |
+| Quote loop | Loop | A line worth reading twice | 1 |
+| Name loop | Loop | Your name or logo in the light, for screens and endings | 1 |
+| Word loop | Loop | Only words, large and in motion | 3 |
+<!-- /auto -->
+
+**Your own templates:**
+
+- **From a video:** open it, and in **Brief** open **Keep as a template**. Give it a name, choose the goal it belongs to, or **Mine**, and tick the words that change from video to video. Press **Keep as a template**. The template then asks for those words.
+- **From one of the app's:** pick it and press **Make it mine**. You get a copy that you can change.
+- **Edit** opens your template like a video. Press **Videos** when you are done, and its moving picture is made again. Videos you made from it stay as they are.
+- **Rename**, **Duplicate** and **Delete** do what they say. Delete moves it to the Trash.
+- **Save as a file** writes one `.vstemplate` file with the design, pictures and fonts, for a colleague or another Mac. **Open a template file** adds such a file to yours.
+
+Claude Code can do the same: ask it, for example, to "make this video again as a template for other shops", or use the `template` [commands](#18-commands).
+
+## 4. Working with Claude Code
 
 Claude Code runs in the terminal on the right, in your video's folder, with your own account. You can type to it at any time.
 
@@ -93,7 +137,7 @@ Claude Code runs in the terminal on the right, in your video's folder, with your
 - **Fix a problem:** when the picture, a 3D shot or a job fails, press **Ask Claude to fix it**.
 - **Files in this video** lists what you added. Click a file to show it in Finder.
 
-Files the app can take in: most pictures (also HEIC, WebP, AVIF and SVG), videos (MP4, MOV, M4V, WebM, MKV, AVI), sound (MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, AIFF, CAF) and fonts (TTF, OTF). Videos the engine cannot step through frame by frame are converted once, and HDR becomes normal colour. Very large pictures are made smaller, still sharp enough for 4K.
+Files the app can take in: most pictures (also HEIC, WebP, AVIF and SVG), videos (MP4, MOV, M4V, WebM, MKV, AVI), sound (MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, AIFF, CAF) and fonts (TTF, OTF). Videos the engine cannot step through frame by frame are converted once, and HDR becomes normal colour. Very large pictures are made smaller, still sharp enough for 4K. An SVG is kept as a drawing too, so it stays [sharp at any size](#9-objects-and-looks).
 
 ### Review what changed
 
@@ -107,23 +151,24 @@ When Claude Code, or any other program, changes a video that was already finishe
 
 A mistake in the changed file, such as a number in quotes, is shown at the foot of the window. Claude Code is told at once too, so it can correct it.
 
-## 4. The picture
+## 5. The picture
 
 - **Play** and **Pause** start and stop the preview, with sound.
 - **Click** something to pick it. Click again to pick what is under it. Double-click words to change them right there.
 - **Drag** to move it. It holds on to the middle, the edges and other elements. Hold Command to move freely, or Shift to keep to one direction.
 - **Drag a corner** to change its size.
 - **Pictures that fill the frame:** zoom in first, then drag to choose which part shows.
-- A small card beside the picked element has its size, colours, **Hide** or **Show**, **Reset**, **Ask Claude** and **Show code**.
+- A small card beside the picked element has its size, colours (also **Brand accent**, **Brand text colour** and **Brand background**), **Hide** or **Show**, **Reset**, **Ask Claude** and **Show code**.
 - **Hold Shift and click** to pick several things. See [several at once](#several-at-once).
 - **Show code** opens the file the element comes from and says which line.
 - **Show hidden** brings back everything hidden in this scene. It appears only when something is hidden.
+- **Add object** opens the list of things you can [put on the picture](#9-objects-and-looks).
 - **Phone guides** shows what TikTok, Reels and Shorts cover with their own buttons. **Hide phone guides** takes them away.
 - **100%** shows the picture at full size, and scrolling moves it. **Fit** goes back.
 
 If your Mac cannot keep up while playing, the preview gets less sharp until you pause, and says so. During a heavy export the preview pauses to free memory.
 
-## 5. The timeline
+## 6. The timeline
 
 Rows: scenes, voice, music, effects, and the sound of videos.
 
@@ -150,7 +195,7 @@ Rows: scenes, voice, music, effects, and the sound of videos.
 
 **How a scene comes in:** Cut, Fade, Slide, Rise, Zoom or Wipe. **Takes** sets how long that lasts. **Use for all** gives every scene the same one.
 
-## 6. Scenes
+## 7. Scenes
 
 Pick a scene in the timeline and open the **Scene** tab.
 
@@ -168,9 +213,25 @@ Pick a scene in the timeline and open the **Scene** tab.
 | Quote | What a customer said, with stars | `quote` |
 | Offer | A price that counts up | `offer` |
 | Closing | What to do next, with a button | `cta` |
+| Full-width words | Every line as wide as the frame, one on a block of colour | `words` |
+| Running rows | Rows of words that run past each other | `rows` |
+| Before and after | A line sweeps over the first picture and leaves the second | `before-after` |
+| Product | One thing to sell, with its price on a sticker | `product` |
+| Labels on a picture | Names that point at parts of the picture | `labels` |
+| Phone | Your app or website on a phone | `phone` |
+| Browser | Your website in a browser window | `browser` |
+| Chart | Bars that grow to their numbers | `chart` |
+| Big numbers | Numbers that count up | `numbers` |
+| Steps | Numbered steps on a line that draws itself | `steps` |
+| True or false | A stamp lands on what people believe | `verdict` |
+| Prices | Prices next to each other | `plans` |
+| Map | A street map, a pin and the address | `place` |
+| One idea | A large drawn sign and what it means | `idea` |
 <!-- /auto -->
 
-- **Words on screen:** the texts of this layout. Lists and offers also have points: **Add a point**, change their order, or take one out.
+- **Words on screen:** the texts of this layout. Many layouts also have points: **Add a point**, change their order, or take one out. A point with more than one part is written with `|` between them, such as `March | 60` in a chart. The name above the field says what the parts are.
+- **Colours of this scene:** **On the background colour**, **On the accent colour** or **On the text colour**. The words change with it, so they stay readable.
+- **Picture before** is the first picture of a before and after.
 - **Picture or video:** pick one of your files, **Add files**, or **Take out** the one that is there. **Edit in 3D** appears when the clip is a 3D shot.
 - **Video**, for scenes with a video:
   - **Start at** skips the beginning of the file.
@@ -178,28 +239,29 @@ Pick a scene in the timeline and open the **Scene** tab.
   - **Freeze frame** holds one picture, and **Stand still at** chooses which.
   - **Keep the video's own sound** makes it heard. Its volume is under **Sound**.
 - **Timing:** **Length**, **How it comes in** and how long that **Takes**.
-- **More:** **Dark edges**, **Film grain**, **Captions in this scene** and **Captions in the whole video**.
+- **More:** **Dark edges**, **Film grain**, **Captions in this scene**, **Captions in the whole video** and **The video runs round for ever**, which lets the end run into the start without a seam, for a loop.
 
 With several scenes picked, this tab changes all of them: **How they come in**, how long that takes, and **Captions in these scenes**.
 
 Captions are the spoken words, timed from the recording. Their look and their words are under [Captions](#captions).
 
-## 7. Elements
+## 8. Elements
 
 Click something in the picture, or pick it from the list in the **Element** tab.
 
 - **Hold for before** shows the element as it was designed while you hold it (**Showing before**). **Reset all** takes away all changes to this element.
-- **Copy look** and **Paste look** give one element the look of another, also in another scene: colours, font, opacity, shadow, glow, blur, corners, mix, and for pictures the corrections and green screen. Position, size, turn and words stay as they are. What the other element cannot have is left out.
+- **Copy look** and **Paste look** give one element the look of another, also in another scene: colours, outlines, lettering, effects, font, opacity, shadow, glow, blur, corners, mix, and for pictures the corrections and green screen. Position, size, turn and words stay as they are. What the other element cannot have is left out.
 - **Words** changes a text. For stars it says **How many, up to 5**.
 - **Position:** **Left or right**, **Up or down**, **Size** and **Turn**.
 - **Framing**, for a picture that fills the frame: **Zoom**, **Aim left or right** and **Aim up or down**.
 - **Picture:** **Brightness**, **Contrast**, **Colour** and **Cool or warm**. **More** adds **Green or pink**, and **Less** hides it again.
 - **Green screen:** **Take out the colour** sets how much goes, **Screen colour** which colour, and **Soft edge** how soft the border is.
+- **Ready looks, outlines, lettering, effects and how it arrives** work for every element, not only for objects. They are under [Objects and looks](#9-objects-and-looks).
 - **Look:**
-  - The colour of the **Words** or **Stars**, and the colour **Behind** them.
+  - The colour of the **Words** or **Stars**, and the colour **Behind** them. Each can also be a gradient, a pattern or a picture: see [what to fill with](#what-to-fill-with).
   - **Font** for this text alone. **Same as the video** goes back.
   - **Opacity** and **Hide it**.
-  - Under **More**: **Round corners**, **Shadow**, **Glow**, **Blur** and **Mix with what is under it**.
+  - Under **More**: **Round corners**, **Blur** and **Mix with what is under it**.
 
 | Mix | Effect |
 |---|---|
@@ -245,19 +307,110 @@ Click the captions in the picture, or pick them in the **Element** tab. This is 
 - **Change a word without recording again:** pick the word, and write how it should look, such as `$29` for “twenty-nine dollars”. **Add the next word** takes in the word after it. **As it is said** goes back. It counts everywhere in the video.
 - Position, size, font and colours work as for other elements.
 
-**Choosing a colour:** use the square and the hue bar, type a code such as `#e4572e`, or take one of the brand's colours, white or black.
+**Choosing a colour:** use the square and the hue bar, type a code such as `#e4572e`, or take one of the brand's colours, white or black. A brand colour stays linked: when you change the brand, it changes too.
 
-## 8. Brand
+## 9. Objects and looks
+
+### Put something on the picture
+
+Press **Add object** under the picture, or open **Add to this scene** in the **Element** tab. Each object lies on top of the layout and can be dragged, sized and turned like everything else. A scene holds up to 28.
+
+| Object | What you can set |
+|---|---|
+| **Text** | The words, **Letter size**, **Widest line**, **Kind of letters** (**Headline**, **Other text** or **Other text, bold**) and where the **Lines** start: **Lines start on the left**, **Lines in the middle** or **Lines end on the right** |
+| **Shape** | A shape from the list below. **Width**, **Height**, **Round corners**, **Points** of a star or flower, **Sides** of the depth, **Hole in the middle**, and **Turns into** for a shape that changes into another, with **Turns at** and **Turning takes** |
+| **Icon** | A drawn sign from the list below. **Line weight** makes them finer or bolder |
+| **Line** and **Arrow** | **Line weight**, **Dashes**, **Soft bends**, **Ends** (**Arrow at the end**, **Arrows at both ends** or **Dots at both ends**), and the place of every point. **Add a point** and **Remove the last** change how many there are |
+| **Picture** | A picture or video of yours. For an SVG, **Use the sharp drawing** keeps it sharp at any size and lets you give it a colour, an outline and the other looks. An SVG with things a drawing cannot hold, such as photos, stays a picture |
+| **Confetti and more** | A shower of small pieces. **How many** and **Size of a piece** |
+
+<!-- auto:things -->
+| Object | How many | Which, with their name in `project.json` |
+|---|---|---|
+| Shape | 27 | Box `box`, Circle `circle`, Pill `pill`, Triangle `triangle`, Diamond `diamond`, Pentagon `pentagon`, Hexagon `hexagon`, Octagon `octagon`, Star `star`, Burst `burst`, Sparkle `sparkle`, Flower `flower`, Blob `blob`, Heart `heart`, Drop `drop`, Arch `half`, Plus `plus`, Arrow `arrow`, Bolt `bolt`, Speech bubble `bubble`, Shield `shield`, Ticket `ticket`, Ribbon `ribbon`, Tag `tag`, Slanted box `slant`, Cloud `cloud`, Any number of sides `polygon` |
+| Icon | 30 | Check mark `check`, Cross `cross`, Plus `plus`, Arrow `arrow`, Going up `up`, Clock `clock`, Map pin `pin`, Phone `phone`, Star `star`, Bolt `bolt`, Calendar `calendar`, Chat `chat`, Cart `cart`, Heart `heart`, Person `user`, House `home`, Chart `chart`, Search `search`, Play `play`, Lock `lock`, Tag `tag`, Gift `gift`, Globe `globe`, Cup `cup`, Mail `mail`, Photo `photo`, Light bulb `bulb`, Team `team`, Bell `bell`, Card `wallet` |
+| Confetti and more | 7 | Confetti `confetti`, Confetti burst `burst`, Sparkles `sparkles`, Snow `snow`, Rain `rain`, Bubbles `bubbles`, Hearts `hearts` |
+<!-- /auto -->
+
+- **Duplicate** or Command D makes a copy, **Add to every scene** puts it in all scenes, **Delete** takes it out.
+- **Layer:** **Send to the back**, **One layer down**, **One layer up** and **Bring to the front**. **Behind the scene's words** puts it under the words of the layout.
+- **Shows from** and **Shows until** choose when it is there.
+- **Line up** in **Position:** **Line up on the left**, **Line up in the middle**, **Line up on the right**, **Line up at the top**, **Line up at half height** and **Line up at the bottom**. One element lines up with the frame, several with each other. With three or more, **Even gaps from left to right** and **Even gaps from top to bottom** space them out.
+- **Group** joins the picked objects, so they move, turn and arrive together. **Ungroup** lets them go.
+
+### Ready looks
+
+**Ready looks** dress words, shapes, icons and lines with one click: **All looks** opens the whole list and **Fewer** closes it.
+
+<!-- auto:looks -->
+Neon `neon`, Neon pink `neon-pink`, Chrome `chrome`, Gold `gold`, Sticker `sticker`, Comic `comic`, Retro `retro`, Sunset `sunset`, Candy `candy`, Paper cut `paper`, Long shadow `long-shadow`, Block `block`, Outline `outline`, Brand blend `brand-gradient`, Pop dots `pop-dots`, Glitch `glitch`, Hand-drawn `ink`, Speed `speed`.
+<!-- /auto -->
+
+- A look changes colours, outlines, shadows and effects. Words, size and place stay as they are.
+- **As designed** takes the look off.
+- **Keep this look** saves what you made, under the name you give it, for all your videos. The bin moves it to the Trash.
+
+### What to fill with
+
+**Filled with** is there for words, shapes, lines, outlines, the sides of a depth, shadows and glows.
+
+| Fill | What you set |
+|---|---|
+| **One colour** | The colour, or one of the brand's |
+| **Gradient**, from one colour to the next | Two or more colours and the **Direction**. **Add a colour**, **Take out the last** and **Swap round** |
+| **Round gradient**, from the middle outwards | Two or more colours |
+| **Four corners**, a colour in each corner, mixed between | **Top left**, **Top right**, **Bottom left** and **Bottom right** |
+| **Stripes** | Two colours, **Stripe width** and **Direction** |
+| **Dots** | The **Ground**, the dots and the **Dot size** |
+| **Picture or video** | One of your files, **shown inside the letters** or **shown inside the shape** |
+| **Empty** | Nothing inside. **Only its outline shows** |
+
+### Outline, depth and shadow
+
+- **Add an outline**, with its **Outline width** and colour. **Add another outline** puts one round the one before, up to six, as on a sticker. **Remove the last** takes one away.
+- **Depth** pushes letters and shapes back into solid blocks. **Depth goes towards** sets the direction, **Sides** the colour. A large depth is a long shadow.
+- **Shadow** has a **Shadow colour**, and moves with **Shadow left or right** and **Shadow up or down**. **Glow** has a **Glow colour**; without one it takes the colour of the element.
+- For pictures this part is called **Shadow and light**.
+
+### Lettering
+
+**Space between letters**, **Space between lines**, **Width of the letters**, **Slant**, **Curve**, which bends the line into an arc or a circle, and **Capitals** (**As written**, **ALL CAPITALS** or **all small**).
+
+**Marked words** is a second colour inside one text. Put stars round the words: `a *very* good day`.
+
+### Effects
+
+**Shine passing over**, **Glitch**, **Hand-drawn wobble**, **Light streaks** with **Streaks go towards**, and **Rough grain**. They show at once and need no build.
+
+### Arrive, stay and leave
+
+- **Arrives:** **Rise**, **Fall**, **From the left**, **From the right**, **Pop**, **From close up**, **Bounce**, **Spin in**, **Swing in**, **Out of a blur**, **Fly together**, **Fade**, **Typed** (**Letter by letter**), or **Drawn** for lines and icons: **the line draws itself**. **As designed** keeps what the layout does.
+- **One after another** chooses **Words**, **Letters** or **All at once**. **Arrives at**, **Arriving takes** and **Wait between two** set the time. **When the voice says this word** lets it arrive at that word.
+- **While it is there:** **Stands still**, **Floats**, **Pulses**, **Beats**, **Waves**, **Swings**, **Wiggles**, **Keeps turning** or **Blinks**, with **How strongly** and **One round takes**.
+- **Leaves** has the same ways, and **Leaves at** the moment. **Stays to the end** is usual.
+
+For a path of your own, use [Movement](#movement).
+
+## 10. Brand
 
 These settings are for the whole video.
 
-- **Fonts:** one for **Headlines**, one for **Other text** and one for **Captions**. Four come with the app: Bricolage Grotesque, DM Sans, Gloock and Hind Siliguri, which has Bangla and Hindi letters.
+- **Fonts:** one for **Headlines**, one for **Other text** and one for **Captions**. The ones that come with the app are [below](#fonts-in-the-app).
 - **Add font** brings in your own `.ttf` or `.otf` file, and **Use in titles** applies it. In lists it is marked **Your font**. The app tells you when a font has no shape for a letter your video uses.
 - **Colours:** **Background**, **Text** and **Accent**.
+- **Behind scenes without a picture:** **Plain colour**, or a pattern in the brand's colours that moves slowly: **Rays**, **Dots**, **Grid**, **Rings**, **Blobs** or **Stripes**.
 - **Logo:** pick a picture, **Add files**, or **Take out** the one that is there.
 - **Saved brands:** give this video's brand a name and press **Save**. It keeps the colours, fonts, logo and caption style, with their files. In any other video press **Use** to put it on. **Undo** brings the old one back. With the same name the button says **Replace**. The bin moves a saved brand to the Trash. Videos that use it stay as they are.
 
-## 9. Sound and voice
+### Fonts in the app
+
+<!-- auto:fonts -->
+Bricolage Grotesque, DM Sans, Hind Siliguri, Gloock, Anton, Archivo Black, Abril Fatface, Bangers, Caveat Brush, Instrument Serif, Monoton, Pacifico, Permanent Marker, Poppins, Righteous, Space Mono, Titan One.
+<!-- /auto -->
+
+Hind Siliguri has Bangla and Hindi letters. Loud ones such as Monoton, Bangers and Pacifico are for headlines, not for captions or long texts.
+
+## 11. Sound and voice
 
 Everything is mixed on your Mac. The **Sound** tab shows the finished sound and how loud it is.
 
@@ -290,7 +443,7 @@ Everything is mixed on your Mac. The **Sound** tab shows the finished sound and 
 
 There is no Bangla voice. For Bangla, or to use your own voice, add a recording and ask Claude Code to use it for the scene.
 
-## 10. 3D shots
+## 12. 3D shots
 
 3D shots are for products, glass, liquid, cloth and other things a flat layout cannot do. They need Bloodshot 3D, which **System** installs.
 
@@ -315,13 +468,13 @@ There is no Bangla voice. For Bangla, or to use your own voice, add a recording 
 
 The first time a shot opens it has to be built, which takes about a minute. A full-quality clip takes minutes: about 5 for 4.5 seconds on an M3 Pro, by estimate.
 
-## 11. Layouts made for one video
+## 13. Layouts made for one video
 
 When the built-in layouts do not fit, Claude Code can write new ones for your video in `scenes.blood`. Ask for the look you want. The app builds them by itself when the file changes, and the preview keeps the last version that worked until then. This needs Bloodshot 3D and Apple's Command Line Tools.
 
 Words in such a layout stay editable in the **Scene** tab, and its elements can be picked, moved and restyled like all others.
 
-## 12. Export
+## 14. Export
 
 Press **Export**. Finished videos go to the `exports` folder of your video, or to a folder you choose, and are never written over.
 
@@ -343,7 +496,7 @@ Press **Export**. Finished videos go to the `exports` folder of your video, or t
 - The button says **Exporting** while it works.
 - The app plays every finished file to the end and checks it before you get it. A file that fails is not saved.
 
-## 13. Jobs
+## 15. Jobs
 
 Long work runs in the background while you go on editing. The bottom of the window shows how far it is and how long it may still take.
 
@@ -354,7 +507,7 @@ Long work runs in the background while you go on editing. The bottom of the wind
 
 Work that needs a lot of memory takes turns. A waiting job says what it waits for.
 
-## 14. System
+## 16. System
 
 **System** lists what the app needs, what each part is for, how much space it takes and whether it works.
 
@@ -380,7 +533,7 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 - **Show folder** opens the folder with the installed parts. Deleting it removes them all.
 - **Done** closes the window.
 
-## 15. Keyboard
+## 17. Keyboard
 
 Press `?`, or **Shortcuts** at the top, to see this list in the app.
 
@@ -391,8 +544,8 @@ Press `?`, or **Shortcuts** at the top, to see this list in the app.
 | Command Z | Undo. With Shift, redo |
 | Command E | Export |
 | Command B | Split the scene at the playhead |
-| Command D | Duplicate the picked scene or effect |
-| Delete | Delete a scene or effect. A picked element is hidden |
+| Command D | Duplicate the picked object, scene or effect |
+| Delete | Delete the picked object, scene or effect. What the layout drew is hidden |
 | Left, Right | One frame back or forward. With Shift, ten frames |
 | Up, Down | The scene before or after |
 | Home, End | The start or end of the video |
@@ -411,7 +564,7 @@ Press `?`, or **Shortcuts** at the top, to see this list in the app.
 
 The keys go to the terminal after you click in it. Click the picture or the timeline to use them for the video again.
 
-## 16. Commands
+## 18. Commands
 
 Claude Code uses these in the terminal, and so can you. Run them in the video's folder.
 
@@ -426,6 +579,15 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio layouts                    build the scene layouts in scenes.blood
 ./studio import FILE ...            copy files into assets/
 ./studio brand [save|use|remove NAME]  brands kept for every video
+./studio object add SCENE text|shape|icon|line|picture|pieces FIELD=VALUE ...
+./studio object [list SCENE] [set SCENE ID FIELD=VALUE ...] [remove SCENE ID] [order SCENE ID front|back|up|down]
+./studio set SCENE KEY FIELD=VALUE ...   the place and look of any element; an empty value takes it out
+./studio look [list] [use|save NAME SCENE KEY] [remove NAME]  ready looks, such as neon or chrome
+./studio template [list] [show ID]  templates, and the facts each asks for
+./studio template use ID [\"Fact=words\" ...] [--replace]   put a template in this video
+./studio template new ID NAME [\"Fact=words\" ...]           make another video from it
+./studio template save NAME [--ask \"words=Fact\" ...]       keep this video as a template
+./studio template [rename|copy|remove|export|import|preview] ...
 ./studio clip NAME                  build a 3D shot from clips/NAME.blood
 ./studio clip-check NAME FRAMES     look at frames of a 3D shot
 ./studio catalog [WORDS]            find things for 3D shots
@@ -447,7 +609,7 @@ With `--json` the answer is one JSON object, and everything meant for people goe
 {"ok":false,"error":{"code":"no_such_scene","scene":"intro","message":"There is no scene called intro. Scenes: hook, offer.","fix":""}}
 ```
 
-## 17. Files of a video
+## 19. Files of a video
 
 Every video is a folder in `~/Movies/Video Studio`, or wherever you put it. You can copy, move and back it up like any other folder.
 
@@ -464,14 +626,14 @@ Every video is a folder in `~/Movies/Video Studio`, or wherever you put it. You 
 
 You and Claude Code can change `project.json` at the same time. When both change the same thing, yours is kept.
 
-## 18. Safety and limits
+## 20. Safety and limits
 
 - **Your files stay on your Mac.** Voice, music, pictures and exports are made there. Claude Code sends what it reads to Anthropic, under your own account.
 - **Memory:** a job that needs more than 4 GB is stopped with a message, and the app closes itself if it ever grows far beyond its normal size. Saved changes are safe.
 - **Disk:** the app refuses downloads and exports that do not fit.
 - **Only Claude Code** works with the app for now.
 
-## 19. Not described yet
+## 21. Not described yet
 
 Controls that are in the app's source but not in this file:
 

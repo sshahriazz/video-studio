@@ -6,6 +6,12 @@
 
 A Mac app for making short promo videos from a brief. You write what you want and add your pictures, video and sound. Claude Code, running in the app's own terminal, writes the scenes. You can then change everything by hand.
 
+- **30 templates** for offers, launches, reviews, tips, local businesses, agencies, explainers and loops. Fill in your facts and you have a video. Keep your own designs as templates too.
+- **20 scene layouts**, from big words and price stickers to phones, charts, maps and steps.
+- **Text, shapes, icons, lines, pictures and confetti** on top of every scene, with gradients, patterns, outlines, depth, glow, curved lettering and 17 font families.
+- **18 ready looks**, such as neon, chrome and comic, and your own.
+- **Everything works by hand and with Claude Code**, with the same settings and the same undo.
+
 Voice, music, 3D and the finished video are all made on your Mac.
 
 - **Using the app:** [For users](#for-users)
@@ -66,9 +72,9 @@ shasum -a 256 ~/Downloads/Video-Studio-*.zip
 ### Your first video
 
 1. Press **System** and install **Voice**. Sign in to Claude Code there if it asks.
-2. Press **New video**, give it a name, choose 9:16 for a reel, and start blank or from a template.
+2. Press **Templates**, pick one, fill in your facts and press **Make this video**. Or press **New video** under **Your videos**, give it a name, choose 9:16 for a reel and start blank.
 3. In **Brief**, write who the video is for, what they should do and what it must say. Press **Add files** for your pictures and logo.
-4. Press **Write it with Claude** and watch the scenes appear.
+4. Press **Write it with Claude** and watch the scenes appear, or fill up.
 5. Click anything in the picture to change it, or press **Ask Claude** and say what you want.
 6. Press **Export**. The finished video is in the `exports` folder of your video, or in the folder you choose there.
 
@@ -100,13 +106,13 @@ Reading the code is welcome. Copying, changing, building or reusing it needs wri
 |---|---|
 | The app, `app/` | The window, the editing and the `./studio` commands, written in [Blood](https://github.com/anomalyco/blood) |
 | The film engine, `engine-src/` | Draws every frame and mixes the sound. It is our source and patches on top of [Bloodshot](https://github.com/anomalyco/bloodshot) |
-| `files/` | What ships inside the app: fonts, templates, the voice program in Python, the guide for Claude Code |
+| `files/` | What ships inside the app: fonts, templates and their moving pictures, ready looks, the voice program in Python, the guide for Claude Code |
 | `files-src/` | The small program that plays sound, in C |
-| `tools/` | The ffmpeg build, the trial of a packed app, the move to a newer Bloodshot, and the script behind FEATURES.md |
+| `tools/` | The templates, the ffmpeg build, the trial of a packed app, the move to a newer Bloodshot, and the script behind FEATURES.md |
 
 A video is a folder, and its `project.json` holds everything. The window, Claude Code and the commands all change that one file. Long work runs as a job: the app starts itself again with a command, so a button and the terminal run the same code. The preview and the export use the same engine, so what you see is what you get.
 
-`app/` has one file for each part of the window: `home` (videos), `stage` (picture), `line` (timeline), `side` (left panel), `sound`, `look3` (3D editor), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
+`app/` has one file for each part of the window: `home` (videos), `templates`, `stage` (picture), `line` (timeline), `side` (left panel), `thing` and `dress` (objects and how they look), `paint` (gradients and patterns), `styles` (ready looks), `layouts`, `sound`, `look3` (3D editor), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
 
 ### Build it
 
@@ -146,6 +152,17 @@ python3 tools/features.py
 ```
 
 `features.py` lists controls that FEATURES.md does not describe yet. Describe them in the same change.
+
+### Change a template or a look
+
+`tools/templates/make.py` writes `files/templates.json`. With `--examples FOLDER` it also makes each template as a video with sample facts. Look at them in all four formats, then film the gallery pictures again:
+
+```sh
+python3 tools/templates/make.py --examples examples
+"build/Video Studio.app/Contents/MacOS/studio" . template film examples/tips files/previews/tips.mp4
+```
+
+Ready looks are in `files/looks.json`. A new setting of an element goes into `fx` in `files/template/project.schema.json`, so that the window, Claude Code and `./studio set` all know it.
 
 ### Move to a newer Bloodshot and Blood
 
@@ -190,7 +207,8 @@ Video Studio is not open source. You may use the app we publish, free of charge,
 
 ### Work by others
 
-- The fonts in `files/fonts` are under the SIL Open Font License.
+- The fonts in `files/fonts` are under the SIL Open Font License, except Permanent Marker, which is under the Apache License 2.0.
 - Bloodshot is under the MIT License. The patches here contain parts of its code.
-- Both texts are in `files/licenses`.
+- The texts of the licences are in `files/licenses`.
+- The pictures in the templates are in the public domain (CC0). `tools/templates/pictures/CREDITS.md` names where each one comes from.
 - The app contains ffmpeg with x264, under the GNU GPL version 2 or later, as a separate program. Its source and build script are beside every download. zimg and dav1d are part of it.
