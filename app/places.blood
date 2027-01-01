@@ -11,7 +11,7 @@ pub struct Places {
     exports: str = "" }
 
 fn places_file() -> str needs { std.sys.Env } { "${data_dir()}/places.json" }
-/// The app was called Video Studio before 0.8.1. Who has videos in that folder keeps it.
+/// The app was called Video Studio before 0.8.2. Who has videos in that folder keeps it.
 fn usual_place() -> str needs { std.sys.Fs, std.sys.Env } {
     let movies = "${std.sys.home_dir() ?? "/tmp"}/Movies"
     if is_folder("$movies/Video Studio") && !is_folder("$movies/Inhouse") { "$movies/Video Studio" } else { "$movies/Inhouse" }

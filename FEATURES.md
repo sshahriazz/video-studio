@@ -54,7 +54,7 @@ Your changes are saved by themselves, shortly after you make them. **Undo** and 
 
 The start screen has two pages: **Your videos**, the last changed first, and [**Templates**](#3-templates).
 
-**Where your videos are:** new videos go in `~/Movies/Inhouse` until you choose another place. Before 0.8.1 the app was called Video Studio. If you have a `~/Movies/Video Studio` folder, the app goes on using it.
+**Where your videos are:** new videos go in `~/Movies/Inhouse` until you choose another place. Before 0.8.2 the app was called Video Studio. If you have a `~/Movies/Video Studio` folder, the app goes on using it.
 
 - **Change folder** picks any folder on this Mac or on another disk for new videos. The videos you have stay where they are, and stay in the list. **Use the usual folder** goes back.
 - **Open a video** opens one from anywhere, such as a client's folder or a disk. Choose the folder of the video, the one with `project.json` in it. From then on it is in the list too, with the name of the folder it is in.
@@ -668,7 +668,7 @@ With `--json` the answer is one JSON object, and everything meant for people goe
 
 ## 19. Files of a video
 
-Every video is a folder in `~/Movies/Inhouse` (`~/Movies/Video Studio` if you had the app before 0.8.1), or wherever you put it. You can copy, move and back it up like any other folder.
+Every video is a folder in `~/Movies/Inhouse` (`~/Movies/Video Studio` if you had the app before 0.8.2), or wherever you put it. You can copy, move and back it up like any other folder.
 
 | File or folder | What it is |
 |---|---|

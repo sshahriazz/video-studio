@@ -22,7 +22,7 @@ Voice, music, 3D and the finished video are all made on your Mac.
 - **Every feature and how to use it:** [FEATURES.md](FEATURES.md)
 - **Building and changing the app:** [For developers](#for-developers)
 
-Before 0.8.1 the app was called Video Studio. Your videos, brands and voices stay where they are, and the new app finds them. Delete the old app yourself.
+Before 0.8.2 the app was called Video Studio. Your videos, brands and voices stay where they are, and the new app finds them. Delete the old app yourself.
 
 It is an early version, tested on two Macs: an M1 with 8 GB of memory and an M3 Pro with 18 GB.
 
