@@ -56,3 +56,6 @@ __pycache__/
 /engine/
 /template/
 /templates.json
+
+# The website's own videos are part of it
+!/site/media/*.mp4

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video Studio: write a brief, get a video</title>
+<meta name="description" content="A free Mac app for short promo videos. Claude Code writes the scenes, you change anything by hand, and your Mac makes the voice, music, 3D and finished video.">
+<meta name="theme-color" content="#efb72e">
+<meta property="og:title" content="Video Studio: write a brief, get a video">
+<meta property="og:description" content="A free Mac app for short promo videos, made on your own Mac.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sshahriazz.github.io/video-studio/">
+<meta property="og:image" content="https://sshahriazz.github.io/video-studio/media/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="media/icon.png">
+<link rel="preload" href="fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+<header class="top">
+  <a class="name" href="#start"><img src="media/icon.png" alt="" width="40" height="40">Video Studio</a>
+  <a href="#edit">Try it</a>
+  <a href="#features">Features</a>
+  <a href="#install" class="keep">Install</a>
+  <a href="https://github.com/sshahriazz/video-studio">GitHub</a>
+</header>
+
+<main id="main">
+
+<section class="hero" id="start" data-clip="Start" data-c="#ffd23f" data-k="#1b1a17">
+  <div class="film" aria-hidden="true"><video muted loop playsinline autoplay poster="media/frames.jpg"><source src="media/frames.mp4" type="video/mp4"></video></div>
+  <div class="say">
+    <h1><span><b style="--i:0">Write</b> <b style="--i:1">a</b> <b style="--i:2">brief.</b></span><span><b style="--i:3">Get</b> <b style="--i:4">a</b> <b style="--i:5">video.</b></span></h1>
+    <p class="lead in" style="--i:5">Video Studio is a free Mac app for short promo videos. Claude Code writes the scenes. You change anything by hand.</p>
+    <p class="in" style="--i:6"><a class="go" data-download href="https://github.com/sshahriazz/video-studio/releases/latest"><i></i>Download for Mac</a></p>
+    <p class="fine in" style="--i:7"><span data-version>Early version</span>. macOS 26, Apple silicon.</p>
+  </div>
+</section>
+
+<section class="edit" id="edit" data-clip="Try it" data-c="#9be15d" data-k="#103c2d">
+  <div class="ed" data-ui>
+    <div class="try in">
+      <h2>Click it. Change it.</h2>
+      <p class="lead">No asking again and hoping. Every word, picture and colour stays yours to move. Try it on this one.</p>
+      <ul style="padding:0">
+        <li>Drag the title, the price or the button.</li>
+        <li>Click one to change its words, size and turn.</li>
+        <li>Pull the slider to see what a scene is made of.</li>
+      </ul>
+      <label class="apart">Pull it apart <input type="range" id="apart" min="0" max="100" value="0"></label>
+      <div class="row"><button class="slab" id="playit" style="background:var(--lime);color:var(--green)">Play</button><button class="slab" id="undo" style="background:var(--green-2)">Reset</button></div>
+    </div>
+    <div class="stage in" style="--i:1">
+      <div class="frame" id="frame">
+        <div class="layer plate" style="--d:-90"></div>
+        <div class="layer photo" data-el="photo" style="--d:0"><img src="media/latte.jpg" alt="Milk poured into a cup of coffee" draggable="false"></div>
+        <i class="guide" id="guide"></i>
+        <div class="layer el title" data-el="title" tabindex="0" style="--d:110;--y:69">Coffee like this, at home</div>
+        <div class="layer el price" data-el="price" tabindex="0" style="--d:190;--x:26;--y:51;--t:-7deg">$29</div>
+        <div class="layer el btn" data-el="btn" tabindex="0" style="--d:150;--y:88">Save my seat</div>
+      </div>
+    </div>
+    <div class="panel in" style="--i:2">
+      <h3 id="what">Title</h3>
+      <label id="f-words">Words <input type="text" id="words" maxlength="40"></label>
+      <div id="f-size" style="display:grid;gap:12px"><label>Size <input type="range" id="size" min="50" max="170"></label><label>Turn <input type="range" id="turn" min="-30" max="30"></label></div>
+      <div id="f-pic" hidden style="display:grid;gap:12px"><label>Brightness <input type="range" id="bright" min="50" max="150" value="100"></label><label>Colour <input type="range" id="sat" min="0" max="200" value="100"></label></div>
+      <div><p style="font-weight:600;margin-bottom:8px">Brand</p><div class="swatches" id="brands"></div></div>
+      <div><p style="font-weight:600;margin-bottom:8px">Format</p><div class="seg" id="formats"><button data-r="9:16" aria-pressed="true">9:16</button><button data-r="4:5">4:5</button><button data-r="1:1">1:1</button><button data-r="16:9">16:9</button></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="how" id="how" data-clip="How it works" data-c="#d5edf5" data-k="#0d2b36">
+  <h2 class="in">From brief to finished.</h2>
+  <div class="tour">
+    <ol class="steps">
+      <li data-shot="0" data-view="0,0.05,2.3"><h3>Say what you need</h3><p>Write a few plain sentences: who it is for, what they should do, what it must say. Add your pictures, videos, logo and sound. Or start from one of five templates.</p></li>
+      <li data-shot="0" data-view="0.22,0.04,2.11"><h3>Claude Code writes it</h3><p>It works in the app's own terminal, with your own Claude account. It writes the words, chooses the layouts and sets the timing. You watch the scenes appear.</p></li>
+      <li data-shot="1" data-view="0,0.05,1.45"><h3>Change what you like</h3><p>Click anything in the picture. Move it, rewrite it, recolour it. Or press Ask Claude, and it changes only that one thing.</p></li>
+      <li data-shot="1" data-view="0.21,0.68,2.05"><h3>Shape the timing</h3><p>Drag scenes to reorder them. Split, trim and duplicate. Voice, music and effects each have their own row.</p></li>
+      <li data-shot="2" data-view="0.24,0.1,1.9"><h3>Export</h3><p>Up to 4K and 60 frames a second. The app plays every finished file to the end and checks it before you get it.</p></li>
+    </ol>
+    <div class="cam"><div class="win">
+      <img src="media/app-brief.webp" alt="The Video Studio window with the brief on the left, the picture in the middle and a terminal on the right" width="2880" height="1800" loading="lazy">
+      <img class="off" src="media/app-element.webp" alt="A title picked in the picture, with its settings on the left" width="2880" height="1800" loading="lazy">
+      <img class="off" src="media/app-export.webp" alt="The export window with size, format and quality" width="2880" height="1800" loading="lazy">
+    </div></div>
+  </div>
+</section>
+
+<section class="made" id="made" data-clip="Videos" data-c="#c81d3a" data-k="#ffffff">
+  <h2 class="in">Made in the app.</h2>
+  <p class="lead in" style="--i:1;margin-top:22px">Three sample videos, exported from Video Studio. The coffee class is invented. Turn on the sound: the voices and music were made on a Mac too.</p>
+  <div class="reels">
+    <figure class="reel in" style="--ry:24deg;margin:0"><button aria-label="Play Saturday pour with sound"><video muted loop playsinline preload="none" poster="media/coffee.jpg" data-src="media/coffee.mp4"></video><span class="hear">Hear it</span></button><figcaption><h3>An offer</h3><p>Photos, a price that counts up, and one clear button.</p></figcaption></figure>
+    <figure class="reel in" style="--ry:0deg;--ty:-26px;--i:1;margin:0"><button aria-label="Play How Video Studio works with sound"><video muted loop playsinline preload="none" poster="media/how.jpg" data-src="media/how.mp4"></video><span class="hear">Hear it</span></button><figcaption><h3>An explainer</h3><p>Opens with a 3D shot made in the app.</p></figcaption></figure>
+    <figure class="reel in" style="--ry:-24deg;--i:2;margin:0"><button aria-label="Play Basil that lives with sound"><video muted loop playsinline preload="none" poster="media/basil.jpg" data-src="media/basil.mp4"></video><span class="hear">Hear it</span></button><figcaption><h3>Tips to save</h3><p>A short list, with points that appear as they are said.</p></figcaption></figure>
+  </div>
+</section>
+
+<section class="deep" id="threed" data-clip="3D" data-c="#ff6b35" data-k="#0d1117">
+  <div class="split"><h2 class="in">Real 3D, by asking.</h2>
+  <p class="lead in" style="--i:1">Describe a product shot and Claude Code builds it: glass, liquid, cloth, light. The shot below opens this page, and it was made in Video Studio. Drag across it.</p></div>
+  <div class="orbit in" id="orbit"><video muted playsinline preload="none" poster="media/frames.jpg" data-src="media/scrub.mp4"></video><label>Moment <input type="range" id="moment" min="0" max="1000" value="0"><span id="secs">0.0 s</span></label></div>
+  <div class="looks">
+    <img class="in" src="media/app-3d.webp" alt="The 3D editor, with the objects, lights and camera of a shot in a list" width="1368" height="1168" loading="lazy">
+    <ul>
+      <li class="in"><b>Pick any object</b>Make it glass, gold, rubber or clay. Change its colour, size and place.</li>
+      <li class="in" style="--i:1"><b>Move the lights</b>Drag them on a small plan seen from above. Warm, cool or your brand's colour.</li>
+      <li class="in" style="--i:2"><b>Hold the camera</b>Turn it, zoom it, choose what is sharp.</li>
+      <li class="in" style="--i:3"><b>Draft first</b>A rough clip shows the movement in seconds. The full one takes minutes.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="board" id="features" data-clip="Features" data-c="#f3f7ee" data-k="#1b1a17">
+  <h2 class="in">Small parts, close up.</h2>
+  <div class="tiles">
+    <article class="tile w7 h4 in" style="--b:var(--green);--f:var(--paper)"><div class="demo"><div class="chips" id="voices"></div></div><h3>A voice for every line</h3><p>Pick one and listen. Voices speak English, Hindi, Spanish, French, Italian and Portuguese, and only changed lines are recorded again.</p></article>
+    <article class="tile w5 h4 in" style="--b:var(--deep);--f:#fff;--i:1"><div class="demo"><p class="caps" id="caps"></p></div><h3>Captions that keep time</h3><p>Each word lights up as it is spoken, timed from the recording.</p></article>
+    <article class="tile in" id="duck" style="--b:var(--yellow);--f:var(--ink)"><div class="demo"><div class="bars"></div></div><button class="mini"><span>Someone speaks</span></button><h3>Music that steps back</h3><p>It gets quieter under the voice.</p></article>
+    <article class="tile in" style="--b:var(--flame);--f:#fff;--i:1" id="guides"><div class="demo"><div class="phone"><img src="media/basil.jpg" alt="A frame of the basil video" loading="lazy"><i></i><i></i><i></i></div></div><button class="mini"><span>Show guides</span></button><h3>Phone guides</h3><p>See what TikTok and Reels cover.</p></article>
+    <article class="tile in" style="--b:var(--sky);--f:var(--deep);--i:2"><div class="demo"><div class="ratio" id="ratio">9:16</div></div><h3>Four formats</h3><p>Reels, feed posts, squares and YouTube.</p></article>
+    <article class="tile w5 in" style="--b:var(--night);--f:#f4f6fa"><div class="demo"><div class="cuts" id="cuts"><b>One</b><b>Two</b></div></div><div class="ways" id="ways"><button>Cut</button><button>Fade</button><button>Slide</button><button>Rise</button><button>Zoom</button><button>Wipe</button></div><h3>Six ways in</h3></article>
+    <article class="tile w7 in" style="--b:#ffe38c;--f:var(--ink);--i:1"><div class="demo"><div class="keys" id="keys"><kbd data-k=" ">Space</kbd><kbd data-k="z">⌘ Z</kbd><kbd data-k="b">⌘ B</kbd><kbd data-k="d">⌘ D</kbd><kbd data-k="e">⌘ E</kbd></div></div><h3 id="keysay">Made for the keyboard</h3><p>Play, undo, split, duplicate and export without the mouse. Hover a key to see what it does.</p></article>
+    <article class="tile w6 in" style="--b:var(--red);--f:#fff"><div class="demo"><p class="bangla" lang="bn">নমস্কার</p></div><h3>Bangla and Hindi look right</h3><p>Their letters come with the app. For a Bangla voice, add your own recording.</p></article>
+    <article class="tile w6 in" style="--b:var(--lime);--f:var(--green);--i:1"><div class="demo"><p class="caps" style="font-size:clamp(44px,6vw,96px)">On your Mac</p></div><h3>Your files stay with you</h3><p>Voice, music, 3D and exports are made on your Mac. Claude Code sends what it reads to Anthropic, under your own account.</p></article>
+  </div>
+</section>
+
+<section class="all" id="all" data-clip="Everything" data-c="#ffd23f" data-k="#1b1a17">
+  <h2 class="in">Everything in it.</h2>
+  <p class="lead in" style="--i:1;margin-top:22px">The <a href="https://github.com/sshahriazz/video-studio/blob/main/FEATURES.md">full guide</a> explains each one and how to use it. It is updated with every build.</p>
+  <div class="lists">
+    <div class="in"><h3>Scenes</h3><ul><li>Layouts for titles, pictures, lists, quotes, offers and closings</li><li>New layouts, written for your video</li><li>Speed from 0.25 to 4 times, and freeze frame</li><li>Dark edges and film grain</li></ul></div>
+    <div class="in"><h3>Elements</h3><ul><li>Position, size and turn, with snapping</li><li>Brightness, contrast, colour and warmth</li><li>Green screen</li><li>Shadow, glow, blur and blend modes</li><li>Hide, show and reset</li></ul></div>
+    <div class="in"><h3>Brand</h3><ul><li>Fonts for headlines, text and captions</li><li>Your own font files</li><li>Three brand colours and a logo</li></ul></div>
+    <div class="in"><h3>Sound</h3><ul><li>Music composed to your video's length</li><li>Four tracks with mute, solo and volume</li><li>Sound effects, with fades</li><li>Loudness set for social media</li></ul></div>
+    <div class="in"><h3>Timeline</h3><ul><li>Split, trim, duplicate and reorder</li><li>A split scene keeps its voice, cut between words</li><li>Six transitions</li></ul></div>
+    <div class="in"><h3>3D</h3><ul><li>Objects, lights and camera you can change</li><li>Seven materials</li><li>Before and after, side by side</li></ul></div>
+    <div class="in"><h3>Export</h3><ul><li>720p, 1080p, 1440p and 4K</li><li>24, 30 or 60 frames a second</li><li>H.264, HEVC and ProRes 422 HQ</li><li>Motion blur</li></ul></div>
+    <div class="in"><h3>Safety</h3><ul><li>Saves by itself, and undoes Claude's changes too</li><li>Brings back a damaged video</li><li>Stops a job that takes too much memory</li></ul></div>
+  </div>
+</section>
+
+<section class="get" id="install" data-clip="Install" data-c="#9be15d" data-k="#103c2d">
+  <h2 class="in">Put it on your Mac.</h2>
+  <div class="need">
+    <div class="in"><b>macOS 26</b><p>or later</p></div>
+    <div class="in" style="--i:1"><b>M1</b><p>or any later Apple chip. Intel Macs do not work.</p></div>
+    <div class="in" style="--i:2"><b>8 GB</b><p>of memory, not tested. 16 GB or more for 4K, 3D and the Expressive voice.</p></div>
+    <div class="in" style="--i:3"><b>5 GB</b><p>of free space. 15 GB with everything installed.</p></div>
+  </div>
+  <div class="install">
+    <div class="do in">
+      <h3>Four steps</h3>
+      <ol>
+        <li><b>Download and open the zip</b><a data-download href="https://github.com/sshahriazz/video-studio/releases/latest">Get the newest version</a>.</li>
+        <li><b>Move Video Studio to Applications</b></li>
+        <li><b>Allow it to open</b>The app is not signed with an Apple developer account, so macOS blocks it. Open Terminal, paste this and press Return. Run it again after each update.
+          <div class="cmd"><code id="cmd">xattr -dr com.apple.quarantine "/Applications/Video Studio.app"</code><button id="copy">Copy</button></div></li>
+        <li><b>Open it, and press System</b>Install Voice there, and sign in to Claude Code. Then press New video.</li>
+      </ol>
+    </div>
+    <div class="more">
+      <div class="in" style="--i:1"><h3>What the app downloads</h3><p style="margin-bottom:12px">Only when you ask for it, in System.</p><dl><dt>Voice</dt><dd>1.5 GB</dd><dt>3D</dt><dd>1.8 GB</dd><dt>Expressive voice</dt><dd>3.6 GB</dd></dl></div>
+      <div class="in" style="--i:2"><h3>What you also need</h3><p><a href="https://code.claude.com/docs/en/setup">Claude Code</a> and your own Claude account, to have scenes written for you. Apple's free Command Line Tools, for 3D and custom layouts.</p></div>
+      <div class="in" style="--i:3"><h3>Without Terminal</h3><p>Try to open the app once. Then open System Settings, go to Privacy &amp; Security, scroll down and press Open Anyway.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="ask" id="questions" data-clip="Questions" data-c="#d5edf5" data-k="#0d2b36">
+  <h2 class="in">Good to know.</h2>
+  <div>
+    <details name="q" class="in" open><summary>What does it cost?</summary><p>The app is free, for personal and commercial work. Claude Code needs your own Claude account, which Anthropic bills.</p></details>
+    <details name="q" class="in"><summary>Can I sell the videos I make?</summary><p>Yes. What you make is yours. You need the rights to the pictures, sound and fonts you add.</p></details>
+    <details name="q" class="in"><summary>Why does macOS warn me?</summary><p>Apple checks apps from paid developer accounts, and this app has none yet. The command in step 3 removes the mark macOS puts on downloads, for this app only. Use it only for a copy from our GitHub page.</p></details>
+    <details name="q" class="in"><summary>Does it work without Claude?</summary><p>Yes. Templates and all editing by hand work without it. You need Claude Code for written scenes, new layouts and 3D shots.</p></details>
+    <details name="q" class="in"><summary>Does it need the internet?</summary><p>For the first setup and for Claude Code. Editing, voice, music and export work without it.</p></details>
+    <details name="q" class="in"><summary>Where are my videos?</summary><p>In Movies, in a folder named Video Studio. Each video is a folder of its own, which you can copy and back up.</p></details>
+    <details name="q" class="in"><summary>How finished is it?</summary><p>It is an early version, tested on one Mac: an M3 Pro with 18 GB of memory. If something breaks, <a href="https://github.com/sshahriazz/video-studio/issues">tell us on GitHub</a>.</p></details>
+    <details name="q" class="in"><summary>Is it open source?</summary><p>No. You may use the app and read the code, but not copy, change or reuse the code without permission. <a href="https://github.com/sshahriazz/video-studio/blob/main/LICENSE">Read the licence</a>.</p></details>
+  </div>
+</section>
+</main>
+
+<footer class="end" id="end" data-clip="Download" data-c="#c81d3a" data-k="#ffffff">
+  <h2 class="in">Your first one is a brief away.</h2>
+  <p class="lead in" style="--i:1">Pick a template, press Write it with Claude, and change what you like.</p>
+  <p class="in" style="--i:2"><a class="go" data-download href="https://github.com/sshahriazz/video-studio/releases/latest"><i></i>Download for Mac</a></p>
+  <div class="word" id="word" role="img" aria-label="Video Studio"></div>
+  <nav class="links" aria-label="More"><a href="https://github.com/sshahriazz/video-studio">GitHub</a><a href="https://github.com/sshahriazz/video-studio/blob/main/FEATURES.md">Full guide</a><a href="https://github.com/sshahriazz/video-studio/releases">All versions</a><a href="https://github.com/sshahriazz/video-studio/issues">Report a problem</a><a href="https://github.com/sshahriazz/video-studio/blob/main/LICENSE">Licence</a></nav>
+  <p class="small">Photos in the samples: “Latte art 3” and “Manual drip (pour-over) coffee” by Kim Sanso, “Young basil plant” by Pixelmaniac pictures, and “Free fresh green basil plant” from rawpixel, all CC0. The videos were made smaller for this page, and the 3D shot's colours stronger. 3D by <a href="https://github.com/anomalyco/bloodshot">Bloodshot</a>. Claude is a product of Anthropic, which did not make this app. Mac and macOS are trademarks of Apple.</p>
+</footer>
+
+<nav class="line" id="line" aria-label="Parts of this page"></nav>
+<script src="page.js" defer></script>
+</body>
+</html>

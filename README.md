@@ -2,6 +2,8 @@
 
 [![Build](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml/badge.svg)](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml)
 
+**[Website and download](https://sshahriazz.github.io/video-studio/)**
+
 A Mac app for making short promo videos from a brief. You write what you want and add your pictures, video and sound. Claude Code, running in the app's own terminal, writes the scenes. You can then change everything by hand.
 
 Voice, music, 3D and the finished video are all made on your Mac.
@@ -34,7 +36,7 @@ The app downloads the rest when you ask for it in its **System** window: the voi
 
 ### Install
 
-1. Download the `.zip` file from [Releases](https://github.com/sshahriazz/video-studio/releases) and open it. If there is no release yet, sign in to GitHub and take the newest successful run from [Actions](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess), under **Artifacts**.
+1. Download the `.zip` file from [Releases](https://github.com/sshahriazz/video-studio/releases) and open it.
 2. Move **Video Studio** to your **Applications** folder.
 3. Allow it to open. The app is not signed with an Apple developer account, so macOS says it cannot check it. Open Terminal and run:
 
@@ -143,9 +145,11 @@ python3 tools/features.py
 
 | When | What happens |
 |---|---|
-| Every push and pull request | Checks, tests, builds the engine, ffmpeg and the app, then makes a small video with the packed app. The app is under **Artifacts** for 30 days |
+| Every push and pull request, unless only the website changes | Checks, tests, builds the engine, ffmpeg and the app, then makes a small video with the packed app. The app is under **Artifacts** for 30 days |
 | A push to `main` | Also updates FEATURES.md with the new build, what changed, the commands, templates, layouts and parts, and anything not described yet. Run `git pull` before your next change |
 | A tag such as `v0.2.0` | Also publishes the app under **Releases**, with checksums and the source of ffmpeg |
+
+The website is the `site/` folder, plain HTML, CSS and JavaScript. [`pages.yml`](.github/workflows/pages.yml) publishes it when it changes on `main`. Its download button always gets the newest release.
 
 To publish a version, set `version` in `app/package.blood`, push, and then:
 

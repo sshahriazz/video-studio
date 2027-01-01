@@ -1,5 +1,5 @@
 # Builds Video Studio for Macs with Apple silicon.
-#   Every push and pull request: checks, tests, builds and tries the app. The app is under Artifacts of the run.
+#   Every push and pull request, unless it only changes the website: checks, tests, builds and tries the app. The app is under Artifacts of the run.
 #   A push to main: also brings FEATURES.md up to date with the source and this build.
 #   A tag such as v0.2.0: also publishes the app under Releases.
 name: Build
@@ -8,6 +8,8 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
+    # The website does not change the app. See pages.yml.
+    paths-ignore: ["site/**", ".github/workflows/pages.yml"]
   pull_request:
   workflow_dispatch:
 
