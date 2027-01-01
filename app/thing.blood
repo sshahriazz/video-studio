@@ -96,6 +96,11 @@ fn thing_bare(v: std.json.Value) -> std.json.Value { let o = std.json.object(); 
 
 /// The picked things of the picked scene.
 fn App.picked_things(a: App) -> Vec<str> { let out: Vec<str> = []; for x in a.picks() { if x.0 == a.scene && is_thing(x.1) { out.push(thing_id(x.1)) } }; out }
+/// The drawing that the picked picture was made from, when the video has it.
+fn App.side_drawing(a: App) -> str {
+    let to = drawing_of(a.doc.text(a.of_key("file")))
+    if !to.is_empty() && a.side.drawings.contains(to) { to } else { "" }
+}
 fn thing_add(mut a: App, kind: str, what: str) {
     if a.scene.is_empty() { a.scene = a.stage_scene() }
     if a.scene.is_empty() { a.warn("Add a scene first."); return }
@@ -147,7 +152,7 @@ fn thing_align(mut a: App, how: str) {
 }
 /// `thing.*`: `add|TYPE|WHAT`, `adding|TYPE` opens the choice of one, `drop`, `copy`, `every`, `order|front`, `align|left`,
 /// `group`, `ungroup`, `shape|NAME`, `point|add`.
-pub fn do_thing(mut a: App, what: str, arg: str) -> bool {
+pub fn do_thing(mut a: App, what: str, arg: str) -> bool needs { std.sys.Fs } {
     let all = a.doc.things(a.scene)
     let path = a.of_scene("objects")
     let on = a.picked_things()
@@ -159,6 +164,17 @@ pub fn do_thing(mut a: App, what: str, arg: str) -> bool {
         _ => {
             if on.is_empty() { a.say("Pick an object you added first."); return true }
             match what {
+                // A picture that came from an SVG file, as a picture or as the drawing it was.
+                "drawn" => {
+                    let at = thing_at(all, on[0])
+                    if at < 0 { return true }
+                    let (x, draws) = (all[at.to_u64()].clone(), a.thing_type() == "drawing")
+                    let file = fk_str(x, "file")
+                    let to = if draws { "${file[0..file.len() - 4]}.png" } else { a.side_drawing() }
+                    if to.is_empty() || !home_there("${a.dir}/$to") { a.warn("There is no ${if draws { "picture" } else { "drawing" }} of this file in the video."); return true }
+                    all[at.to_u64()] = json_put(x, [("type", json_text(if draws { "picture" } else { "drawing" })), ("file", json_text(to))])
+                    a.doc.set_all([(path, json_list(all))], "", a.now)
+                }
                 "drop" => {
                     let left: Vec<std.json.Value> = []
                     for x in all { if !side_has(on, fk_str(x, "id")) { left.push(if side_has(on, fk_str(x, "group")) { json_put(x, [("group", std.json.Value.Null)]) } else { x.clone() }) } }
@@ -189,6 +205,7 @@ pub fn do_thing(mut a: App, what: str, arg: str) -> bool {
                 }
                 "order" => { let next = all.clone(); let list = on.clone(); if arg == "back" || arg == "down" { list = []; for i in 0..on.len() { list.push(on[on.len() - 1 - i].clone()) } }; for id in list { next = thing_moved(next, id, arg) }; a.doc.set_all([(path, json_list(next))], "", a.now) }
                 "shape" => a.edit(a.of_key("shape"), json_text(arg))
+                "file" => { let at = thing_at(all, on[0]); if at >= 0 { all[at.to_u64()] = json_put(all[at.to_u64()].clone(), [("file", json_text(arg)), ("type", json_text(if side_ext(arg) == "svg" { "drawing" } else { "picture" }))]); a.doc.set_all([(path, json_list(all))], "", a.now) } }
                 "group" => {
                     if on.len() < 2 { a.say("Pick two or more objects to group them."); return true }
                     let id = thing_free(all, "group")
@@ -264,6 +281,7 @@ fn object_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sy
         let fields = told_fields(args, 3)?
         let first = ""
         for x in fields { if x.0 == "shape" || x.0 == "file" { first = x.1.as_str() ?? "" }; if x.0 == "id" && thing_at(all, x.1.as_str() ?? "") >= 0 { fail Trouble { why: "$s has an object with that id already.", code: "bad_argument", scene: s } } }
+        for x in fields { if x.0 == "file" && !home_there("$dir/$first") { fail Trouble { why: "There is no file called $first in this video.", code: "no_file", scene: s, fix: "Add it with ./studio import FILE first." } } }
         let new = json_put(thing_new(all, name, first), fields)
         all.push(new.clone())
         d.root = with(d.root, parts_of("scenes/$s/objects"), 0, .Some(json_list(all)))

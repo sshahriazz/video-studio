@@ -14,6 +14,8 @@ pub struct SideFont { path: str, name: str, built_in: bool, letters: Vec<(u32, u
 
 pub struct Side {
     opened: bool = false
+    /// The SVG files that came with pictures of this video.
+    drawings: Vec<str> = []
     /// Text for Claude. The main loop types it into the terminal and clears it.
     ask: str = ""
     /// Sections the person opened or closed against their usual state.
@@ -989,12 +991,15 @@ fn side_look_for(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } 
     if fresh {
         for f in built_fonts() { let b = try { std.sys.Fs.read("${a.res}/fonts/${f.text}.ttf")? } catch { _ => [] }; fonts.push(SideFont { path: f.name.clone(), name: f.name.clone(), built_in: true, letters: side_letters(b) }) }
     } else { for f in a.side.fonts { if f.built_in { fonts.push(f.clone()) } } }
+    let drawings: Vec<str> = []
     for dir in ["assets", "clips", "assets/fonts"] {
         let all = try { std.sys.Fs.list("${a.dir}/$dir")? } catch { _ => [] }
         for e in all {
             let path = "$dir/${e.name}"
             let kind = side_kind_of(path)
             if e.name.starts_with(".") || kind.is_empty() { continue }
+            // The drawing beside a picture is the same thing, so it is listed once.
+            if side_ext(e.name) == "svg" { let twin = "${e.name[0..e.name.len() - 4]}.png"; let two = false; for o in all { if o.name == twin { two = true; break } }; if two { drawings.push(path); continue } }
             let len = try { std.sys.Fs.stat("${a.dir}/$path")?.len } catch { _ => 0 }
             if kind == "font" {
                 let old: Option<SideFont> = .None
@@ -1020,6 +1025,7 @@ fn side_look_for(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } 
     for o in a.side.files { if !o.pic.is_none() { let used = false; for f in next { if f.pic == o.pic { used = true; break } }; if !used { a.side.gone.push(o.pic) } } }
     a.side.files = next
     a.side.fonts = fonts
+    a.side.drawings = drawings
     if !same { a.dirty = true }
     side_make_thumbs(mut a)
 }

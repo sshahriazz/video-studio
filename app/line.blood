@@ -388,7 +388,7 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
         v.key(.Space, ui.Mods {}, act("app.play", ""))
         v.key(.Home, ui.Mods {}, act("line.go", "home"))
         v.key(.End, ui.Mods {}, act("line.go", "end"))
-        v.key(.Char { ch: 100u32 }, ui.Mods { cmd: true }, act("line.duplicate", ""))
+        v.key(.Char { ch: 100u32 }, ui.Mods { cmd: true }, act(if a.picked_things().is_empty() { "line.duplicate" } else { "thing.copy" }, ""))
         v.key(.Char { ch: 98u32 }, ui.Mods { cmd: true }, act("line.split", ""))
         // While an element of the picture is picked, these keys are for that element.
         if a.key.is_empty() || !l.sel.is_empty() {

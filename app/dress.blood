@@ -97,7 +97,11 @@ fn view_thing(a: App, mut v: ui.View<Msg>) {
                 for i in 0..n { num_row(a, mut v, "${a.of_key("points")}/$i/0", "Point ${i + 1}, left or right", -60.0, 60.0, 0.5, 0.0, "%"); num_row(a, mut v, "${a.of_key("points")}/$i/1", "Point ${i + 1}, up or down", -60.0, 60.0, 0.5, 0.0, "%") }
                 v.row("pts", ui.Box { gap: 6.0 }) { mut v => push_button(a.look, mut v, "more", "Add a point", .Ghost, act("thing.point", "add")); if n > 2 { push_button(a.look, mut v, "less", "Remove the last", .Ghost, act("thing.point", "drop")) } }
             }
-            "picture" | "drawing" => { thing_size(a, mut v, 40.0); side_files(a, mut v, "picture video", a.doc.text(a.of_key("file")), "thing.file") }
+            "picture" | "drawing" => {
+                thing_size(a, mut v, 40.0)
+                if kind == "drawing" || !a.side_drawing().is_empty() { side_switch(a.look, mut v, "drawn", "Sharp drawing in one or more colours", kind == "drawing", act("thing.drawn", "")) }
+                side_files(a, mut v, "picture video", a.doc.text(a.of_key("file")), "thing.file")
+            }
             "pieces" => { side_symbols(a, mut v, "kinds", thing_pieces(), a.doc.text(a.of_key("shape")), "thing.shape", ""); num_row(a, mut v, a.of_key("amount"), "How many", 1.0, 400.0, 1.0, 40.0, ""); num_row(a, mut v, a.of_key("size"), "Size of a piece", 1.0, 30.0, 0.5, 8.0, "") }
             _ => {}
         }

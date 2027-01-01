@@ -536,7 +536,10 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
                 if !o.is_object() || k == "objects." { continue }
                 style.push(fk_style(mut s, res, dir, id, k, o, mut more))
                 place.push(FkPlace { k: k.clone(), x: fk_num(o, "x", 0.0), y: fk_num(o, "y", 0.0), s: fk_num(o, "s", 1.0), px: 50.0, py: 50.0, aim: false })
-                fk_file(mut s, res, dir, id, fk_str(o, "file"), wait, mut files)
+                let of = fk_str(o, "file")
+                fk_file(mut s, res, dir, id, of, wait, mut files)
+                // Its picture too, for a drawing with something in it that the engine cannot read, such as text.
+                if fk_ext(of) == "svg" { let twin = "${of[0..of.len() - 4]}.png"; if home_there("$dir/$twin") { fk_file(mut s, res, dir, id, twin, wait, mut files) } }
                 if fk_has(o, "move") { for x in fk_moves(json_put(std.json.Value.Null, [(k.clone(), fk_sub(o, "move"))])) { moves.push(x.clone()) } }
             }, _ => {} }
             let painted: Vec<str> = []

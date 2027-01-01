@@ -7,8 +7,8 @@ fn key_rows() -> Vec<KeyRow> { [
     KeyRow { keys: "Command Z", what: "Undo. With Shift, redo" }
     KeyRow { keys: "Command E", what: "Export" }
     KeyRow { keys: "Command B", what: "Split the scene at the playhead" }
-    KeyRow { keys: "Command D", what: "Duplicate the picked scene or effect" }
-    KeyRow { keys: "Delete", what: "Delete a scene or effect. A picked element is hidden" }
+    KeyRow { keys: "Command D", what: "Duplicate the picked object, scene or effect" }
+    KeyRow { keys: "Delete", what: "Delete the picked object, scene or effect. What the layout drew is hidden" }
     KeyRow { keys: "Left, Right", what: "One frame back or forward. With Shift, ten frames" }
     KeyRow { keys: "Up, Down", what: "The scene before or after" }
     KeyRow { keys: "Home, End", what: "The start or end of the video" }

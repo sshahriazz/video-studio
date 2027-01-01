@@ -387,6 +387,13 @@ pub fn Pen.drawing(mut p: Pen, f: Film, key: str, file: str, rect: ui.Rect, moti
         p.add(key, r, motion, What.Mesh { bits, ink: f.ink }, false)
         return
     }
+    // Not every SVG file can be read as a drawing. The picture that was made of it is shown then.
+    let png = "${file[0..file.len() - 4]}.png"
+    if !file.ends_with(".svg") || f.info(png) is .None { return }
+    let c = f.contain(png, rect.w, if rect.h > 0.0 { rect.h } else { f.h * 4.0 })
+    p.picture(f, key, png, ui.Rect.new(rect.x + (rect.w - c.w) * 0.5, if rect.h > 0.0 { rect.y + (rect.h - c.h) * 0.5 } else { rect.y - c.h * 0.5 }, c.w, c.h), 0.0, motion)
+    let n = p.all.len()
+    if n > 0 && p.all[n - 1].key == key { p.all[n - 1].back = false; p.all[n - 1].within = p.within }
 }
 /// A shower of small pieces. Where each one is depends only on its number and the moment.
 fn pieces(f: Film, n: Now, g: Thing, area: ui.Rect, inks: Vec<ui.Color>, start: f32) -> Vec<Bit> {

@@ -621,7 +621,7 @@ fn home_import_one(res: str, dir: str, file: str, mut done: Vec<str>, step: Home
     // The same file added twice stays one file.
     let k: u64 = 2
     while r.ok && home_there("$dir/$into/$name") {
-        if home_run("/usr/bin/cmp", ["-s", tmp.clone(), "$dir/$into/$name"]).ok { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }; done.push("$into/$name"); return "" }
+        if home_run("/usr/bin/cmp", ["-s", tmp.clone(), "$dir/$into/$name"]).ok { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }; home_keep_drawing(file, "$dir/$into/$name"); done.push("$into/$name"); return "" }
         name = "$stem-$k$dot"; k += 1
     }
     let ok = r.ok && home_size(tmp) > 0 && try { std.sys.Fs.rename(tmp, "$dir/$into/$name")?; true } catch { _ => false }
@@ -629,9 +629,19 @@ fn home_import_one(res: str, dir: str, file: str, mut done: Vec<str>, step: Home
         let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
         return if r.ok { "Check that the disk has room." } else { "The app cannot read it." }
     }
+    home_keep_drawing(file, "$dir/$into/$name")
     done.push("$into/$name")
     ""
 }
+/// An SVG file becomes a picture that every part of the app can show. The drawing stays beside it: an object made from it is
+/// sharp at every size and can take other colours.
+fn home_keep_drawing(file: str, picture: str) needs { std.sys.Process, std.sys.Fs } {
+    if home_ext(file) != "svg" || home_size(file) > 2000000 { return }
+    let to = drawing_of(picture)
+    if !to.is_empty() && !home_there(to) { let _ = home_copy(file, to) }
+}
+/// Where the drawing of an imported picture is kept.
+fn drawing_of(picture: str) -> str { if picture.ends_with(".png") { "${picture[0..picture.len() - 4]}.svg" } else { "" } }
 /// The longest side a picture needs for a 4K video. The engine holds every picture unpacked, so a 48 MP photo would cost 400 MB.
 const HOME_LONGEST: u64 = 3840
 fn home_shrink(file: str) needs { std.sys.Fs, std.sys.Process } {
