@@ -161,15 +161,14 @@
       <ol>
         <li><b>Download and open the zip</b><a data-download href="https://github.com/sshahriazz/video-studio/releases/latest">Get the newest version</a>.</li>
         <li><b>Move Video Studio to Applications</b></li>
-        <li><b>Allow it to open</b>The app is not signed with an Apple developer account, so macOS blocks it. Open Terminal, paste this and press Return. Run it again after each update.
-          <div class="cmd"><code id="cmd">xattr -dr com.apple.quarantine "/Applications/Video Studio.app"</code><button id="copy">Copy</button></div></li>
+        <li><b>Allow it to open</b>The app is not signed with an Apple developer account, so macOS blocks it. Open it once and close the message. Then open System Settings, go to Privacy &amp; Security, scroll down and press Open Anyway. macOS asks again after each update.</li>
         <li><b>Open it, and press System</b>Install Voice there, and sign in to Claude Code. Then press New video.</li>
       </ol>
+      <div class="term"><b>With Terminal instead of step 3</b><p>Paste this and press Return.</p><div class="cmd"><code id="cmd">xattr -dr com.apple.quarantine "/Applications/Video Studio.app"</code><button id="copy">Copy</button></div><p>If it says “Operation not permitted”, use Open Anyway, or turn on your terminal in Privacy &amp; Security, App Management.</p></div>
     </div>
     <div class="more">
       <div class="in" style="--i:1"><h3>What the app downloads</h3><p style="margin-bottom:12px">Only when you ask for it, in System.</p><dl><dt>Voice</dt><dd>1.5 GB</dd><dt>3D</dt><dd>1.8 GB</dd><dt>Expressive voice</dt><dd>3.6 GB</dd></dl></div>
       <div class="in" style="--i:2"><h3>What you also need</h3><p><a href="https://code.claude.com/docs/en/setup">Claude Code</a> and your own Claude account, to have scenes written for you. Apple's free Command Line Tools, for 3D and custom layouts.</p></div>
-      <div class="in" style="--i:3"><h3>Without Terminal</h3><p>Try to open the app once. Then open System Settings, go to Privacy &amp; Security, scroll down and press Open Anyway.</p></div>
     </div>
   </div>
 </section>
