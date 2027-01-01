@@ -79,13 +79,20 @@ fn view_looks(a: App, mut v: ui.View<Msg>) {
         }
     }
 }
+/// How light a colour is, from 0 to 1.
+fn look_light(hex: str) -> f64 { let n = side_hex(hex) ?? 0u32; ((n / 65536u32 % 256u32).to_f64() * 0.299 + (n / 256u32 % 256u32).to_f64() * 0.587 + (n % 256u32).to_f64() * 0.114) / 255.0 }
 fn look_sample(a: App, mut v: ui.View<Msg>, x: ReadyLook, w: f32) {
     let k = a.look.clone()
     let m = mix_read(fk_str(x.set, "color"))
     let lines = fk_sub(x.set, "outline")
     let rim = if lines.is_array() && lines.len() > 0 { a.doc.shade(fk_str(home_items(lines)[0], "color")) } else { "" }
-    let one: str = if m.stops.is_empty() { rim.clone() } else { a.doc.shade(m.stops[m.stops.len() / 2].0) }
     let ground = if x.ground.is_empty() { a.doc.text("brand/background") } else { x.ground.clone() }
+    // The name is written in the look's own colour when that can be read, and in white or black when not.
+    let under = look_light(ground)
+    let one = if under > 0.5 { "#14161a" } else { "#ffffff" }
+    let best = 0.33
+    for s in m.stops { let c = a.doc.shade(s.0); let far = (look_light(c) - under).abs(); if far > best { best = far; one = c.clone() } }
+    if m.stops.is_empty() && !rim.is_empty() && (look_light(rim) - under).abs() > 0.33 { one = rim.clone() }
     let st = v.style(ui.Style { bg: .Some(sg_hex(ground) ?? k.field), border: .Some(k.line), border_w: 1.0, radius: 8.0, hover_bg: .Some(sg_hex(ground) ?? k.field), clip_children: true })
     v.stack(x.id, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 46.0 }, style: st }) { mut v =>
         let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })

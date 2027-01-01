@@ -13,10 +13,10 @@ fn thing_shapes() -> Vec<ThingKind> { [
     ThingKind { value: "box", name: "Box", symbol: "square.fill" }, ThingKind { value: "circle", name: "Circle", symbol: "circle.fill" }, ThingKind { value: "pill", name: "Pill", symbol: "capsule.fill" }, ThingKind { value: "triangle", name: "Triangle", symbol: "triangle.fill" }
     ThingKind { value: "diamond", name: "Diamond", symbol: "diamond.fill" }, ThingKind { value: "pentagon", name: "Pentagon", symbol: "pentagon.fill" }, ThingKind { value: "hexagon", name: "Hexagon", symbol: "hexagon.fill" }, ThingKind { value: "octagon", name: "Octagon", symbol: "octagon.fill" }
     ThingKind { value: "star", name: "Star", symbol: "star.fill" }, ThingKind { value: "burst", name: "Burst", symbol: "seal.fill" }, ThingKind { value: "sparkle", name: "Sparkle", symbol: "sparkle" }, ThingKind { value: "flower", name: "Flower", symbol: "camera.macro" }
-    ThingKind { value: "blob", name: "Blob", symbol: "oval.fill" }, ThingKind { value: "heart", name: "Heart", symbol: "heart.fill" }, ThingKind { value: "drop", name: "Drop", symbol: "drop.fill" }, ThingKind { value: "half", name: "Arch", symbol: "door.left.hand.closed" }
+    ThingKind { value: "blob", name: "Blob", symbol: "oval.fill" }, ThingKind { value: "heart", name: "Heart", symbol: "heart.fill" }, ThingKind { value: "drop", name: "Drop", symbol: "drop.fill" }, ThingKind { value: "half", name: "Arch", symbol: "button.roundedtop.horizontal.fill" }
     ThingKind { value: "plus", name: "Plus", symbol: "plus" }, ThingKind { value: "arrow", name: "Arrow", symbol: "arrowshape.right.fill" }, ThingKind { value: "bolt", name: "Bolt", symbol: "bolt.fill" }, ThingKind { value: "bubble", name: "Speech bubble", symbol: "bubble.left.fill" }
     ThingKind { value: "shield", name: "Shield", symbol: "shield.fill" }, ThingKind { value: "ticket", name: "Ticket", symbol: "ticket.fill" }, ThingKind { value: "ribbon", name: "Ribbon", symbol: "bookmark.fill" }, ThingKind { value: "tag", name: "Tag", symbol: "tag.fill" }
-    ThingKind { value: "slant", name: "Slanted box", symbol: "parallelogram.fill" }, ThingKind { value: "cloud", name: "Cloud", symbol: "cloud.fill" }, ThingKind { value: "polygon", name: "Any number of sides", symbol: "circle.hexagonpath.fill" }
+    ThingKind { value: "slant", name: "Slanted box", symbol: "skew" }, ThingKind { value: "cloud", name: "Cloud", symbol: "cloud.fill" }, ThingKind { value: "polygon", name: "Any number of sides", symbol: "circle.hexagonpath.fill" }
 ] }
 fn thing_icons() -> Vec<ThingKind> { [
     ThingKind { value: "check", name: "Check mark", symbol: "checkmark" }, ThingKind { value: "cross", name: "Cross", symbol: "xmark" }, ThingKind { value: "plus", name: "Plus", symbol: "plus" }, ThingKind { value: "arrow", name: "Arrow", symbol: "arrow.right" }, ThingKind { value: "up", name: "Going up", symbol: "chart.line.uptrend.xyaxis" }
@@ -71,7 +71,7 @@ fn thing_new(all: Vec<std.json.Value>, kind: str, what: str) -> std.json.Value {
         "icon" => { out.push(("shape", json_text(of))); out.push(("w", json_num(16.0))) }
         "line" => { out.push(("points", json_list([json_list([json_num(-25.0), json_num(0.0)]), json_list([json_num(25.0), json_num(0.0)])]))); out.push(("wide", json_num(1.2))); if !of.is_empty() { out.push(("ends", json_text(of))) } }
         "picture" | "drawing" => { out.push(("file", json_text(of))); out.push(("w", json_num(40.0))) }
-        "pieces" => { out.push(("shape", json_text(of))); out.push(("amount", json_num(if of == "burst" { 90.0 } else if of == "sparkles" { 24.0 } else { 60.0 }))); out.push(("size", json_num(6.0))); out.push(("color", json_text(match of { "snow" | "bubbles" | "rain" | "sparkles" => "white", "hearts" => "#ff4d6d", _ => "accent, text, #ffd05a, #4dabf7" }))) }
+        "pieces" => { out.push(("shape", json_text(of))); out.push(("amount", json_num(if of == "burst" { 90.0 } else if of == "sparkles" { 24.0 } else { 60.0 }))); out.push(("size", json_num(6.0))); out.push(("color", json_text(match of { "snow" | "bubbles" | "rain" | "sparkles" => "#ffffff", "hearts" => "#ff4d6d", _ => "accent, text, #ffd05a, #4dabf7" }))) }
         _ => {}
     }
     json_put(std.json.Value.Null, out)
@@ -238,10 +238,12 @@ fn told_scene(d: Doc, args: Vec<str>, at: u64) -> str fails { Trouble } {
     if !d.scenes().contains(s) { fail Trouble { why: if s.is_empty() { "Name the scene. This video has ${std.text.join(d.scenes(), ", ")}." } else { "There is no scene called $s. This video has ${std.text.join(d.scenes(), ", ")}." }, code: "no_scene", scene: s } }
     s
 }
-/// Saves what a command changed, and says at once what the schema does not like about it.
+/// Saves what a command changed. What the schema would not take is refused, and nothing is saved then.
 fn told_save(res: str, dir: str, d: Doc, scene: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let before: Vec<str> = []
+    for x in doc_issues(res, load_doc(dir)?) { before.push(x.line()) }
+    for x in doc_issues(res, d) { if x.scene == scene && x.level == "problem" && !before.contains(x.line()) { fail Trouble { why: "${x.line()} Nothing was changed.", code: x.code.clone(), scene: scene.clone() } } }
     if !home_write("$dir/project.json", d.root) { fail Trouble { why: "project.json could not be written." } }
-    for x in doc_issues(res, d) { if x.scene == scene { tell(x.line()) } }
 }
 fn thing_line(x: std.json.Value) -> str { let what = if fk_str(x, "text").is_empty() { if fk_str(x, "file").is_empty() { fk_str(x, "shape") } else { fk_str(x, "file") } } else { "\"${fk_str(x, "text")}\"" }; "${fk_str(x, "id")}: ${fk_str(x, "type")}${if what.is_empty() { "" } else { " $what" }}, x ${schema_number(fk_num(x, "x", 0.0))}, y ${schema_number(fk_num(x, "y", 0.0))}" }
 /// `object list [SCENE]`, `add SCENE TYPE field=value …`, `set SCENE ID field=value …`, `remove SCENE ID`, `order SCENE ID front`.

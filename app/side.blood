@@ -84,6 +84,10 @@ fn side_name(key: str) -> str {
 fn App.side_span(a: App) -> Option<Span> { for s in a.film.spans { if s.id == a.scene { return .Some(s.clone()) } }; .None }
 /// `text`, `picture` or `panel`: what the engine says, or what the name says before the first picture is drawn.
 fn App.side_kind(a: App) -> str {
+    let own = a.thing_type()
+    if own == "text" { return "text" }
+    if own == "picture" { return "picture" }
+    if !own.is_empty() { return "shape" }
     for s in a.film.seen { if s.scene == a.scene && s.key == a.key { return s.kind.clone() } }
     if a.key == "media" || a.key == "logo" { "picture" } else { "text" }
 }

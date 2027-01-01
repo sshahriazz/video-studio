@@ -91,6 +91,20 @@ pub fn doc_issues(res: str, d: Doc) -> Vec<Issue> needs { std.sys.Fs } {
     let out: Vec<Issue> = []
     let rules = try { std.json.Value.parse(std.sys.Fs.read_text("$res/template/project.schema.json")?)? } catch { _ => return out }
     schema_look(rules, rules, d.root, "", mut out)
+    for id in d.scenes() {
+        let all = d.things(id)
+        if all.len() > MOST_THINGS { out.push(schema_issue("too_many_objects", "problem", "scenes/$id/objects", "Scene $id has ${all.len()} objects, and $MOST_THINGS is the most a scene shows.", "Take some out, or put them in another scene.")) }
+        for i in 0..all.len() {
+            let (kind, name) = (fk_str(all[i], "type"), fk_str(all[i], "id"))
+            let path = "scenes/$id/objects/$name"
+            for k in 0..i { if fk_str(all[k], "id") == name { out.push(schema_issue("same_id", "problem", path, "Scene $id has two objects called $name.", "Give each its own id.")); break } }
+            let known = if kind == "shape" { thing_shapes() } else if kind == "icon" { thing_icons() } else if kind == "pieces" { thing_pieces() } else { continue }
+            let shape = fk_str(all[i], "shape")
+            let (found, names): (bool, Vec<str>) = (shape.is_empty(), [])
+            for k in known { if k.value == shape { found = true }; names.push(k.value.clone()) }
+            if !found { out.push(schema_issue("no_such_shape", "problem", "$path/shape", "$path is a $kind called $shape, which the app does not know.", "Use one of ${std.text.join(names, ", ")}.")) }
+        }
+    }
     out
 }
 
