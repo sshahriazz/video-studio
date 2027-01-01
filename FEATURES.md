@@ -7,13 +7,12 @@ Each build on GitHub updates this file. The parts between `auto` marks are writt
 ## This build
 
 <!-- auto:build -->
-**Version 0.3.0, build 9** (2027-01-01, commit `40d83aa`), for macOS 26 or later on Apple silicon.
+**Version 0.4.0, build 15** (2027-01-01, commit `c0f2cfa`), for macOS 26 or later on Apple silicon.
 
-Changes since v0.2.0:
+Changes since v0.3.0:
 
-- Keep the chosen appearance, also on a Mac without any parts installed (40d83aa)
-- Mend the Expressive voice, add a dark look, move to the newest Bloodshot (16525c6)
-- Add the website and publish it with GitHub Pages (08a4301)
+- Allow the rounding of GitHub's graphics chip in the golden tests (c0f2cfa)
+- Add a voice menu, takes, copy and paste look, a list of keys and golden tests (3e1227d)
 <!-- /auto -->
 
 ## Contents
