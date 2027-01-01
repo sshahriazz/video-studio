@@ -1,0 +1,198 @@
+/// The person's own voice in a scene: recorded here with the microphone, or from a file they have.
+///
+/// The microphone is heard by `files-src/listen.swift`, a program of its own, so the sound goes on while the window draws.
+/// It writes how loud it is into a file that is read on every turn, and stops when a file called `stop` is there.
+namespace studio
+
+/// As loud as the voices the app makes, in LUFS, so a video can have both.
+const OWN_LOUD: str = "-20.5"
+/// What a recording in a room needs: no rumble, less of the room's hiss, and an even level.
+const OWN_CLEAN: str = "highpass=f=75,afftdn=nr=12:nf=-45:tn=1,loudnorm=I=$OWN_LOUD:TP=-2:LRA=9"
+
+/// `own-voice SCENE FILE [--clean]`: uses a sound or the sound of a video as the scene's voice, writes down its words and
+/// leaves out the quiet before the first and after the last. `own-voice SCENE --remove` goes back to the made voice.
+fn own_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    let d = load_doc(dir)?
+    let s = told_scene(d, args, 0)?
+    let path = "scenes/$s"
+    if args.len() == 2 && args[1] == "--remove" {
+        if d.text("$path/voiceFile").is_empty() { fail Trouble { why: "$s has no recording of its own.", code: "no_recording", scene: s } }
+        d.put(path, without_own(d.get(path)))
+        told_save(res, dir, d, s)?
+        tell("$s uses the made voice again. The recording stays in assets.")
+        return
+    }
+    let (file, clean): (str, bool) = ("", false)
+    for i in 1..args.len() { if args[i] == "--clean" { clean = true } else { file = args[i].clone() } }
+    if file.is_empty() || !is_there(file) { fail Trouble { why: if file.is_empty() { "Name the recording: ./studio own-voice $s \"/path/to/voice.m4a\"" } else { "$file is not there." }, code: "no_file", scene: s } }
+    let name = "assets/voice-${clean_name(s)}-"
+    let n: u64 = 1
+    while is_there("$dir/$name$n.wav") { n += 1 }
+    let rel = "$name$n.wav"
+    let tmp = "$dir/.studio/own-${std.sys.Process.pid()}.wav"
+    try { std.sys.Fs.make_dir_all("$dir/.studio")?; std.sys.Fs.make_dir_all("$dir/assets")? } catch { _ => fail Trouble { why: "The project folder cannot be written to." } }
+    tell_part(0.02, if clean { "Making the recording clear" } else { "Adding the recording" })
+    let ok = home_run("$res/bin/ffmpeg", ["-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", file.clone(), "-map", "0:a:0", "-vn", "-af", if clean { OWN_CLEAN } else { "anull" }, "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", tmp.clone()]).ok
+    if !ok || !(try { std.sys.Fs.rename(tmp, "$dir/$rel")?; true } catch { _ => false }) { let _ = try { std.sys.Fs.remove(tmp)?; true } catch { _ => false }; fail Trouble { why: "There is no sound in ${side_leaf(file)} that the app can read.", code: "no_sound", scene: s } }
+    // A recording without words is used as well: someone may hum.
+    let why = ""
+    let h = try { listen_to(res, dir, rel, d.text("speech"))? } catch { e => { why = e.why.clone(); Heard {} } }
+    // Listening takes a while. What was changed in the meantime stays.
+    d = load_doc(dir)?
+    if !d.has(path) { fail Trouble { why: "The scene $s is no longer there. The recording is $rel.", code: "no_such_scene" } }
+    let sc = line_with(without_own(d.get(path)), "voiceFile", .Some(json_text(rel)))
+    if !h.words.is_empty() {
+        let out = words_out(h.words, [])
+        let short = pauses_out(h.words, out, [], h.dur)
+        short[0] = true
+        short[h.words.len()] = true
+        let cuts = cuts_from(h.words, out, short, h.dur)
+        if !cuts.is_empty() { sc = line_with(sc, "voiceCuts", .Some(snips_json(cuts))) }
+    }
+    d.put(path, sc)
+    told_save(res, dir, d, s)?
+    if in_job() { tell("%%made $s") }
+    tell_part(1.0, "Your recording is in $s")
+    tell("Your recording is in $s: $rel${if why.is_empty() { "" } else { ". $why" }}")
+}
+fn without_own(sc: std.json.Value) -> std.json.Value { let out = sc.clone(); for k in ["voiceFile", "voiceCuts"] { out = line_with(out, k, .None) }; out }
+
+// ---------- the microphone
+
+pub struct Mic {
+    /// The scene it is for, and how far it is: nothing, `ready`, `three` while it counts down, `on`, `done` or `denied`.
+    scene: str = "", state: str = "", line: str = ""
+    dir: str = "", read: u64 = 0, began: u64 = 0, seconds: f64 = 0.0, loudest: f64 = 0.0, levels: Vec<f64> = [], why: str = "" }
+/// Goes on until `stop` is there or the app is gone. $1 the app, $2 the folder, $3 the program.
+const HEAR_ME: str = "rm -f \"$$2/stop\" \"$$2/voice.wav\"; : > \"$$2/log\"; ( while kill -0 $$1 2>/dev/null && [ ! -f \"$$2/stop\" ]; do sleep 0.05; done; echo stop ) | { \"$$3\" record \"$$2/voice.wav\"; echo 1 > \"$$2/stop\"; echo over; } > \"$$2/log\" 2>&1"
+/// A recording longer than this is not a voice line.
+const MIC_LONGEST: f64 = 1800.0
+
+fn mic_stop(mut a: App) needs { std.sys.Fs } { if !a.mic.dir.is_empty() { let _ = try { std.sys.Fs.write("${a.mic.dir}/stop", std.bytes.of_str("1"))?; true } catch { _ => false } } }
+fn mic_start(mut a: App) needs { std.sys.Fs, std.sys.Process } {
+    // A folder for each take, so one that is still ending cannot stop the next. Old ones go when nothing needs them.
+    if !(a.job("own") is .Some(_)) { let _ = try { std.sys.Fs.remove_tree("${a.dir}/.studio/mic")?; true } catch { _ => false } }
+    let dir = "${a.dir}/.studio/mic/${a.now / 1000000}"
+    a.mic = Mic { scene: a.mic.scene.clone(), line: a.mic.line.clone(), state: "three", dir: dir.clone(), began: a.now }
+    a.playing = false
+    let ok = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+    if !ok || !sound_shell(HEAR_ME, ["${std.sys.Process.pid()}", dir, "${a.res}/bin/listen"]) { a.mic.state = "done"; a.mic.why = "The recording could not start." }
+}
+/// Reads how loud it is, on every turn of the main loop.
+fn tick_mic(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if a.mic.state != "three" && a.mic.state != "on" { return }
+    // Another video was opened.
+    if !a.mic.dir.starts_with("${a.dir}/") { mic_stop(mut a); a.mic = Mic {}; return }
+    a.dirty = true
+    let fresh = read_more("${a.mic.dir}/log", a.mic.read)
+    let text = std.text.from_utf8_lossy(fresh.view_of())
+    let whole = try { std.text.rfind(text, "\n")? + 1 } catch { _ => 0 }
+    a.mic.read += whole
+    for l in text[0..whole].clone().split("\n") {
+        let p = l.trim().split(" ")
+        if p[0] == "level" && p.len() == 3 {
+            a.mic.seconds = std.num.parse_f64(p[2]) ?? 0.0
+            let v = std.num.parse_f64(p[1]) ?? 0.0
+            a.mic.loudest = std.num.max<f64>(a.mic.loudest, v)
+            a.mic.levels.push(v)
+            if a.mic.levels.len() > MIC_BARS { let _ = try { let _ = a.mic.levels.remove(0)?; true } catch { _ => false } }
+        } else if p[0] == "denied" { a.mic.state = "denied" }
+        else if p[0] == "over" { if a.mic.state != "denied" { a.mic.state = "done"; if !is_there("${a.mic.dir}/voice.wav") && a.mic.why.is_empty() { a.mic.why = "Nothing was recorded." } } }
+        else if p[0] != "on" && p[0] != "end" && !l.trim().is_empty() { a.mic.why = l.trim() }
+    }
+    // The count begins when the microphone is there, which can wait for the person's permission.
+    if a.mic.state == "three" && a.mic.levels.len() > 0 { if a.mic.seconds >= 3.0 { a.mic.state = "on"; a.mic.loudest = 0.0 } }
+    if a.mic.state == "on" && a.mic.seconds > MIC_LONGEST { mic_stop(mut a) }
+}
+const MIC_BARS: u64 = 92
+fn do_mic(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    a.dirty = true
+    match what {
+        "open" => { a.playing = false; a.mic = Mic { scene: a.scene.clone(), state: "ready", line: a.doc.text(a.of_scene("say")).trim() } }
+        "start" => mic_start(mut a)
+        "stop" => mic_stop(mut a)
+        "settings" => { let _ = try { ui.desktop.open_url("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")?; true } catch { _ => false } }
+        "close" => { mic_stop(mut a); let _ = sound_shell("pkill -F \"$$1\" -x afplay", ["${engines_dir()}/cache/heard.pid"]); a.mic = Mic {} }
+        "hear" => { if !hear("${a.mic.dir}/voice.wav") { a.warn("That sound could not be played.") } }
+        "use" => {
+            if a.mic.dir.is_empty() { return true }
+            // A copy, because the next recording may begin before this one is worked on.
+            let from = "${a.mic.dir}/take-${a.now / 1000000}.wav"
+            // The three seconds of counting are not part of it.
+            if !home_run("${a.res}/bin/ffmpeg", ["-y", "-nostdin", "-loglevel", "error", "-ss", "2.9", "-i", "${a.mic.dir}/voice.wav", "-c:a", "pcm_s24le", from.clone()]).ok { a.warn("The recording could not be read. Record it again."); return true }
+            a.start_job("own", "Your recording", ["own-voice", a.mic.scene.clone(), from, "--clean"])
+            a.mic = Mic {}
+        }
+        // A sound the person has already.
+        "file" => for f in side_ask_files(["wav", "mp3", "m4a", "aac", "aif", "aiff", "flac", "ogg", "mp4", "mov", "m4v"], "Use as the voice") { a.start_job("own", "Your recording", ["own-voice", a.scene.clone(), f.clone()]); break }
+        "talk" => { let all: Vec<str> = ["talk"]; for f in side_ask_files(["mp4", "mov", "m4v", "webm", "wav", "mp3", "m4a", "aac", "aif", "aiff", "flac"], "Add a recording") { all.push(f.clone()) }; if all.len() > 1 { a.start_job("words", "Adding a recording", all) } }
+        "remove" => { let p = "scenes/${a.scene}"; a.doc.set(p, without_own(a.doc.get(p)), a.now); a.doc.group = ""; a.say("The made voice is back. Your recording stays in the files of this video.") }
+        "listen" => { a.playing = false; if !hear("${a.dir}/${a.doc.text(a.of_scene("voiceFile"))}") { a.warn("That sound could not be played.") } }
+        _ => return false
+    }
+    true
+}
+/// Under a scene's line: the ways to speak it yourself.
+fn view_own(a: App, mut v: ui.View<Msg>) {
+    let file = a.doc.text(a.of_scene("voiceFile"))
+    if file.is_empty() && rec_of(a.doc.get("scenes/${a.scene}")).field == "mediaCuts" { return }
+    if a.busy("own") { v.row("own", ui.Box { align: .Center, gap: 8.0 }) { mut v => ui.kit.spinner(mut v, "s", 12.0, a.look.accent); small(a.look, mut v, "t", if a.job("own") is .Some(j) { j.line } else { "" }) }; return }
+    if file.is_empty() {
+        v.row("own", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            push_button(a.look, mut v, "me", "Record yourself", .Secondary, act("mic.open", ""))
+            push_button(a.look, mut v, "file", "Use a recording", .Ghost, act("mic.file", ""))
+        }
+        return
+    }
+    v.col("own", ui.Box { gap: 6.0 }) { mut v =>
+        small(a.look, mut v, "t", "Spoken by your recording ${side_short(side_leaf(file), 22)}")
+        v.row("b", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            push_button(a.look, mut v, "again", "Record again", .Secondary, act("mic.open", ""))
+            push_button(a.look, mut v, "hear", "Hear it", .Ghost, act("mic.listen", ""))
+            push_button(a.look, mut v, "x", "Take out", .Ghost, act("mic.remove", ""))
+        }
+    }
+}
+/// The recorder, over the window.
+fn view_mic(a: App, mut v: ui.View<Msg>) {
+    let m = a.mic
+    if m.state.is_empty() { return }
+    let k = a.look.clone()
+    over(a.look, mut v, "mic", 660.0, "Record yourself", false, act("mic.close", "")) { mut v =>
+        let live = m.state == "on" || m.state == "three"
+        let st = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(if m.line.len() > 420 { 16.0 } else { 22.0 }, ui.FACE_MEDIUM) })
+        let rows = (m.line.len() / (if m.line.len() > 420 { 74 } else { 50 }) + 1).to_f32()
+        v.scroll("script", ui.Box { w: .Fill, h: .Fixed { pt: std.num.clamp<f32>(rows * (if m.line.len() > 420 { 23.0 } else { 31.0 }) + 8.0, 64.0, 290.0) } }) { mut v =>
+            v.text_box("line", if m.line.is_empty() { "This scene has no line yet. Say what you like: the app writes it down." } else { m.line.clone() }, .Fixed { pt: 604.0 }, .Hug, st)
+        }
+        let ground = v.style(ui.Style { bg: .Some(k.field), border: .Some(if m.state == "on" { k.accent } else { k.line }), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(12.0, 8.0) })
+        v.row("meter", ui.Box { w: .Fill, h: .Fixed { pt: 64.0 }, align: .Center, style: ground }) { mut v =>
+            if m.state == "three" && !m.levels.is_empty() { let big = v.style(ui.Style { color: .Some(k.accent), font: ui.Font.sized(34.0, ui.FACE_MEDIUM) }); v.text("count", "${(3.99 - m.seconds).to_u64()}", big) }
+            else if m.levels.is_empty() { small(a.look, mut v, "t", if live { "Waiting for the microphone. macOS may ask you to allow it." } else if m.state == "denied" { "macOS does not let Inhouse use the microphone." } else { "You get three seconds to take a breath." }) }
+            else { v.canvas("wave", ui.Size { w: 594.0, h: 46.0 }) { mut c, _t =>
+                for i in 0..m.levels.len() { let h = std.num.max<f64>(m.levels[i] * m.levels[i] * 44.0, 2.0).to_f32(); let x = i.to_f32() * 6.4 + 2.0; c.line(ui.canvas.Pt.new(x, 23.0 - h * 0.5), ui.canvas.Pt.new(x, 23.0 + h * 0.5), ui.canvas.StrokeStyle { width: 3.0, ink: k.accent }) }
+            } }
+        }
+        let word = match m.state {
+            "three" => if m.levels.is_empty() { "" } else { "Take a breath. Speak when the number is gone." }
+            "on" => if m.seconds > 5.0 && m.loudest < 0.25 { "Nothing is heard. Choose the microphone in System Settings, Sound." } else if m.loudest > 0.985 { "Too loud. Move a little away from the microphone." } else { "Recording, ${fixed(m.seconds - 3.0, 1)} s" }
+            "denied" => "Allow it in System Settings, Privacy & Security, Microphone. Then open Inhouse again."
+            "done" => if !m.why.is_empty() { m.why.clone() } else { "${fixed(std.num.max<f64>(m.seconds - 3.0, 0.0), 1)} s recorded. The app makes it clear and even when you use it." }
+            _ => "Read the line aloud. Small mistakes can be cut out afterwards, word by word."
+        }
+        wrapped(a.look, mut v, "word", word, 604.0, m.state == "on" || m.state == "denied")
+        v.row("acts", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            match m.state {
+                "ready" => push_button(a.look, mut v, "go", "Start recording", .Primary, act("mic.start", ""))
+                "three" | "on" => push_button(a.look, mut v, "stop", "Stop", .Primary, act("mic.stop", ""))
+                "denied" => push_button(a.look, mut v, "set", "Open System Settings", .Primary, act("mic.settings", ""))
+                _ => {
+                    if m.why.is_empty() && m.seconds > 3.3 { push_button(a.look, mut v, "use", "Use it", .Primary, act("mic.use", "")); push_button(a.look, mut v, "hear", "Hear it", .Secondary, act("mic.hear", "")) }
+                    push_button(a.look, mut v, "again", "Record again", .Secondary, act("mic.start", ""))
+                }
+            }
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(a.look, mut v, "x", "Close", .Ghost, act("mic.close", ""))
+        }
+    }
+}

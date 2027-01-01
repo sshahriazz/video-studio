@@ -24,6 +24,10 @@
    "maximum": 120,
    "description": "Pictures a second"
   },
+  "speech": {
+   "type": "string",
+   "description": "The language spoken in the recordings, such as de-DE. Empty for the language of this Mac"
+  },
   "brief": {
    "type": "string",
    "description": "What the person asked for. Leave it as it is"
@@ -334,6 +338,17 @@
   "scenes"
  ],
  "$defs": {
+  "cuts": {
+   "type": "array",
+   "items": {
+    "type": "array",
+    "items": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 36000
+    }
+   }
+  },
   "transition": {
    "type": "string",
    "description": "How a scene comes in",
@@ -848,6 +863,20 @@
      "type": "string",
      "description": "A recording to use in the place of the generated voice",
      "format": "file"
+    },
+    "voiceCuts": {
+     "$ref": "#/$defs/cuts",
+     "description": "Seconds of the recording that are left out. Use ./studio words SCENE --cut"
+    },
+    "mediaCuts": {
+     "$ref": "#/$defs/cuts",
+     "description": "Seconds of the video that are left out, picture and sound. Use ./studio words SCENE --cut"
+    },
+    "cutZoom": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "How much closer the video is after every second cut, such as 0.1, so a cut looks like a second camera"
     },
     "voiceVolume": {
      "type": "number",

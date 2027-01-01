@@ -594,6 +594,7 @@ const HELP: str = "Commands, all run in this folder:
   ./studio voice [SCENE ...] [--again]  record voice lines that changed
   ./studio voice SCENE --take N       use an earlier take of an Expressive line
   ./studio talk FILE ...              add a video in which someone talks, or a voice recording, and write down what is said
+  ./studio own-voice SCENE FILE [--clean]   a recording as the scene's voice; --remove goes back to the made one
   ./studio words SCENE [--listen] [--lang de-DE]   what is said in the scene's recording, each word with its number
   ./studio words SCENE [--cut 12-18,25] [--keep 12] [--fillers] [--repeats] [--pauses] [--all]
                                       cut words out or put them back, cut um and uh, words said twice, shorten pauses
@@ -674,6 +675,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "update" => update_command(res, args)?
             "words" => words_command(res, dir, args)?
             "talk" => talk_command(res, dir, args)?
+            "own-voice" => own_command(res, dir, args)?
             "install" => install_command(res, if args.is_empty() { "" } else { args[0].clone() })?
             "remove" => remove_command(if args.is_empty() { "" } else { args[0].clone() })?
             _ => fail Trouble { why: "There is no command called $cmd. Run ./studio help." }
@@ -716,7 +718,7 @@ fn status_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std
     }
     tell("${d.text("name")}: ${if d.shape.is_empty() { own_shape(d) } else { d.shape }}, ${f.w} by ${f.h}, ${f.fps} frames a second, ${fixed(f.dur, 1)} s, ${d.scenes().len()} scenes")
     for n in all {
-        let voice = match n.voice { "ok" => if n.takes > 1 && n.take > 0 { "voice recorded, take ${n.take} of ${n.takes}" } else { "voice recorded" }, "stale" => "voice out of date", "missing" => "voice not recorded", _ => "no voice line" }
+        let voice = match n.voice { "ok" => if n.takes > 1 && n.take > 0 { "voice recorded, take ${n.take} of ${n.takes}" } else { "voice recorded" }, "stale" => "voice out of date", "missing" => "voice not recorded", _ => match rec_of(d.get("scenes/${n.id}")).field { "voiceCuts" => "your own recording", "mediaCuts" => "the sound of its video", _ => "no voice line" } }
         tell("  ${n.id}: ${if n.end > 0.0 { "${fixed(n.start, 2)} to ${fixed(n.end, 2)} s, " } else { "" }}${n.layout}, $voice${if n.media.is_empty() { "" } else { ", shows ${n.media}" }}${if n.instead.is_empty() { "" } else { ", another version of ${n.instead}" }}")
     }
     tell(if m.is_empty() { "Music: none" } else { "Music: $m" })

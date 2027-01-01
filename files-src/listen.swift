@@ -53,8 +53,7 @@ func part(_ x: Double, _ text: String) { say(String(format: "part %.3f ", min(ma
         var modules: [any SpeechModule] = [exact]
         if let f = full { modules.append(f) }
         if let job = try await AssetInventory.assetInstallationRequest(supporting: modules) {
-            part(0, "Getting this language from Apple, once")
-            let eye = Task { while !Task.isCancelled { part(job.progress.fractionCompleted * 0.3, "Getting this language from Apple, once"); try? await Task.sleep(for: .milliseconds(700)) } }
+            let eye = Task { while true { try await Task.sleep(for: .milliseconds(700)); part(job.progress.fractionCompleted * 0.3, "Getting this language from Apple, once") } }
             defer { eye.cancel() }
             do { try await job.downloadAndInstall() } catch { throw Trouble(why: "The language could not be downloaded from Apple. Check the internet connection, then try again.") }
         }

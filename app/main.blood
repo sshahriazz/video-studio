@@ -112,7 +112,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             _ => false
         }
         "home" => do_home(mut a, rest, arg), "place" => do_place(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "thing" => if rest == "addfile" { do_thing(mut a, "add", "picture|$arg") } else if rest == "file" { a.edit(a.of_key("file"), json_text(arg)); true } else { do_thing(mut a, rest, arg) }, "paint" => do_paint(mut a, rest, arg), "look" => do_look(mut a, rest, arg), "temp" => do_temp(mut a, rest, arg), "dress" => do_dress(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg), "view" => do_view(mut a, rest, arg)
-        "sound" => do_sound(mut a, rest, arg), "music" => do_music(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg), "update" => do_update(mut a, rest, arg), "words" => do_words(mut a, rest, arg)
+        "sound" => do_sound(mut a, rest, arg), "music" => do_music(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg), "update" => do_update(mut a, rest, arg), "words" => do_words(mut a, rest, arg), "mic" => do_mic(mut a, rest, arg)
         _ => false
     }
     if !done { a.warn("Nothing answers to $what") }
@@ -129,7 +129,7 @@ fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Cloc
     tick_sound(mut a)
     if a.dir.is_empty() { return }
     if a.film.rev != a.doc.rev { let _ = build_film(mut a) }
-    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_takes(mut a); tick_music(mut a); tick_review(mut a); tick_look3(mut a)
+    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_takes(mut a); tick_words(mut a); tick_mic(mut a); tick_music(mut a); tick_review(mut a); tick_look3(mut a)
 }
 /// Opens the app without a window, does what it is told, and saves a picture: how the interface is checked.
 /// `studio --shot OUT.png RES ROOT SECONDS [WxH] what|arg …`
@@ -257,7 +257,7 @@ fn Term.event(mut t: Term, mut a: App, mut sh: ui.Window, ev: ui.engine.HostEven
     !resize
 }
 /// Something lies over the whole window, so a click there is not for the terminal.
-fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.opened || a.keys || a.review.opened }
+fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.opened || a.keys || a.review.opened || !a.mic.state.is_empty() }
 
 /// Closes the app when it takes far more memory than it ever needs (about 300 MB), before that can slow the whole Mac.
 /// It is a program of its own, because an app that hangs cannot stop itself. It ends when the app ends.

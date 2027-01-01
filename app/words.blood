@@ -160,7 +160,7 @@ fn talk_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.
         let heard = if read_heard(dir, f).words.is_empty() { try { listen_to(res, dir, f, d.text("speech"))? } catch { e => { bad.push(e.why.clone()); Heard {} } } } else { read_heard(dir, f) }
         // The words can take a while, and the video may have been changed in the meantime.
         d = load_doc(dir)?
-        let id = free_scene(d, clean_name(side_leaf(f)))
+        let id = free_scene(d, std.text.lower(clean_name(side_leaf(f)[0..side_leaf(f).len() - side_ext(f).len() - 1])))
         let o = std.json.object()
         o.push("id", json_text(id)); o.push("layout", json_text(if kind == "video" { "media" } else { "title" }))
         if kind == "video" { o.push("media", json_text(f)); o.push("mediaSound", std.json.Value.Bool { value: true }); o.push("mediaVolume", std.json.Value.from_f64(1.0)); if heard.words.is_empty() { o.push("duration", std.json.Value.from_f64(5.0)) } } else { o.push("voiceFile", json_text(f)) }
@@ -230,7 +230,7 @@ fn tick_words(mut a: App) needs { std.sys.Fs } {
         if pause_len(h.words, k, h.dur) >= PAUSE_LONG && !near_out && (k == n || h.words[k].s >= r.start) {
             if !t.text.is_empty() { t.text.push(" ") }
             let from = t.text.len()
-            t.text.push("(${fixed(pause_len(h.words, k, h.dur), 1)} s)")
+            t.text.push("(${fixed(pause_len(h.words, k, h.dur), 1)}\u{a0}s)")
             t.tokens.push(Token { n: k, pause: true, from, to: t.text.len(), at: if k == 0 { 0.0 } else { h.words[k - 1].e } })
         }
         if k == n || (h.words[k].s + h.words[k].e) * 0.5 < r.start { continue }
@@ -351,6 +351,7 @@ fn view_words(a: App, mut v: ui.View<Msg>) {
                 push_button(a.look, mut v, "none", "Mark nothing", .Ghost, act("words.none", ""))
             }
             if !back && !t.picks().words.is_empty() && y - x < 8 {
+                small(a.look, mut v, "as", "Write it in the captions as")
                 v.row("fix", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                     let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
                     v.field("f", "Write it in the captions as", t.fix, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("words.fix", s) })
