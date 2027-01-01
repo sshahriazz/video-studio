@@ -10,7 +10,8 @@ grep -q '^namespace project' $mine || { print "ERROR scenes.blood must start wit
 grep -q '^pub fn layouts(' $mine || { print "ERROR scenes.blood needs: pub fn layouts(f: Film, s: SceneFile, n: Now, mut p: Pen) -> bool"; exit 1 }
 # One build at a time in a source folder: they share the file that holds the layouts.
 if [[ -z ${VS_BUILD_LOCKED:-} ]]; then VS_BUILD_LOCKED=1 exec /usr/bin/lockf -k $src/.project.lock /bin/zsh $0 "$@"; fi
-blood=($src/.toolchain/blood*/bin/blood(N))
+# Bloodshot names the compiler it is written for. An older one may still be in the folder.
+pin=$(tr -d "[:space:]" < $src/scripts/BLOOD_SHA); blood=($src/.toolchain/blood*-${pin[1,9]}/bin/blood(N))
 [[ ${#blood} -gt 0 ]] || { print "ERROR The film engine's source is not set up. Open System in Video Studio."; exit 1 }
 export XDG_CACHE_HOME=${XDG_CACHE_HOME:-${src:h}/cache}
 out=$dir/.studio/film; mkdir -p $out

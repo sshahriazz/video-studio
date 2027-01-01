@@ -10,7 +10,7 @@ pub fn App.stage_rect(a: App) -> ui.Rect { ui.Rect.new(a.left_w, TOP, a.w - a.le
 pub fn App.pane_rect(a: App) -> ui.Rect { ui.Rect.new(a.w - a.term_w, TOP + BAR, a.term_w, a.h - TOP - BAR - FOOT) }
 
 fn draw(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let base = v.style(ui.Style { bg: .Some(k.chrome), color: .Some(k.ink) })
     if a.dir.is_empty() { v.stack("root", ui.Box.fill().with_style(base)) { mut v => view_home(a, mut v); view_health(a, mut v) }; return }
     v.stack("root", ui.Box.fill().with_style(base)) { mut v =>
@@ -19,13 +19,13 @@ fn draw(a: App, mut v: ui.View<Msg>) {
             v.key(.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, act("doc.redo", ""))
             v.key(.Char { ch: 101u32 }, ui.Mods { cmd: true }, act("jobs.export", ""))
             v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 8.0, pad: ui.Insets { left: 88.0, right: 14.0, top: 0.0, bottom: 0.0 } }) { mut v =>
-                push_button(mut v, "back", "Videos", .Ghost, act("home.close", ""))
-                head(mut v, "name", short_name(a.doc.text("name")))
+                push_button(a.look, mut v, "back", "Videos", .Ghost, act("home.close", ""))
+                head(a.look, mut v, "name", short_name(a.doc.text("name")))
                 v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-                push_button(mut v, "undo", "Undo", .Ghost, act("doc.undo", ""))
-                push_button(mut v, "redo", "Redo", .Ghost, act("doc.redo", ""))
-                push_button(mut v, "check", "System", .Ghost, act("health.open", ""))
-                push_button(mut v, "export", "Export", .Primary, act("jobs.export", ""))
+                push_button(a.look, mut v, "undo", "Undo", .Ghost, act("doc.undo", ""))
+                push_button(a.look, mut v, "redo", "Redo", .Ghost, act("doc.redo", ""))
+                push_button(a.look, mut v, "check", "System", .Ghost, act("health.open", ""))
+                push_button(a.look, mut v, "export", "Export", .Primary, act("jobs.export", ""))
             }
             v.row("mid", ui.Box.fill()) { mut v =>
                 let panel = v.style(ui.Style { bg: .Some(k.panel) })
@@ -104,6 +104,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
 }
 fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     a.now = std.sys.Clock.now()
+    tick_look(mut a)
     let todo = a.todo.clone()
     a.todo = []
     for m in todo { match m { .Do { what, arg } => carry_out(mut a, what, arg), _ => {} } }
@@ -119,10 +120,11 @@ fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Cloc
 fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let (w, h): (f32, f32) = (1440.0, 900.0)
     if std.sys.Env.var("VS_SIZE") is .Some(z) { let b: Vec<str> = []; for x in z.split("x") { b.push(x.clone()) }; if b.len() == 2 { w = (std.num.parse_f64(b[0]) ?? 1440.0).to_f32(); h = (std.num.parse_f64(b[1]) ?? 900.0).to_f32() } }
-    let sh = ui.Window.open(w, h, "Video Studio", ui.tokens.Theme.Light, ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x })
+    let sh = ui.Window.open(w, h, "Video Studio", .Light, ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x })
     if !sh.is_open() { return 2u8 }
     if std.sys.Env.var("VS_GUARD") is .Some(x) { start_guard((std.num.parse_f64(x) ?? 1500000.0).to_u64()) }
     let a = App { w, h, res: g[2].clone(), root: g[3].clone(), pane: ui.terminal.PaneState.new(40, 60, .Dark) }
+    start_look(mut a)
     let r = a.pane_rect()
     let cell = ui.terminal.CellMetrics.default_mono()
     let grid = cell.grid_for(r.w, r.h)
@@ -152,6 +154,7 @@ fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
         }
         turn(mut a)
         link.follow(mut a, mut sh)
+        if a.look_new { a.look_new = false; let _ = sh.set_theme(a.look.theme) }
         home_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
@@ -247,13 +250,14 @@ fn start_guard(most: u64) needs { std.sys.Process } { let _ = home_run("/bin/sh"
 
 fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host, pty.PtySys } {
     let (w, h): (f32, f32) = (1440.0, 900.0)
-    let sh = ui.Window.open(w, h, "Video Studio", ui.tokens.Theme.Light, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 1180.0, min_h_pt: 700.0 })
+    let sh = ui.Window.open(w, h, "Video Studio", .Light, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 1180.0, min_h_pt: 700.0 })
     if !sh.is_open() { return 2u8 }
     start_guard(MOST_KB)
     let cell = ui.terminal.CellMetrics.default_mono()
     let mw = sh.measure_text("MMMMMMMMMM", 12.5, ui.FACE_MONO, "")
     let metrics = ui.terminal.CellMetrics { cell_w: if mw > 20.0 { mw / 10.0 } else { cell.cell_w }, scale_factor: 2.0, ..cell }
     let a = App { w, h, res: res.clone(), root: root.clone(), pane: ui.terminal.PaneState.new(24, 80, .Dark), now: std.sys.Clock.now() }
+    start_look(mut a)
     if !first.is_empty() { a.send("home.open", first) }
     let shell = try { shell_in(a, root, metrics)? } catch { _ => { sh.close(); return 3u8 } }
     let term = Term { shell: move shell, dir: root.clone(), tracker: ui.terminal.InputTracker.new(), metrics }
@@ -265,6 +269,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
         turn(mut a)
         term.follow(mut a)
         link.follow(mut a, mut sh)
+        if a.look_new { a.look_new = false; let _ = sh.set_theme(a.look.theme) }
         home_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)

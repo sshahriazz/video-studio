@@ -3,12 +3,10 @@
 namespace studio
 
 const BLOODSHOT_REPO: str = "https://github.com/anomalyco/bloodshot.git"
-const BLOODSHOT_SHA: str = "ac8069bf77b0170f6466c7a34c805a3b1c2de61f"
+const BLOODSHOT_SHA: str = "3cc86eb95600491312203a07ed86d6d83513bee6"
 
-/// Set when Bloodshot has everything this app adds: the 3D editor's changes and the film engine's files. The second is
-/// from the version before, which had only the first.
-const SHOT_READY: str = ".ready-ac8069bf7-studio1"
-const SHOT_BEFORE: str = ".ready-ac8069bf7-look1"
+/// Set when this version of Bloodshot is complete. Another `.ready-` file there is from an older version of the app.
+const SHOT_READY: str = ".ready-3cc86eb95-studio1"
 
 /// One thing the app needs. `state` is `ready`, `missing`, `broken`, `optional` or `old`, which works but can be updated; `act` is `install`, `repair`,
 /// `update`, `remove`, `apple`, `guide`, `signin` or nothing. `size` is what it takes now and `expect` what it will take, in bytes.
@@ -84,8 +82,8 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     let source = is_there("$root/bloodshot/scripts/bloodshot")
     let chain = is_there("$root/bloodshot/.toolchain")
     if !source && !chain { shot.state = "missing"; shot.act = "install" }
-    else if !source || !chain || !(is_there("$root/bloodshot/$SHOT_READY") || is_there("$root/bloodshot/$SHOT_BEFORE")) { shot.state = "broken"; shot.note = if !chain { "Its compiler is missing." } else { "The setup did not finish." }; shot.act = "repair" }
-    else if !is_there("$root/bloodshot/$SHOT_READY") { shot.state = "old"; shot.note = "Set up by an older version of this app. The update takes a moment and downloads nothing."; shot.act = "update" }
+    else if !source || !chain || shot_marks(root).is_empty() { shot.state = "broken"; shot.note = if !chain { "Its compiler is missing." } else { "The setup did not finish." }; shot.act = "repair" }
+    else if !is_there("$root/bloodshot/$SHOT_READY") { shot.state = "old"; shot.note = "Set up by an older version of this app. 3D shots and your own scene layouts need the update. It downloads a new compiler and takes a few minutes."; shot.act = "update" }
     c.needs_of.push(shot)
 
     let shade = Need { id: "shaders", name: "3D shaders", why: "Bloodshot prepares these for this Mac's graphics chip. Without them the first 3D shot takes minutes longer.", expect: 8000000, size: disk_size(below(root, ["cache/bloodshot"])) }
@@ -168,12 +166,6 @@ fn install_bloodshot(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.s
     }
     let dir = "$root/bloodshot"
     let env = tool_env(res, [])
-    if is_there("$dir/$SHOT_BEFORE") && is_there("$dir/.toolchain") && !is_there("$dir/$SHOT_READY") {
-        tell_part(0.5, "Adding the film engine's files")
-        lay_source(res, dir)?
-        mark("$dir/$SHOT_READY")
-        return
-    }
     let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
     tell_part(0.05, "Downloading Bloodshot")
     if !is_there("$dir/.git") {
@@ -182,13 +174,34 @@ fn install_bloodshot(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.s
     }
     // Already here when only our own addition is new, so an update works offline.
     if !ask_tool("/usr/bin/git", ["cat-file", "-e", "${BLOODSHOT_SHA}^{commit}"], dir, env, 30).ok { run_tool("/usr/bin/git", ["fetch", "-q", "--depth", "1", "origin", BLOODSHOT_SHA.clone()], dir, env, .Quiet)? }
-    run_tool("/usr/bin/git", ["checkout", "-q", "--force", BLOODSHOT_SHA.clone()], dir, env, .Quiet)?
+    // Until here an older version still works. From here on it is not complete before the last line.
+    let old = shot_marks(root)
+    for x in old { let _ = try { std.sys.Fs.remove("$dir/$x")?; true } catch { _ => false } }
     let _ = try { std.sys.Fs.remove("$dir/.studio-source")?; true } catch { _ => false }
+    run_tool("/usr/bin/git", ["checkout", "-q", "--force", BLOODSHOT_SHA.clone()], dir, env, .Quiet)?
+    // Our own files from before, which git does not know.
+    run_tool("/usr/bin/git", ["clean", "-fdq", "--", "src"], dir, env, .Quiet)?
+    if !old.contains(SHOT_READY) {
+        // The compiler and packages of an older version or of a setup that stopped half way, and what they made. Bloodshot's
+        // setup refuses to go on with them, and they take over 1 GB.
+        for x in ["bloodshot/.toolchain", "bloodshot/pkg", "bloodshot/target", "cache/blood"] { let _ = try { std.sys.Fs.remove_tree("$root/$x")?; true } catch { _ => false } }
+    }
     lay_source(res, dir)?
     tell_part(0.2, "Downloading the 3D compiler")
     run_tool("$dir/scripts/bloodshot", ["setup"], dir, env, .Quiet)?
     prepare_shaders(res, root)?
     mark("$dir/$SHOT_READY")
+}
+/// The names of the `.ready-` files in Bloodshot's folder.
+fn shot_marks(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in try { std.sys.Fs.list("$root/bloodshot")? } catch { _ => [] } { if e.name.starts_with(".ready-") { out.push(e.name.clone()) } }
+    out
+}
+/// What to tell someone whose Bloodshot is from an older version of the app, or nothing.
+fn shot_old() -> str needs { std.sys.Fs, std.sys.Env } {
+    let root = engines_dir()
+    if is_there("$root/bloodshot/$SHOT_READY") || shot_marks(root).is_empty() { "" } else { "Bloodshot 3D is from an older version of this app. Open System and press Update next to it, then try again." }
 }
 fn prepare_shaders(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     if !is_there("$root/bloodshot/scripts/bloodshot") { fail Trouble { why: "Install Bloodshot 3D first, then try again." } }

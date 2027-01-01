@@ -95,7 +95,7 @@ Reading the code is welcome. Copying, changing, building or reusing it needs wri
 | The film engine, `engine-src/` | Draws every frame and mixes the sound. It is our source and patches on top of [Bloodshot](https://github.com/anomalyco/bloodshot) |
 | `files/` | What ships inside the app: fonts, templates, the voice program in Python, the guide for Claude Code |
 | `files-src/` | The small program that plays sound, in C |
-| `tools/` | The ffmpeg build, the trial of a packed app, and the script behind FEATURES.md |
+| `tools/` | The ffmpeg build, the trial of a packed app, the move to a newer Bloodshot, and the script behind FEATURES.md |
 
 A video is a folder, and its `project.json` holds everything. The window, Claude Code and the commands all change that one file. Long work runs as a job: the app starts itself again with a command, so a button and the terminal run the same code. The preview and the export use the same engine, so what you see is what you get.
 
@@ -108,7 +108,7 @@ You need what users need, and Xcode's Command Line Tools for macOS 26. For ffmpe
 ```sh
 # 1. Bloodshot, at the version this app is made for. Its setup also brings the Blood compiler.
 git clone https://github.com/anomalyco/bloodshot.git ../bloodshot
-git -C ../bloodshot checkout ac8069bf77b0170f6466c7a34c805a3b1c2de61f
+git -C ../bloodshot checkout 3cc86eb95600491312203a07ed86d6d83513bee6
 (cd ../bloodshot && ./scripts/bloodshot setup)
 
 # 2. The film engine
@@ -138,6 +138,19 @@ python3 tools/features.py
 ```
 
 `features.py` lists controls that FEATURES.md does not describe yet. Describe them in the same change.
+
+### Move to a newer Bloodshot and Blood
+
+Bloodshot names the Blood compiler it is written for, so both move together:
+
+```sh
+./tools/update-bloodshot.sh ../bloodshot --check   # is there a newer one?
+./tools/update-bloodshot.sh ../bloodshot           # move to it, build and test
+```
+
+The script changes the version everywhere it is named, updates the app's packages, and builds the film engine and a small 3D shot. When one of our patches no longer fits, it stops and says which. Before you commit, export a few videos and compare them with the version before.
+
+[`update.yml`](.github/workflows/update.yml) tries this every Monday and writes the result in an issue.
 
 ### Builds on GitHub
 

@@ -1,0 +1,41 @@
+/// The smallest 3D shot that uses the app's additions to Bloodshot. tools/check-3d.sh builds it.
+namespace bloodshot.studio_trial
+
+@derive(Copy)
+priv struct Ball {}
+impl bloodshot.SdfField for Ball {
+    fn dist(f: Ball, p: bloodshot.V3) -> f32 { let _ = f; std.f32.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) - 0.5 }
+}
+
+@derive(Copy)
+pub struct Set { priv ball: bloodshot.MeshId }
+impl bloodshot.Painter for Set {
+    fn draw(r: Set, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        v.stack("trial", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let c = bloodshot.Camera3D.photograph(bloodshot.v3(0.0, 1.0, 4.0), bloodshot.v3(0.0, 0.0, 0.0), 4.0, 0.24, 0.42, 8.0)
+            let _ = sample
+            stage.scene3d.begin_shutter(c, c, bloodshot.Trace3D { spp: 4u32, bounces: 2u32, environment: bloodshot.v3(0.5, 0.5, 0.5), exposure: 1.0 })
+            stage.scene3d.instance(r.ball, bloodshot.Transform3D {}, bloodshot.Material3D { albedo: bloodshot.v3(0.8, 0.1, 0.1), roughness: 0.4 })
+        }
+    }
+}
+
+priv fn film() -> bloodshot.Scene<Set> needs { std.sys.Fs, std.sys.Env, std.tasks.Tasks } fails { bloodshot.Error } {
+    let cut = bloodshot.sdf_mesh_field_kept(Ball {}, bloodshot.SdfGrid { min: bloodshot.v3(-0.6, -0.6, -0.6), max: bloodshot.v3(0.6, 0.6, 0.6), nx: 24u32, ny: 24u32, nz: 24u32 })?
+    let mesh = move cut.mesh
+    bloodshot.sdf_recompute_normals_kept(mut mesh, Ball {}, 0.02)
+    let g = bloodshot.Geometry3D {}
+    let set = Set { ball: g.add(mesh) }
+    let seq = bloodshot.Seq.new()
+    seq.seek(bloodshot.ms(100))
+    bloodshot.Scene<Set> {
+        title: "Trial", duration_ns: bloodshot.ms(100), rig: move set, geometry: move g
+        spec: bloodshot.CanvasSpec { fps: bloodshot.Fps(30u32), deep: true, ..bloodshot.CanvasSpec.hd1080p60().with_size_px(bloodshot.EvenPx(320u32), bloodshot.EvenPx(180u32)) }
+        tl: seq.compile_timeline()?, audio: []
+    }
+}
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        try { bloodshot.run_cli(film()?) } catch { e => { std.sys.Stdio.eprintln("Frames: ${e.detail}"); 1u8 } }
+    }
+}

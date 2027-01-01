@@ -1,0 +1,98 @@
+# Looks for a newer Bloodshot and Blood compiler every Monday. When there is one, it moves a copy of the code to it, builds and
+# tests that, and reports in an issue. The change is kept with the run. Nothing is merged by itself.
+name: Look for updates
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update
+
+jobs:
+  # Runs other people's new code, so it may only read.
+  try:
+    name: Try the newest version
+    runs-on: macos-26
+    timeout-minutes: 60
+    outputs:
+      newer: ${{ steps.look.outputs.newer }}
+      worked: ${{ steps.move.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Look
+        id: look
+        run: |
+          code=0; ./tools/update-bloodshot.sh "$RUNNER_TEMP/bloodshot" --check || code=$?
+          case $code in
+            0) echo "newer=false" >> "$GITHUB_OUTPUT" ;;
+            10) echo "newer=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+      - name: Move to it, build and test
+        id: move
+        if: steps.look.outputs.newer == 'true'
+        continue-on-error: true
+        env:
+          SETUP: --no-oidn
+        run: |
+          set -o pipefail
+          mkdir -m 700 "$RUNNER_TEMP/cache"; export XDG_CACHE_HOME="$RUNNER_TEMP/cache"
+          ./tools/update-bloodshot.sh "$RUNNER_TEMP/bloodshot" 2>&1 | tee update.txt
+      - name: Keep the result
+        if: steps.look.outputs.newer == 'true'
+        run: |
+          mkdir result
+          git diff --binary -- README.md .github/workflows/build.yml engine-src/apply.sh app > result/change.patch
+          tail -n 60 update.txt > result/end.txt
+          sed -nE 's/^ *BLOODSHOT_SHA: ([0-9a-f]{40})$/\1/p' .github/workflows/build.yml > result/version.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.look.outputs.newer == 'true'
+        with:
+          name: update
+          path: result/
+          retention-days: 14
+
+  report:
+    name: Report
+    needs: try
+    if: needs.try.outputs.newer == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update
+          path: result
+      - name: Write it in an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKED: ${{ needs.try.outputs.worked }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="A newer Bloodshot is there"
+          {
+            if [[ "$WORKED" == true ]]; then echo "The newest Bloodshot works with Video Studio: the app's checks and tests pass, and the film engine and a 3D shot build."
+            else echo "The newest Bloodshot does **not** work with Video Studio yet. The end of the attempt is below."; fi
+            echo
+            echo "- [The attempt]($RUN). Its artifact \`update\` holds the change as \`change.patch\`."
+            echo "- To do the same on a Mac: \`./tools/update-bloodshot.sh ../bloodshot\`"
+            echo
+            echo '```'
+            sed 's/```/` ` `/g' result/end.txt
+            echo '```'
+          } > body.md
+          old=$(gh issue list --state open --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [[ -n "$old" ]]; then gh issue edit "$old" --body-file body.md; else gh issue create --title "$title" --body-file body.md; fi

@@ -170,7 +170,7 @@ fn line_wave_view(a: App, mut v: ui.View<Msg>, file: str, at: f64, w: f64, h: f6
     v.decorative()
 }
 fn line_ruler(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let w = line_width(a)
     let step: f64 = 60.0
     for s in [30.0f64, 10.0, 5.0, 2.0, 1.0, 0.5, 0.2, 0.1] { if s * a.line.pps >= 52.0 { step = s } }
@@ -200,7 +200,7 @@ fn line_ruler(a: App, mut v: ui.View<Msg>) {
     }
 }
 fn line_scene_view(a: App, mut v: ui.View<Msg>, i: u64) {
-    let k = look()
+    let k = a.look.clone()
     let s = a.line.scenes[i]
     let (top, tall) = line_row(a, 1)
     let (x, w, cut) = line_cut(a, s.start, s.end)
@@ -208,7 +208,7 @@ fn line_scene_view(a: App, mut v: ui.View<Msg>, i: u64) {
     let mine = a.scene == s.id && a.line.sel.is_empty()
     let over = a.line.hover == "scene/${s.id}/$i"
     let lifted = a.line.grab.kind == "scene" && a.line.grab.moved && a.line.grab.id == s.id
-    let st = ui.Style { bg: .Some(if mine { k.tint } else if over { k.field } else { k.panel }), border: .Some(if mine { k.accent } else { k.line }), border_w: if mine { 1.5 } else { 1.0 }, radius: 6.0, clip_children: true, opacity: if lifted { 0.45 } else { 1.0 } }
+    let st = ui.Style { bg: .Some(if mine { k.tint } else if over || k.theme is .Dark { k.field } else { k.panel }), border: .Some(if mine { k.accent } else { k.line }), border_w: if mine { 1.5 } else { 1.0 }, radius: 6.0, clip_children: true, opacity: if lifted { 0.45 } else { 1.0 } }
     line_put(mut v, "s-${s.id}", x + 1.0, top, w - 2.0, tall, st) { mut v =>
         let grip = !s.video.is_empty() && cut <= 0.0 && w > 30.0
         v.col("in", ui.Box { w: .Fill, h: .Fill, gap: 1.0, pad: ui.Insets { left: if grip { 14.0 } else { 11.0 }, top: 5.0 } }) { mut v =>
@@ -229,7 +229,7 @@ fn line_scene_view(a: App, mut v: ui.View<Msg>, i: u64) {
 }
 /// The mark between two scenes, which opens the choice of transition.
 fn line_joint_view(a: App, mut v: ui.View<Msg>, i: u64) {
-    let k = look()
+    let k = a.look.clone()
     let s = a.line.scenes[i]
     let x = line_x(a, s.start)
     if !line_joint_fits(a, i) || x < 8.0 || x > line_width(a) - 8.0 { return }
@@ -248,7 +248,7 @@ fn line_joint_view(a: App, mut v: ui.View<Msg>, i: u64) {
     }
 }
 fn line_voice_view(a: App, mut v: ui.View<Msg>, i: u64) {
-    let k = look()
+    let k = a.look.clone()
     let s = a.line.scenes[i]
     if s.voice == "none" { return }
     let (top, tall) = line_row(a, 2)
@@ -270,7 +270,7 @@ fn line_gain(a: App, t: f64) -> f64 {
     g
 }
 fn line_music_view(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let l = a.line
     let (top, tall) = line_row(a, 3)
     if l.music.is_empty() {
@@ -280,7 +280,7 @@ fn line_music_view(a: App, mut v: ui.View<Msg>) {
     let (x, w, cut) = line_cut(a, 0.0, l.dur)
     if w < 2.0 { return }
     let mine = l.sel == "music"
-    line_put(mut v, "music", x, top, w, tall, ui.Style { bg: .Some(if mine { k.tint } else { k.ink.with_alpha(0.07) }), border: .Some(if mine { k.accent } else { ui.Color.clear() }), border_w: 1.0, radius: 5.0, clip_children: true }) { mut v =>
+    line_put(mut v, "music", x, top, w, tall, ui.Style { bg: .Some(if mine { k.tint } else { k.wash(0.07) }), border: .Some(if mine { k.accent } else { ui.Color.clear() }), border_w: 1.0, radius: 5.0, clip_children: true }) { mut v =>
         let lead = cut / l.pps
         line_wave_view(a, mut v, l.music, l.music_from + lead, w, tall, k.soft.with_alpha(0.75), 1.0, |t: f64| -> f64 { line_gain(a, t + lead) })
     }
@@ -290,7 +290,7 @@ fn line_music_view(a: App, mut v: ui.View<Msg>) {
     }
 }
 fn line_sound_view(a: App, mut v: ui.View<Msg>, i: u64) {
-    let k = look()
+    let k = a.look.clone()
     let s = a.line.sounds[i]
     let (top, tall) = line_row(a, 4)
     let (x, w, cut) = line_cut(a, s.at, s.at + line_end_of(a, s) - s.from)
@@ -302,13 +302,13 @@ fn line_sound_view(a: App, mut v: ui.View<Msg>, i: u64) {
     }
 }
 fn line_clip_view(a: App, mut v: ui.View<Msg>, i: u64) {
-    let k = look()
+    let k = a.look.clone()
     let s = a.line.scenes[i]
     if !s.heard { return }
     let (top, tall) = line_row(a, 5)
     let (x, w, cut) = line_cut(a, s.start, s.end)
     if w < 2.0 { return }
-    line_put(mut v, "c-${s.id}", x + 1.0, top, w - 2.0, tall, ui.Style { bg: .Some(k.ink.with_alpha(0.07)), radius: 5.0, clip_children: true }) { mut v =>
+    line_put(mut v, "c-${s.id}", x + 1.0, top, w - 2.0, tall, ui.Style { bg: .Some(k.wash(0.07)), radius: 5.0, clip_children: true }) { mut v =>
         line_wave_view(a, mut v, s.video, s.video_at + cut / a.line.pps, w - 2.0, tall, k.soft.with_alpha(0.6), 0.0, |_t: f64| -> f64 { 1.0 })
     }
 }
@@ -317,37 +317,36 @@ fn line_clip_view(a: App, mut v: ui.View<Msg>, i: u64) {
 fn line_menu_view(a: App, mut v: ui.View<Msg>) {
     if a.line.menu.is_empty() { return }
     let id = a.line.menu.clone()
-    ui.kit.popover(mut v, "menu", true, .Light, ui.kit.PopoverConfig { width: 408.0, max_height: 0.0, pad: 10.0, side: .Bottom, align: if id == "add" { .End } else { .Center }, dismiss_on_outside: false }, act("line.menu", "")) { mut v =>
+    ui.kit.popover(mut v, "menu", true, a.look.theme, ui.kit.PopoverConfig { width: 408.0, max_height: 0.0, pad: 10.0, side: .Bottom, align: if id == "add" { .End } else { .Center }, dismiss_on_outside: false }, act("line.menu", "")) { mut v =>
         if id == "add" {
             v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                head(mut v, "h", "Add a scene")
-                let soft = v.style(line_ink(12.0, ui.FACE_REGULAR, look().soft))
+                head(a.look, mut v, "h", "Add a scene")
+                let soft = v.style(line_ink(12.0, ui.FACE_REGULAR, a.look.soft))
                 v.text_box("w", if line_at(a, a.scene) is .Some(_) { "after ${line_name(a.scene)}" } else { "at the end" }, .Fill, .Fixed { pt: 16.0 }, soft)
-                line_icon(mut v, "x", "xmark", "Close", true, act("line.menu", ""))
+                line_icon(a.look, mut v, "x", "xmark", "Close", true, act("line.menu", ""))
             }
             let all = line_layouts()
             for own in a.line.layouts { all.push((own.clone(), line_name(own))) }
-            for r in 0..(all.len() + 2) / 3 { v.row_ix(r, ui.Box { gap: 6.0 }) { mut v => for c in 0..3 { if r * 3 + c >= all.len() { v.spacer("e$c", .Fill, .Fixed { pt: 1.0 }); continue }; ui.kit.button(mut v, "b$c", all[r * 3 + c].1, ui.kit.ButtonStyle { size: .Sm, fill: true }, .Light, act("line.add", all[r * 3 + c].0)) } } }
+            for r in 0..(all.len() + 2) / 3 { v.row_ix(r, ui.Box { gap: 6.0 }) { mut v => for c in 0..3 { if r * 3 + c >= all.len() { v.spacer("e$c", .Fill, .Fixed { pt: 1.0 }); continue }; ui.kit.button(mut v, "b$c", all[r * 3 + c].1, ui.kit.ButtonStyle { size: .Sm, fill: true }, a.look.theme, act("line.add", all[r * 3 + c].0)) } } }
             return
         }
         let Some(i) = line_at(a, id) else { return }
         let s = a.line.scenes[i]
-        v.row("ways", ui.Box { gap: 5.0 }) { mut v => for w in line_ways() { ui.kit.button(mut v, w.0, w.1, ui.kit.ButtonStyle { kind: if s.way == w.0 { .Primary } else { .Secondary }, size: .Sm, fill: true }, .Light, Msg.Text { path: "scenes/$id/transition", v: w.0.clone() }) } }
+        v.row("ways", ui.Box { gap: 5.0 }) { mut v => for w in line_ways() { ui.kit.button(mut v, w.0, w.1, ui.kit.ButtonStyle { kind: if s.way == w.0 { .Primary } else { .Secondary }, size: .Sm, fill: true }, a.look.theme, Msg.Text { path: "scenes/$id/transition", v: w.0.clone() }) } }
         v.row("more", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            if s.way == "cut" { small(mut v, "cut", "The picture changes at once.") } else {
+            if s.way == "cut" { small(a.look, mut v, "cut", "The picture changes at once.") } else {
                 let (path, long) = ("scenes/$id/transitionLen", a.doc.num("scenes/$id/transitionLen", 0.45))
-                small(mut v, "l", "Takes")
-                ui.kit.slider(mut v, "len", "How long it takes", long.to_f32(), ui.kit.SliderSpec { min: 0.1, max: 1.5, step: 0.05, width: 150.0 }, .Light, |x: f32| -> Msg { Msg.Num { path: path.clone(), v: line_ms(x.to_f64()) } })
-                plain(mut v, "v", line_secs(long))
+                small(a.look, mut v, "l", "Takes")
+                ui.kit.slider(mut v, "len", "How long it takes", long.to_f32(), ui.kit.SliderSpec { min: 0.1, max: 1.5, step: 0.05, width: 150.0 }, a.look.theme, |x: f32| -> Msg { Msg.Num { path: path.clone(), v: line_ms(x.to_f64()) } })
+                plain(a.look, mut v, "v", line_secs(long))
             }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            push_button(mut v, "all", "Use for all", .Ghost, act("line.same", s.way))
-            line_icon(mut v, "x", "xmark", "Close", true, act("line.menu", ""))
+            push_button(a.look, mut v, "all", "Use for all", .Ghost, act("line.same", s.way))
+            line_icon(a.look, mut v, "x", "xmark", "Close", true, act("line.menu", ""))
         }
     }
 }
-fn line_icon(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, msg: Msg) {
-    let k = look()
+fn line_icon(k: Look, mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, msg: Msg) {
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if on { k.line } else { ui.Color.clear() }), radius: 6.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
     v.stack(key, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
         v.button_box("b", label, .Fill, .Fill, st, if on { msg.clone() } else { Msg.None })
@@ -356,7 +355,7 @@ fn line_icon(mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, m
 }
 /// Draws this part. Never changes the app.
 pub fn view_line(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let l = a.line
     let some = l.scenes.len() > 0
     v.row("tools", ui.Box { w: .Fill, h: .Fixed { pt: LINE_BAR }, align: .Center, gap: 4.0, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
@@ -368,17 +367,17 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
         v.row("name", ui.Box { w: .Fixed { pt: room }, align: .Center, gap: 6.0 }) { mut v =>
             let s = v.style(line_ink(13.0, ui.FACE_MEDIUM, k.ink))
             v.text_box("what", what, .Hug, .Fixed { pt: 18.0 }, s)
-            if !more.is_empty() { small(mut v, "in", more) }
+            if !more.is_empty() { small(a.look, mut v, "in", more) }
         }
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-        push_button(mut v, "add", "Add scene", .Secondary, act("line.menu", if l.menu == "add" { "" } else { "add" }))
-        line_icon(mut v, "split", "scissors", "Split at the playhead", some, act("line.split", ""))
-        line_icon(mut v, "dup", "plus.square.on.square", "Duplicate", some, act("line.duplicate", ""))
-        line_icon(mut v, "del", "trash", "Delete", some, act("line.delete", ""))
+        push_button(a.look, mut v, "add", "Add scene", .Secondary, act("line.menu", if l.menu == "add" { "" } else { "add" }))
+        line_icon(a.look, mut v, "split", "scissors", "Split at the playhead", some, act("line.split", ""))
+        line_icon(a.look, mut v, "dup", "plus.square.on.square", "Duplicate", some, act("line.duplicate", ""))
+        line_icon(a.look, mut v, "del", "trash", "Delete", some, act("line.delete", ""))
         v.spacer("s2", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
-        line_icon(mut v, "out", "minus.magnifyingglass", "Zoom out", l.zoom > 0.0, act("line.zoom", "0.667"))
-        line_icon(mut v, "in", "plus.magnifyingglass", "Zoom in", some, act("line.zoom", "1.5"))
-        push_button(mut v, "fit", "Fit", .Ghost, act("line.zoom", "0"))
+        line_icon(a.look, mut v, "out", "minus.magnifyingglass", "Zoom out", l.zoom > 0.0, act("line.zoom", "0.667"))
+        line_icon(a.look, mut v, "in", "plus.magnifyingglass", "Zoom in", some, act("line.zoom", "1.5"))
+        push_button(a.look, mut v, "fit", "Fit", .Ghost, act("line.zoom", "0"))
     }
     if !a.in_term && !a.covered() {
         v.key(.Space, ui.Mods {}, act("app.play", ""))
@@ -401,8 +400,8 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
     v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         if !some {
             v.col("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
-                plain(mut v, "t", "Add the first scene here, or ask Claude for a draft.")
-                push_button(mut v, "b", "Add scene", .Secondary, act("line.menu", "add"))
+                plain(a.look, mut v, "t", "Add the first scene here, or ask Claude for a draft.")
+                push_button(a.look, mut v, "b", "Add scene", .Secondary, act("line.menu", "add"))
             }
             line_menu_view(a, mut v)
             return
@@ -411,13 +410,13 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
             v.stack("names", ui.Box { w: .Fixed { pt: LINE_GUT }, h: .Fill }) { mut v =>
                 for (i, name) in [(1u64, "Scenes"), (2u64, "Voice"), (3u64, "Music"), (4u64, "Effects"), (5u64, "Video sound")] {
                     let (y, h) = line_row(a, i)
-                    line_put(mut v, name, 0.0, y, LINE_GUT.to_f64(), h, ui.Style {}) { mut v => v.row("r", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => small(mut v, "t", name) } }
+                    line_put(mut v, name, 0.0, y, LINE_GUT.to_f64(), h, ui.Style {}) { mut v => v.row("r", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 10.0 } }) { mut v => small(a.look, mut v, "t", name) } }
                 }
             }
             let clip = v.style(ui.Style { clip_children: true })
             v.stack("area", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
                 let w = line_width(a)
-                for i in 1..6 { let (y, h) = line_row(a, i); line_put(mut v, "bg$i", 0.0, y, w, h, ui.Style { bg: .Some(k.ink.with_alpha(0.03)), radius: 5.0 }) { mut v => let _ = v } }
+                for i in 1..6 { let (y, h) = line_row(a, i); line_put(mut v, "bg$i", 0.0, y, w, h, ui.Style { bg: .Some(k.wash(0.03)), radius: 5.0 }) { mut v => let _ = v } }
                 line_ruler(a, mut v)
                 for i in 0..l.scenes.len() { line_scene_view(a, mut v, i); line_voice_view(a, mut v, i); line_clip_view(a, mut v, i) }
                 for i in 1..l.scenes.len() { line_joint_view(a, mut v, i) }
@@ -787,7 +786,7 @@ fn line_divide(say: str, before: u64, all: u64) -> (str, str) {
     let ws = fk_words(say)
     let n = if ws.len() == all || all == 0 { before } else { (before * ws.len() + all / 2) / all }
     let (one, two) = ("", "")
-    for i in 0..ws.len() { if i < n { one.push(if i > 0 { " ${ws[i]}" } else { ws[i] }) } else { two.push(if i > n { " ${ws[i]}" } else { ws[i] }) } }
+    for i in 0..ws.len() { if i < n { one.push(if i > 0 { " ${ws[i]}" } else { ws[i].clone() }) } else { two.push(if i > n { " ${ws[i]}" } else { ws[i].clone() }) } }
     (one, two)
 }
 /// Makes two scenes of the one at the playhead. When the cut falls inside the spoken line, the words and the recording

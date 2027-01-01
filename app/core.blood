@@ -148,6 +148,11 @@ pub struct App {
     todo: Vec<Msg> = []
     /// Draw again even when nothing else changed.
     dirty: bool = true
+    look: Look = look(false)
+    /// The chosen appearance: `auto`, `light` or `dark`. `look_new` is set until the window has it too.
+    look_pick: str = "auto", look_new: bool = false
+    /// The Mac's own settings file as it was when the Mac was last asked, and when to look at it again.
+    look_seen: i64 = -1, look_due: u64 = 0
     pane: ui.terminal.PaneState, in_term: bool = false
     home: Home = Home {}, film: FilmState = FilmState {}, stage: Stage = Stage {}, line: Line = Line {}, side: Side = Side {}
     sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}
@@ -161,20 +166,62 @@ pub fn App.of_key(a: App, field: str) -> str { if a.key == "captions" { "caption
 
 // ---------- the look
 
-pub struct Look { chrome: ui.Color, panel: ui.Color, field: ui.Color, line: ui.Color, ink: ui.Color, soft: ui.Color, stage: ui.Color, accent: ui.Color, tint: ui.Color, good: ui.Color, bad: ui.Color, dark: ui.Color }
+/// Every colour of the interface. `dark` is the ground of the terminal, which is dark in both.
+pub struct Look { theme: ui.tokens.Theme, chrome: ui.Color, panel: ui.Color, field: ui.Color, line: ui.Color, ink: ui.Color, soft: ui.Color, stage: ui.Color, accent: ui.Color, tint: ui.Color, good: ui.Color, bad: ui.Color, dark: ui.Color }
 pub fn rgb(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
-pub fn look() -> Look {
-    Look { chrome: rgb(0xe9ebe8u32), panel: rgb(0xf6f7f5u32), field: rgb(0xffffffu32), line: rgb(0xd3d7d1u32), ink: rgb(0x1c201du32), soft: rgb(0x59605au32), stage: rgb(0xd9dcd7u32), accent: rgb(0xc8391au32), tint: rgb(0xf7e3ddu32), good: rgb(0x2f7d4fu32), bad: rgb(0xb3261eu32), dark: rgb(0x16181du32) }
+pub fn look(dark: bool) -> Look {
+    // Close to the reds and greys of the library that draws the buttons, so both look like one.
+    if dark { return Look { theme: .Dark, chrome: rgb(0x0e0f0fu32), panel: rgb(0x141515u32), field: rgb(0x1f2221u32), line: rgb(0x363a38u32), ink: rgb(0xececeau32), soft: rgb(0xa8aeaau32), stage: rgb(0x080909u32), accent: rgb(0xf87171u32), tint: rgb(0x43201fu32), good: rgb(0x74c793u32), bad: rgb(0xff9388u32), dark: rgb(0x0f1116u32) } }
+    Look { theme: .Light, chrome: rgb(0xe9ebe8u32), panel: rgb(0xf6f7f5u32), field: rgb(0xffffffu32), line: rgb(0xd3d7d1u32), ink: rgb(0x1c201du32), soft: rgb(0x59605au32), stage: rgb(0xd9dcd7u32), accent: rgb(0xc81e1eu32), tint: rgb(0xfae3e1u32), good: rgb(0x28704au32), bad: rgb(0xb3261eu32), dark: rgb(0x0f1116u32) }
 }
-pub fn small(mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(look().soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
-pub fn plain(mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(look().ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
-pub fn head(mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(look().ink), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }); v.text(key, text, s) }
-pub fn push_button(mut v: ui.View<Msg>, key: str, label: str, kind: ui.kit.ButtonKind, msg: Msg) { ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind, size: .Sm }, .Light, msg.clone()) }
+/// A thin layer of ink over the ground. Light on dark shows far more than dark on light, so it gets less there.
+fn Look.wash(k: Look, part: f32) -> ui.Color { k.ink.with_alpha(if k.theme is .Dark { part * 0.3 } else { part }) }
+/// Where the choice is kept.
+fn look_file() -> str needs { std.sys.Env } { "${engines_dir()}/../appearance" }
+/// True when the Mac itself is set to dark.
+fn mac_is_dark() -> bool needs { std.sys.Process } { ask_tool("/usr/bin/defaults", ["read", "-g", "AppleInterfaceStyle"], "", [], 3).text.trim() == "Dark" }
+fn App.wear(mut a: App, dark: bool) {
+    if dark == (a.look.theme is .Dark) { return }
+    a.look = look(dark)
+    a.look_new = true
+    a.dirty = true
+}
+/// Reads the choice and puts it on. VS_LOOK is for pictures of the interface.
+fn start_look(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let said = if std.sys.Env.var("VS_LOOK") is .Some(x) { x.clone() } else { home_read(look_file()).trim().clone() }
+    a.look_pick = if said == "light" || said == "dark" { said } else { "auto" }
+    a.look_seen = -1
+    a.look_due = 0
+    tick_look(mut a)
+}
+/// Follows the Mac. Its settings file changes when the Mac turns light or dark, which costs nothing to see.
+fn tick_look(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if a.look_pick != "auto" { a.wear(a.look_pick == "dark"); return }
+    if a.now < a.look_due { return }
+    a.look_due = a.now + 1000000000
+    let at = home_stamp("${std.sys.home_dir() ?? ""}/Library/Preferences/.GlobalPreferences.plist")
+    if at == a.look_seen { return }
+    a.look_seen = at
+    a.wear(mac_is_dark())
+}
+pub fn pick_look(mut a: App, to: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let kept = try { std.sys.Fs.write_atomic(look_file(), std.bytes.of_str(to).view_of())?; true } catch { _ => false }
+    if !kept { a.warn("The choice could not be saved. It holds until the app closes.") }
+    a.look_pick = to.clone()
+    a.look_seen = -1
+    a.look_due = 0
+    a.dirty = true
+    tick_look(mut a)
+}
+pub fn small(k: Look, mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
+pub fn plain(k: Look, mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
+pub fn head(k: Look, mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }); v.text(key, text, s) }
+pub fn push_button(k: Look, mut v: ui.View<Msg>, key: str, label: str, kind: ui.kit.ButtonKind, msg: Msg) { ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind, size: .Sm }, k.theme, msg.clone()) }
 /// A labelled text box tied to the document.
 pub fn text_row(a: App, mut v: ui.View<Msg>, path: str, label: str) {
     v.col(path, ui.Box { gap: 4.0 }) { mut v =>
-        small(mut v, "l", label)
-        let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, color: .Some(look().ink), pad: ui.Insets.xy(9.0, 0.0) })
+        small(a.look, mut v, "l", label)
+        let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
         v.field("f", label, a.doc.text(path), ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
     }
 }
@@ -183,18 +230,18 @@ pub fn num_row(a: App, mut v: ui.View<Msg>, path: str, label: str, min: f64, max
     let now = a.doc.num(path, other)
     v.col(path, ui.Box { gap: 2.0 }) { mut v =>
         v.row("h", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, gap: 6.0 }) { mut v =>
-            small(mut v, "l", label)
+            small(a.look, mut v, "l", label)
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             let digits = if step >= 1.0 { "${(now + if now < 0.0 { -0.5 } else { 0.5 }).to_i64()}" } else { let c = (now * 100.0 + if now < 0.0 { -0.5 } else { 0.5 }).to_i64(); let m = if c < 0 { -c } else { c }; "${if c < 0 { "-" } else { "" }}${m / 100}.${if m % 100 < 10 { "0" } else { "" }}${m % 100}" }
-            plain(mut v, "v", "$digits$unit")
-            if now != other { push_button(mut v, "r", "Reset", .Ghost, act("doc.drop", path)) }
+            plain(a.look, mut v, "v", "$digits$unit")
+            if now != other { push_button(a.look, mut v, "r", "Reset", .Ghost, act("doc.drop", path)) }
         }
-        ui.kit.slider(mut v, "s", label, now.to_f32(), ui.kit.SliderSpec { min: min.to_f32(), max: max.to_f32(), step: step.to_f32(), width: a.left_w - 44.0 }, .Light, |x: f32| -> Msg { Msg.Num { path: path.clone(), v: x.to_f64() } })
+        ui.kit.slider(mut v, "s", label, now.to_f32(), ui.kit.SliderSpec { min: min.to_f32(), max: max.to_f32(), step: step.to_f32(), width: a.left_w - 44.0 }, a.look.theme, |x: f32| -> Msg { Msg.Num { path: path.clone(), v: x.to_f64() } })
     }
 }
 pub fn flag_row(a: App, mut v: ui.View<Msg>, path: str, label: str, other: bool) {
     let on = a.doc.flag(path, other)
-    ui.kit.switch(mut v, path, label, on, Msg.Flag { path: path.clone(), on: !on }, .Light)
+    ui.kit.switch(mut v, path, label, on, Msg.Flag { path: path.clone(), on: !on }, a.look.theme)
 }
 /// One of a few choices, stored as text.
 pub fn pick_row(a: App, mut v: ui.View<Msg>, path: str, label: str, names: [str], values: [str], other: str) {
@@ -202,7 +249,7 @@ pub fn pick_row(a: App, mut v: ui.View<Msg>, path: str, label: str, names: [str]
     let at: u64 = 0
     for i in 0..values.len { if values[i] == now { at = i } }
     v.col(path, ui.Box { gap: 4.0 }) { mut v =>
-        small(mut v, "l", label)
-        ui.kit.segments(mut v, "s", names, at, a.left_w - 44.0, .Light, |i: u64| -> Msg { Msg.Text { path: path.clone(), v: values[i].clone() } })
+        small(a.look, mut v, "l", label)
+        ui.kit.segments(mut v, "s", names, at, a.left_w - 44.0, a.look.theme, |i: u64| -> Msg { Msg.Text { path: path.clone(), v: values[i].clone() } })
     }
 }

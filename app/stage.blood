@@ -185,7 +185,7 @@ fn sg_picture(a: App, g: StageView, mut v: ui.View<Msg>) {
     v.canvas("marks", ui.Size { w: g.w, h: g.h }) { mut c, _t => sg_marks(a, g, mut c) }
 }
 fn sg_marks(a: App, g: StageView, mut c: ui.canvas.Ctx) {
-    let k = look()
+    let k = a.look.clone()
     let white = rgb(0xffffffu32)
     let (w, h) = (a.film.w.to_f32() * g.k, a.film.h.to_f32() * g.k)
     if a.stage.phone {
@@ -257,23 +257,23 @@ fn sg_input(a: App, e: ui.InputEvent) -> ui.Reply<Msg> {
 fn App.stage_hidden(a: App) -> bool { a.doc.flag(a.of_key("hidden"), false) }
 fn App.stage_touched(a: App) -> bool { a.key == "captions" && (a.doc.has("captions/place/captions") || a.doc.has("captions/fx/captions")) || a.key != "captions" && (a.doc.has("scenes/${a.scene}/place/${a.key}") || a.doc.has("scenes/${a.scene}/fx/${a.key}")) }
 fn App.stage_is_text(a: App) -> bool { if a.stage_seen() is .Some(s) { s.kind == "text" } else { a.key.starts_with("text.") || a.key.starts_with("items.") || a.key == "captions" } }
-fn sg_panel(mut v: ui.View<Msg>) -> ui.StyleId { let k = look(); v.style(ui.Style { bg: .Some(k.panel), border: .Some(k.line), border_w: 1.0, radius: 10.0 }) }
+fn sg_panel(k: Look, mut v: ui.View<Msg>) -> ui.StyleId { let k = k; v.style(ui.Style { bg: .Some(k.panel), border: .Some(k.line), border_w: 1.0, radius: 10.0 }) }
 /// Beside the picture, level with the element.
 fn sg_card(a: App, g: StageView, mut v: ui.View<Msg>) {
     let tall: f32 = if a.stage_is_text() { 262.0 } else { 196.0 }
     let y: f32 = if a.stage_seen() is .Some(s) { if s.full { 12.0 } else { g.rect(s).y } } else { g.y + a.stage.last_y.to_f32() * g.k }
     let top = std.num.max<f32>(std.num.min<f32>(y, g.h - tall - 8.0), 8.0)
     v.col("card_at", sg_at(g.w - SG_CARD - 10.0, top)) { mut v =>
-        let st = sg_panel(mut v)
+        let st = sg_panel(a.look, mut v)
         v.col("card", ui.Box { w: .Fixed { pt: SG_CARD }, gap: 8.0, pad: ui.Insets.all(12.0), style: st }) { mut v =>
-            head(mut v, "name", element_name(a.key))
+            head(a.look, mut v, "name", element_name(a.key))
             sg_state(a, mut v)
             sg_size(a, mut v, SG_CARD - 24.0)
-            if a.stage_is_text() { small(mut v, "cl", "Colour"); sg_colours(a, mut v) }
+            if a.stage_is_text() { small(a.look, mut v, "cl", "Colour"); sg_colours(a, mut v) }
             sg_shot(a, mut v)
             v.row("r1", ui.Box { gap: 6.0 }) { mut v => sg_hide(a, mut v); sg_reset(a, mut v) }
-            push_button(mut v, "ask", "Ask Claude", .Secondary, act("stage.ask", ""))
-            push_button(mut v, "code", "Show code", .Secondary, act("stage.code", ""))
+            push_button(a.look, mut v, "ask", "Ask Claude", .Secondary, act("stage.ask", ""))
+            push_button(a.look, mut v, "code", "Show code", .Secondary, act("stage.code", ""))
         }
     }
 }
@@ -281,41 +281,41 @@ fn sg_card(a: App, g: StageView, mut v: ui.View<Msg>) {
 /// on the left, so nothing overlaps.
 fn sg_strip(a: App, g: StageView, mut v: ui.View<Msg>) {
     v.col("strip_at", sg_at(8.0, g.h - SG_STRIP + 2.0)) { mut v =>
-        let st = sg_panel(mut v)
+        let st = sg_panel(a.look, mut v)
         v.row("strip", ui.Box { w: .Fixed { pt: g.w - 16.0 }, h: .Fixed { pt: SG_STRIP - 6.0 }, gap: 8.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: st }) { mut v =>
-            head(mut v, "name", element_name(a.key))
+            head(a.look, mut v, "name", element_name(a.key))
             if a.stage_seen() is .None { sg_state(a, mut v) } else if g.w >= 600.0 { sg_size_line(a, mut v) }
             if g.w >= 760.0 && a.stage_is_text() { sg_colours(a, mut v) }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             sg_shot(a, mut v); sg_hide(a, mut v); sg_reset(a, mut v)
-            push_button(mut v, "code", "Show code", .Secondary, act("stage.code", ""))
-            push_button(mut v, "ask", "Ask Claude", .Secondary, act("stage.ask", ""))
+            push_button(a.look, mut v, "code", "Show code", .Secondary, act("stage.code", ""))
+            push_button(a.look, mut v, "ask", "Ask Claude", .Secondary, act("stage.ask", ""))
         }
     }
 }
 fn sg_state(a: App, mut v: ui.View<Msg>) {
-    if a.stage_hidden() { small(mut v, "state", "Hidden in the video"); return }
-    if a.stage_seen() is .None { small(mut v, "state", "Not on screen just now") }
+    if a.stage_hidden() { small(a.look, mut v, "state", "Hidden in the video"); return }
+    if a.stage_seen() is .None { small(a.look, mut v, "state", "Not on screen just now") }
 }
 fn sg_slide(a: App, mut v: ui.View<Msg>, width: f32) {
     let full = a.stage_is_full()
     let now = a.doc.num(a.stage_place("s"), 1.0)
-    ui.kit.slider(mut v, "s", if full { "Zoom" } else { "Size" }, now.to_f32(), ui.kit.SliderSpec { min: if full { 1.0 } else { 0.2 }, max: if full { 4.0 } else { 3.0 }, step: 0.01, width }, .Light, |x: f32| -> Msg { act("stage.size", "$x") })
+    ui.kit.slider(mut v, "s", if full { "Zoom" } else { "Size" }, now.to_f32(), ui.kit.SliderSpec { min: if full { 1.0 } else { 0.2 }, max: if full { 4.0 } else { 3.0 }, step: 0.01, width }, a.look.theme, |x: f32| -> Msg { act("stage.size", "$x") })
 }
 fn sg_percent(a: App) -> str { "${(a.doc.num(a.stage_place("s"), 1.0) * 100.0 + 0.5).to_i64()}%" }
 fn sg_size_line(a: App, mut v: ui.View<Msg>) {
     v.row("size", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-        small(mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
+        small(a.look, mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
         sg_slide(a, mut v, 110.0)
-        v.col("vw", ui.Box { w: .Fixed { pt: 36.0 } }) { mut v => small(mut v, "v", sg_percent(a)) }
+        v.col("vw", ui.Box { w: .Fixed { pt: 36.0 } }) { mut v => small(a.look, mut v, "v", sg_percent(a)) }
     }
 }
 fn sg_size(a: App, mut v: ui.View<Msg>, width: f32) {
     v.col("size", ui.Box { w: .Fixed { pt: width }, gap: 2.0 }) { mut v =>
         v.row("h", ui.Box { align: .Center }) { mut v =>
-            small(mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
+            small(a.look, mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            small(mut v, "v", sg_percent(a))
+            small(a.look, mut v, "v", sg_percent(a))
         }
         sg_slide(a, mut v, width)
     }
@@ -332,7 +332,7 @@ fn sg_hex(s: str) -> Option<ui.Color> {
 }
 /// The brand's colours, white and black. Any other colour is in the element's panel on the left.
 fn sg_colours(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let path = a.of_key("color")
     let now = a.doc.text(path)
     let all: Vec<(str, str)> = []
@@ -354,30 +354,30 @@ fn sg_colours(a: App, mut v: ui.View<Msg>) {
         }
     }
 }
-fn sg_hide(a: App, mut v: ui.View<Msg>) { push_button(mut v, "hide", if a.stage_hidden() { "Show" } else { "Hide" }, .Secondary, act("stage.hide", "")) }
-fn sg_shot(a: App, mut v: ui.View<Msg>) { if a.key == "media" && !a.side.shot.is_empty() { push_button(mut v, "shot", "Edit in 3D", .Primary, act("look3.open", "")) } }
-fn sg_reset(a: App, mut v: ui.View<Msg>) { if a.stage_touched() { push_button(mut v, "reset", "Reset", .Secondary, act("stage.reset", "")) } }
+fn sg_hide(a: App, mut v: ui.View<Msg>) { push_button(a.look, mut v, "hide", if a.stage_hidden() { "Show" } else { "Hide" }, .Secondary, act("stage.hide", "")) }
+fn sg_shot(a: App, mut v: ui.View<Msg>) { if a.key == "media" && !a.side.shot.is_empty() { push_button(a.look, mut v, "shot", "Edit in 3D", .Primary, act("look3.open", "")) } }
+fn sg_reset(a: App, mut v: ui.View<Msg>) { if a.stage_touched() { push_button(a.look, mut v, "reset", "Reset", .Secondary, act("stage.reset", "")) } }
 
 /// The box that says what the AI tool should change.
 fn sg_ask(a: App, g: StageView, mut v: ui.View<Msg>) {
     let w = std.num.min<f32>(380.0, g.w - 24.0)
     v.col("ask_at", sg_at((g.w - w) * 0.5, g.h - 126.0)) { mut v =>
-        let st = sg_panel(mut v)
+        let st = sg_panel(a.look, mut v)
         v.col("ask", ui.Box { w: .Fixed { pt: w }, gap: 8.0, pad: ui.Insets.all(12.0), style: st }) { mut v =>
-            head(mut v, "t", if a.key.is_empty() { "What should change in this scene?" } else { "What should change about the ${element_name(a.key).lower()}?" })
-            sg_input_box(mut v, "want", "For example, make it shorter and punchier", a.stage.want, |move s: str| -> Msg { act("stage.want", s) })
+            head(a.look, mut v, "t", if a.key.is_empty() { "What should change in this scene?" } else { "What should change about the ${element_name(a.key).lower()}?" })
+            sg_input_box(a.look, mut v, "want", "For example, make it shorter and punchier", a.stage.want, |move s: str| -> Msg { act("stage.want", s) })
             v.row("b", ui.Box { gap: 8.0, align: .Center }) { mut v =>
                 v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-                push_button(mut v, "no", "Cancel", .Ghost, act("stage.close", ""))
-                push_button(mut v, "yes", "Send to Claude", .Primary, act("stage.send", ""))
+                push_button(a.look, mut v, "no", "Cancel", .Ghost, act("stage.close", ""))
+                push_button(a.look, mut v, "yes", "Send to Claude", .Primary, act("stage.send", ""))
             }
         }
         v.key(.Enter, ui.Mods {}, act("stage.send", ""))
         v.key(.Escape, ui.Mods {}, act("stage.close", ""))
     }
 }
-fn sg_input_box(mut v: ui.View<Msg>, key: str, label: str, value: str, send: |move str| -> Msg) {
-    let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().accent), border_w: 1.5, radius: 6.0, color: .Some(if value.is_empty() { look().soft } else { look().ink }), pad: ui.Insets.xy(9.0, 0.0) })
+fn sg_input_box(k: Look, mut v: ui.View<Msg>, key: str, label: str, value: str, send: |move str| -> Msg) {
+    let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.accent), border_w: 1.5, radius: 6.0, color: .Some(if value.is_empty() { k.soft } else { k.ink }), pad: ui.Insets.xy(9.0, 0.0) })
     v.field(key, label, value, ui.FieldSpec { h: .Fixed { pt: 32.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, send)
 }
 /// The box that typing should go to, when one is open on the picture.
@@ -395,7 +395,7 @@ fn sg_write(a: App, g: StageView, mut v: ui.View<Msg>) {
     let y = if r.y + r.h + 44.0 < g.h { r.y + r.h + 8.0 } else { r.y - 40.0 }
     v.col("write_at", sg_at(x, std.num.clamp<f32>(y, 4.0, g.h - 36.0))) { mut v =>
         v.col("write", ui.Box { w: .Fixed { pt: w } }) { mut v =>
-            sg_input_box(mut v, "words", element_name(a.key), a.doc.text(path), |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
+            sg_input_box(a.look, mut v, "words", element_name(a.key), a.doc.text(path), |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
         }
         v.key(.Enter, ui.Mods {}, act("stage.close", ""))
         v.key(.Escape, ui.Mods {}, act("stage.close", ""))
@@ -405,7 +405,7 @@ fn sg_write(a: App, g: StageView, mut v: ui.View<Msg>) {
 // ---------- messages over the picture, and the row under it
 
 fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     if !a.film.has_pic {
         let (big, more) = if !a.film.error.is_empty() { ("The picture could not be made", a.film.error.clone()) }
             else if a.doc.count("scenes") == 0 { ("No scenes yet", "Tell Claude on the right what the video is about, or add a scene in the timeline below.") }
@@ -415,7 +415,7 @@ fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
             v.text("big", big, t)
             let m = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(13.0, ui.FACE_REGULAR), text_align: .Some(ui.TextAlign.Center) })
             v.text_box("more", more, .Fixed { pt: std.num.min<f32>(g.w - 80.0, 420.0) }, .Hug, m)
-            if !a.film.error.is_empty() { push_button(mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
+            if !a.film.error.is_empty() { push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
         }
         return
     }
@@ -429,23 +429,23 @@ fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
             let m = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
             v.text_box("t", text, .Fill, .Hug, m)
             // An old video has its own way over, which asks Claude only for what the app cannot do itself.
-            if a.home.old is .Some(_) { push_button(mut v, "old", "Move this video", .Secondary, act("home.old", "")) }
-            else { push_button(mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
+            if a.home.old is .Some(_) { push_button(a.look, mut v, "old", "Move this video", .Secondary, act("home.old", "")) }
+            else { push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
         }
     }
 }
 fn sg_tools(a: App, mut v: ui.View<Msg>) {
     v.row("tools", ui.Box { w: .Fill, h: .Fixed { pt: SG_BAR }, align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-        ui.kit.icon_button(mut v, "play", if a.playing { "Pause" } else { "Play" }, if a.playing { "pause.fill" } else { "play.fill" }, .Sm, .Secondary, .Light, act("app.play", ""))
-        plain(mut v, "time", sg_clock(a.t))
-        small(mut v, "of", "of ${sg_clock(a.film.dur)}")
-        if a.film.resting { small(mut v, "rests", "Preview paused while the video is exported") }
-        else if a.film.small { small(mut v, "less", "Less sharp while playing, sharp again when paused") }
+        ui.kit.icon_button(mut v, "play", if a.playing { "Pause" } else { "Play" }, if a.playing { "pause.fill" } else { "play.fill" }, .Sm, .Secondary, a.look.theme, act("app.play", ""))
+        plain(a.look, mut v, "time", sg_clock(a.t))
+        small(a.look, mut v, "of", "of ${sg_clock(a.film.dur)}")
+        if a.film.resting { small(a.look, mut v, "rests", "Preview paused while the video is exported") }
+        else if a.film.small { small(a.look, mut v, "less", "Less sharp while playing, sharp again when paused") }
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-        if sg_hidden_keys(a).len() > 0 { push_button(mut v, "hidden", "Show hidden (${sg_hidden_keys(a).len()})", .Ghost, act("stage.unhide", "")) }
-        if a.key.is_empty() && a.film.has_pic && !a.playing { push_button(mut v, "askscene", "Ask Claude", .Ghost, act("stage.ask", "")) }
-        push_button(mut v, "phone", if a.stage.phone { "Hide phone guides" } else { "Phone guides" }, if a.stage.phone { .Secondary } else { .Ghost }, act("stage.phone", ""))
-        push_button(mut v, "zoom", if a.stage.full { "Fit" } else { "100%" }, .Ghost, act("stage.zoom", ""))
+        if sg_hidden_keys(a).len() > 0 { push_button(a.look, mut v, "hidden", "Show hidden (${sg_hidden_keys(a).len()})", .Ghost, act("stage.unhide", "")) }
+        if a.key.is_empty() && a.film.has_pic && !a.playing { push_button(a.look, mut v, "askscene", "Ask Claude", .Ghost, act("stage.ask", "")) }
+        push_button(a.look, mut v, "phone", if a.stage.phone { "Hide phone guides" } else { "Phone guides" }, if a.stage.phone { .Secondary } else { .Ghost }, act("stage.phone", ""))
+        push_button(a.look, mut v, "zoom", if a.stage.full { "Fit" } else { "100%" }, .Ghost, act("stage.zoom", ""))
     }
 }
 /// The scene on screen: the one the playhead is in, or the picked one when nothing was seen yet.

@@ -23,7 +23,7 @@ concurrency:
 
 env:
   # The version of Bloodshot that engine-src/apply.sh is made for.
-  BLOODSHOT_SHA: ac8069bf77b0170f6466c7a34c805a3b1c2de61f
+  BLOODSHOT_SHA: 3cc86eb95600491312203a07ed86d6d83513bee6
 
 jobs:
   app:
@@ -81,6 +81,7 @@ jobs:
           mkdir -p files/bin
           ./engine-src/apply.sh "$ENGINE"
           ./engine-src/build-engine.sh "$ENGINE" files/bin/film
+          ./tools/check-3d.sh "$ENGINE"
 
       # ffmpeg is built once and then kept. It is built again only when its script changes or GitHub dropped the copy.
       - name: Get the kept ffmpeg

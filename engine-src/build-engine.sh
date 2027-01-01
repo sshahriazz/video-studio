@@ -3,7 +3,8 @@
 # Builds the film engine with the built-in layouts: the app's `bin/film`. OUT is replaced only by a program that works.
 set -eu
 src=${${1:?Bloodshot folder}:a}; out=${${2:?program to write}:a}
-blood=($src/.toolchain/blood*/bin/blood(N))
+# Bloodshot names the compiler it is written for. An older one may still be in the folder.
+pin=$(tr -d "[:space:]" < $src/scripts/BLOOD_SHA); blood=($src/.toolchain/blood*-${pin[1,9]}/bin/blood(N))
 [[ ${#blood} -gt 0 ]] || { print "ERROR Run $src/scripts/bloodshot setup first."; exit 1 }
 export XDG_CACHE_HOME=${XDG_CACHE_HOME:-${src:a:h}/cache}
 cd $src

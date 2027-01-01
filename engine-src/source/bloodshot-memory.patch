@@ -1,5 +1,5 @@
 diff --git a/src/host/capture/capture_post.blood b/src/host/capture/capture_post.blood
-index 77ae333..4a9b09a 100644
+index 39a31e06..e766b8e8 100644
 --- a/src/host/capture/capture_post.blood
 +++ b/src/host/capture/capture_post.blood
 @@ -431,6 +431,7 @@ priv fn capture_scene_gpu_canvas<Rig: Painter>(
@@ -11,12 +11,12 @@ index 77ae333..4a9b09a 100644
  
      let n_layers = stage.layers.len()
 diff --git a/src/host/capture/mip_cache.blood b/src/host/capture/mip_cache.blood
-index 157c3da..5b59beb 100644
+index 88d4005d..bd69b526 100644
 --- a/src/host/capture/mip_cache.blood
 +++ b/src/host/capture/mip_cache.blood
-@@ -12,12 +12,24 @@ namespace bloodshot
- priv const MIP_SLOT_MIN: u32 = 66u32
- priv const MIP_SLOT_MAX: u32 = 256u32
+@@ -15,13 +15,25 @@ priv const MIP_SLOT_MAX: u32 = 256u32
+ /// Upper bound on cached CPU-side uniform 2x mip levels (128 MiB; level 0 stays in `MipSource`).
+ priv const MIP_CPU_BUDGET_BYTES: u64 = 128u64 * 1024u64 * 1024u64
  
 +/// What a film's pictures may hold together, in bytes: their pixels here, and their textures on the card.
 +priv const IMAGE_BUDGET: u64 = 600000000
@@ -29,6 +29,7 @@ index 157c3da..5b59beb 100644
      slot: u32
      width: u32
      height: u32
+     opaque: bool = false
      rgba: Vec<u8>
 +    path: str = ""
 +    on_card: bool = false
@@ -37,18 +38,18 @@ index 157c3da..5b59beb 100644
  }
 +priv fn MipSource.size(s: MipSource) -> u64 { s.width.to_u64() * s.height.to_u64() * 4 }
  
- @derive(Copy)
- priv struct MipEntry {
-@@ -38,6 +50,58 @@ priv struct ImageMipCache {
-     clock: u64 = 0
-     epoch: u64 = 0
+ @overflow(wrap)
+ priv fn is_rgba_opaque(rgba: [u8]) -> bool {
+@@ -73,6 +85,66 @@ priv struct ImageMipCache {
+     builds: u64 = 0
      srgb_lut: Vec<f32> = []
+     lin_lut: Vec<u8> = []
 +    /// Texture slots given back, and a picture that could be read when the film opened and no longer can.
 +    free: Vec<u32> = []
 +    lost: str = ""
 +}
 +priv fn ImageMipCache.held(cache: ImageMipCache) -> u64 {
-+    let n = 0u64
++    let n = cache.level_bytes
 +    for s in cache.sources { n += s.rgba.len() + (if s.on_card { s.size() } else { 0 }) }
 +    for e in cache.entries { n += e.width.to_u64() * e.height.to_u64() * 4 }
 +    n
@@ -92,27 +93,35 @@ index 157c3da..5b59beb 100644
 +    let dec = try { decode_image_rgba(path)? } catch { _ => { cache.lost = path; return false } }
 +    if dec.width != cache.sources[ix].width || dec.height != cache.sources[ix].height { cache.lost = path; return false }
 +    let rgba = move dec.rgba
-+    bleed_clear_rgb(mut rgba, dec.width.to_u64(), dec.height.to_u64(), cache.srgb_lut.view_of())
++    if !cache.sources[ix].opaque { bleed_clear_rgb(mut rgba, dec.width.to_u64(), dec.height.to_u64(), cache.srgb_lut.view_of()) }
 +    cache.sources[ix].rgba = move rgba
++    true
++}
++/// Whether `target` can only be made from the picture itself, and not from a smaller copy that is still here.
++priv fn ImageMipCache.needs_pixels(cache: ImageMipCache, src_ix: u64, target: MipTarget) -> bool {
++    let k = if cache.sources[src_ix].opaque { std.num.min<u32>(target.kx, target.ky) } else { 0u32 }
++    for i in 0..cache.levels.len() {
++        if cache.levels[i].src_slot == cache.sources[src_ix].slot && cache.levels[i].level <= k { return false }
++    }
 +    true
  }
  
  priv fn build_srgb_lut() -> Vec<f32> {
-@@ -356,6 +420,7 @@ priv fn ImageMipCache.acquire_slot(
- ) -> Option<(u32, bool)> needs { ui.WindowHost, Host } {
-     let src_slot = cache.sources[src_ix].slot
+@@ -562,6 +634,7 @@ priv fn ImageMipCache.acquire_slot(
+     let mw = target.width
+     let mh = target.height
      cache.clock += 1
 +    cache.sources[src_ix].last_use = cache.clock
      for i in 0..cache.entries.len() {
          let e = cache.entries[i]
-         if e.src_slot == src_slot && e.width == tw && e.height == th {
-@@ -363,10 +428,14 @@ priv fn ImageMipCache.acquire_slot(
+         if e.src_slot == src_slot && e.width == mw && e.height == mh {
+@@ -569,10 +642,14 @@ priv fn ImageMipCache.acquire_slot(
              return .Some((e.gpu_slot, e.recycled))
          }
      }
 -    let fresh = alloc_mip_slot(mut cache)
-+    if !cache.wake(mut win, target_4x, src_ix) { return .None }
-+    cache.make_room(mut win, target_4x, src_ix, tw.to_u64() * th.to_u64() * 4)
++    if cache.needs_pixels(src_ix, target) && !cache.wake(mut win, target_4x, src_ix) { return .None }
++    cache.make_room(mut win, target_4x, src_ix, mw.to_u64() * mh.to_u64() * 4)
 +    // A slot that was given back counts as recycled, so no kept picture is shown in its place.
 +    let again = cache.free.len() > 0
 +    let fresh = if again { try { Option.Some(cache.free.pop()?) } catch { _ => Option<u32>.None } } else { alloc_mip_slot(mut cache) }
@@ -123,13 +132,21 @@ index 157c3da..5b59beb 100644
          .None => {
              let .Some(vi) = victim_ix else { return .None }
              (cache.entries[vi].gpu_slot, true)
-@@ -407,8 +476,22 @@ priv fn resolve_window_images(
+@@ -612,14 +689,26 @@ priv fn resolve_window_images(
          let .Some(src_ix) = cache.find_source(im.image) else { continue }
          let sw = cache.sources[src_ix].width
          let sh = cache.sources[src_ix].height
 -        let .Some((tw, th)) = target_dims_for(im, sw, sh, scale) else { continue }
--        let .Some((gpu_slot, rec)) = cache.acquire_slot(mut win, target_4x, src_ix, tw, th) else { continue }
-+        let .Some((tw, th)) = target_dims_for(im, sw, sh, scale) else {
+-        let target = if cache.sources[src_ix].opaque {
+-            let .Some(t) = mip_target_for(sw, sh, tw, th) else { continue }
+-            t
+-        } else {
+-            MipTarget { kx: 0u32, ky: 0u32, width: tw, height: th }
++        let target: Option<MipTarget> = match target_dims_for(im, sw, sh, scale) {
++            .None => .None
++            .Some((tw, th)) => if cache.sources[src_ix].opaque { mip_target_for(sw, sh, tw, th) } else { .Some(MipTarget { kx: 0u32, ky: 0u32, width: tw, height: th }) }
++        }
++        let .Some(target) = target else {
 +            cache.clock += 1
 +            cache.sources[src_ix].last_use = cache.clock
 +            cache.sources[src_ix].pass_epoch = cache.epoch
@@ -141,14 +158,15 @@ index 157c3da..5b59beb 100644
 +            }
 +            continue
 +        }
-+        let .Some((gpu_slot, rec)) = cache.acquire_slot(mut win, target_4x, src_ix, tw, th) else {
++        let .Some((gpu_slot, rec)) = cache.acquire_slot(mut win, target_4x, src_ix, target) else {
 +            if cache.lost.is_empty() { cache.lost = cache.sources[src_ix].path.clone() }
 +            continue
-+        }
+         }
+-        let .Some((gpu_slot, rec)) = cache.acquire_slot(mut win, target_4x, src_ix, target) else { continue }
          win.core.fb.images[i] = ui.engine.ImageInst { image: gpu_slot, ..im }
          if rec { any_recycled = true }
      }
-@@ -420,11 +503,11 @@ priv fn resolve_window_images(
+@@ -631,11 +720,11 @@ priv fn resolve_window_images(
  priv fn apply_scene_images(
      mut sh: ui.Window, images: [ImageSpec],
  ) needs { ui.WindowHost, Host } fails { Error } {
@@ -162,8 +180,8 @@ index 157c3da..5b59beb 100644
  ) -> ImageMipCache needs { ui.WindowHost, Host } fails { Error } {
      let cache = ImageMipCache {}
      if images.len == 0 { return cache }
-@@ -443,11 +526,14 @@ priv fn upload_scene_images(
-         if !is_symbol {
+@@ -655,11 +744,14 @@ priv fn upload_scene_images(
+         if !is_symbol && !opaque {
              bleed_clear_rgb(mut rgba, w.to_u64(), h.to_u64(), cache.srgb_lut.view_of())
          }
 -        if !upload_rgba_slot(mut sh, target_4x, spec.slot, rgba.view_of(), w, h) {
@@ -173,14 +191,14 @@ index 157c3da..5b59beb 100644
              fail err(ErrorKind.Host, "failed to upload image '${spec.path}' (${w}x${h}) into slot ${spec.slot}")
          }
          if !cache.is_reserved(spec.slot) { cache.reserved.push(spec.slot) }
--        let src = MipSource { slot: spec.slot, width: w, height: h, rgba: move rgba }
+-        let src = MipSource { slot: spec.slot, width: w, height: h, opaque, rgba: move rgba }
 +        if !is_symbol && cache.held() + rgba.len() > IMAGE_BUDGET / 2 { rgba = [] }
-+        let src = MipSource { slot: spec.slot, width: w, height: h, rgba: move rgba, path: if is_symbol { "" } else { spec.path.clone() }, on_card }
++        let src = MipSource { slot: spec.slot, width: w, height: h, opaque, rgba: move rgba, path: if is_symbol { "" } else { spec.path.clone() }, on_card }
          match cache.find_source(spec.slot) {
              .Some(ix) => { cache.sources[ix] = move src }
              .None => { cache.sources.push(move src) }
 diff --git a/src/mac/pathtrace_oidn_mac.m b/src/mac/pathtrace_oidn_mac.m
-index 030212c..bfcf6a0 100644
+index 14f314ee..45819c79 100644
 --- a/src/mac/pathtrace_oidn_mac.m
 +++ b/src/mac/pathtrace_oidn_mac.m
 @@ -115,6 +115,9 @@ static bool oidn_check_err(const char *what, char *err, size_t cap) {
@@ -194,7 +212,7 @@ index 030212c..bfcf6a0 100644
      const char *msg = NULL;
      int code = g_oidn.getDeviceError(g_oidn.dev, &msg);
 diff --git a/src/mac/video_reader_internal.h b/src/mac/video_reader_internal.h
-index 3730a3a..11aaef7 100644
+index 3730a3ab..11aaef79 100644
 --- a/src/mac/video_reader_internal.h
 +++ b/src/mac/video_reader_internal.h
 @@ -6,7 +6,8 @@
@@ -216,7 +234,7 @@ index 3730a3a..11aaef7 100644
      bool failed;
      bool has_alpha, premultiplied, has_inter, gbr_444, is_png, deep_capable, linear_transfer;
 diff --git a/src/mac/video_reader_mac.m b/src/mac/video_reader_mac.m
-index e54d880..ae3198f 100644
+index e54d8806..ae3198f5 100644
 --- a/src/mac/video_reader_mac.m
 +++ b/src/mac/video_reader_mac.m
 @@ -357,6 +357,67 @@ static BsVideoReader *video_lookup(uint64_t handle, bool retire) {

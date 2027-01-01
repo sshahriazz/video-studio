@@ -49,13 +49,5 @@ __pycache__/
 # Samples taken from a private project. The app works without them.
 /engine-src/examples/
 
-# The earlier Tauri version, kept only on the author's Mac
-/src-tauri/
-/ui/
-/runtime/
-/engine/
-/template/
-/templates.json
-
 # The website's own videos are part of it
 !/site/media/*.mp4

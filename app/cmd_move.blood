@@ -124,16 +124,16 @@ fn old_request(a: App, o: OldFilm, copy: str, left: Vec<str>) -> str {
 fn view_move(a: App, mut v: ui.View<Msg>) {
     let Some(o) = a.home.old.clone() else { return }
     if !a.home.opened { return }
-    over(mut v, "oldfilm", 480.0, "This video is from the old Video Studio", false, act("home.cancel", "")) { mut v =>
+    over(a.look, mut v, "oldfilm", 480.0, "This video is from the old Video Studio", false, act("home.cancel", "")) { mut v =>
         let n = o.layouts.len()
-        wrapped(mut v, "a", "Its words, pictures, voice, music and timing are all here.", 438.0, true)
-        if n > 0 { wrapped(mut v, "b", "${if n == 1 { "One scene design was" } else { "$n scene designs were" }} written for the old app and cannot be shown yet: ${home_join(o.layouts, ", ")}. ${if !o.known.is_empty() { "The new version of them comes with this app." } else if o.asked { "Claude Code was asked to write them for this app, but they are not finished." } else { "Claude Code can write them again for this app. That takes a few minutes in the terminal." }}", 438.0, false) }
-        if o.places > 0 { wrapped(mut v, "c", "${if o.places == 1 { "One thing" } else { "${o.places} things" }} you moved by hand will keep ${if o.places == 1 { "its" } else { "their" }} place.", 438.0, false) }
-        if !o.asked { wrapped(mut v, "d", "A copy of the old files is saved first, in the folder $OLD_FOLDER inside this video.", 438.0, false) }
+        wrapped(a.look, mut v, "a", "Its words, pictures, voice, music and timing are all here.", 438.0, true)
+        if n > 0 { wrapped(a.look, mut v, "b", "${if n == 1 { "One scene design was" } else { "$n scene designs were" }} written for the old app and cannot be shown yet: ${home_join(o.layouts, ", ")}. ${if !o.known.is_empty() { "The new version of them comes with this app." } else if o.asked { "Claude Code was asked to write them for this app, but they are not finished." } else { "Claude Code can write them again for this app. That takes a few minutes in the terminal." }}", 438.0, false) }
+        if o.places > 0 { wrapped(a.look, mut v, "c", "${if o.places == 1 { "One thing" } else { "${o.places} things" }} you moved by hand will keep ${if o.places == 1 { "its" } else { "their" }} place.", 438.0, false) }
+        if !o.asked { wrapped(a.look, mut v, "d", "A copy of the old files is saved first, in the folder $OLD_FOLDER inside this video.", 438.0, false) }
         v.row("acts", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            push_button(mut v, "no", "Not now", .Secondary, act("home.cancel", ""))
-            push_button(mut v, "go", if o.asked { "Ask Claude Code again" } else { "Move this video to the new app" }, .Primary, act("home.move", ""))
+            push_button(a.look, mut v, "no", "Not now", .Secondary, act("home.cancel", ""))
+            push_button(a.look, mut v, "go", if o.asked { "Ask Claude Code again" } else { "Move this video to the new app" }, .Primary, act("home.move", ""))
         }
     }
 }

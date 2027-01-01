@@ -52,6 +52,8 @@ fn l3_source(dir: str, name: str) -> str needs { std.sys.Fs } fails { Trouble } 
 fn l3_engine(res: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let root = "${engines_dir()}/bloodshot"
     if !is_there("$root/scripts/bloodshot") || !is_there("$root/.toolchain") { fail Trouble { why: "3D shots need Bloodshot 3D. Open System and press Install next to it, then try again." } }
+    let old = shot_old()
+    if !old.is_empty() { fail Trouble { why: old } }
     lay_source(res, root)?
     if !l3_read("$root/src/gpu/pathtrace_overrides.h").contains("bs_look_aim") || !l3_read("$root/src/host/commands/session_proto.blood").contains(".bgra") { l3_patch(res, root, L3_PATCH)? }
     if !is_there("$root/src/geometry/sdf/sdf_keep.blood") { l3_patch(res, root, L3_FAST)? }

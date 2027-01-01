@@ -135,24 +135,146 @@ def fill(words, end):
     return [dict(w=w, s=round(s, 3), e=round(max(e, s + 0.05), 3)) for w, s, e in words]
 
 
+def chatterbox(voice):
+    """Chatterbox in the memory the Mac can spare. Its own loader holds every weight twice and ends above 4 GB.
+
+    Only the large speech model goes to the graphics card, in half precision. Everything else stays on the processor and
+    is read straight from its file, which takes no memory of its own. On the graphics card each weight above 10 MB would
+    make PyTorch set aside another gigabyte."""
+    import torch
+    from pathlib import Path
+    from safetensors.torch import load_file
+    light_imports()
+    from chatterbox.models.s3gen import S3Gen
+    from chatterbox.models.t3 import T3
+    from chatterbox.models.tokenizers import EnTokenizer
+    from chatterbox.models.voice_encoder import VoiceEncoder
+    from chatterbox.tts import ChatterboxTTS
+    at = Path(os.environ["EXPRESSIVE_DIR"])
+    with lean():
+        ve, t3, gen = VoiceEncoder(), T3(), S3Gen()
+        ve.load_state_dict(load_file(at / "ve.safetensors"))
+        t3.load_state_dict(load_file(at / "t3_cfg.safetensors"))
+        gen.load_state_dict(load_file(at / "s3gen.safetensors"), strict=False)
+    m = ChatterboxTTS(t3.eval(), gen.eval(), ve.eval(), EnTokenizer(str(at / "tokenizer.json")), "cpu")
+    # A new voice is heard first, while the large model is not there yet.
+    timbre(m, voice)
+    if torch.backends.mps.is_available():
+        big = t3.tfmr
+        for x in big.parameters():  # one at a time; tables such as the positions keep full precision
+            x.requires_grad_(False)
+            x.data = x.data.to("mps", torch.float16)
+        big.to("mps")
+
+        def there(m, a, k):
+            # The attention tables and the layers in between are never read, and without them it is faster.
+            k = {**k, "inputs_embeds": k["inputs_embeds"].to("mps", torch.float16), "output_attentions": False, "output_hidden_states": False}
+            if k.get("past_key_values") is None:
+                k["past_key_values"] = roomy_cache(len(m.layers))
+            return a, k
+
+        def back(m, a, out):
+            out.hidden_states = (out.last_hidden_state.float().cpu(),)
+            return out
+        big.register_forward_pre_hook(there, with_kwargs=True)
+        big.register_forward_hook(back)
+    give_back()
+    return m
+
+
+def roomy_cache(layers):
+    """What the model remembers of the line so far, in tables with room to grow. The usual ones are made anew, a little
+    larger, for every sound, and PyTorch keeps the old ones: a line of ten seconds then takes 14 GB."""
+    import torch
+    from transformers.cache_utils import DynamicCache, DynamicLayer
+
+    class Roomy(DynamicLayer):
+        def update(self, keys, values, *a, **k):
+            if not self.is_initialized:
+                self.lazy_initialization(keys, values)
+                self.room = None
+            n = self.get_seq_length()
+            to = n + keys.shape[-2]
+            if self.room is None or to > self.room[0].shape[-2]:
+                old, size = self.room, (*keys.shape[:-2], to + 256, keys.shape[-1])
+                self.room = [torch.empty(size, dtype=keys.dtype, device=keys.device) for _ in (0, 1)]
+                for new, x in zip(self.room, old or ()):
+                    new[..., :n, :] = x[..., :n, :]
+            for kept, x in zip(self.room, (keys, values)):
+                kept[..., n:to, :] = x
+            self.keys, self.values = (x[..., :to, :] for x in self.room)
+            return self.keys, self.values
+
+    c = DynamicCache()
+    c.layers = [Roomy() for _ in range(layers)]
+    return c
+
+
+def known(voice):
+    from pathlib import Path
+    return Path(os.environ["EXPRESSIVE_DIR"]) / "voices" / f"{voice}-1.pt"
+
+
+def give_back():
+    """Returns memory that is free but still held, by Python, by PyTorch and by the system's own store."""
+    import ctypes, gc, torch
+    gc.collect()
+    if torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+    ctypes.CDLL(None).malloc_zone_pressure_relief(None, ctypes.c_size_t(0))
+
+
+def timbre(m, voice):
+    """What Chatterbox has to know about a voice. Worked out once and kept, so a voice always sounds the same."""
+    import tempfile
+    from chatterbox.tts import Conditionals
+    kept = known(voice)
+    try:
+        m.conds = Conditionals.load(kept)
+        return
+    except Exception:
+        pass
+    ref, _, _ = say_fast("Oh, I love this place! You have to see it for yourself. The water is so clear, the food is amazing, and honestly, I didn't want to come home. Let's plan something fun together, okay?", voice, 1.0)
+    _pipes.clear()
+    give_back()
+    with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+        sf.write(f.name, ref, SR, format="WAV")
+        m.prepare_conditionals(f.name, exaggeration=0.65)
+    kept.parent.mkdir(exist_ok=True)
+    m.conds.save(kept.with_suffix(".new"))
+    kept.with_suffix(".new").replace(kept)
+
+
+def pieces(text, most=300):
+    """Whole sentences together up to `most` letters. Chatterbox stops after 40 seconds, and a long piece takes more memory."""
+    out = [""]
+    for s in re.split(r"(?<=[.!?…])\s+", text.strip()):
+        if out[-1] and len(out[-1]) + len(s) > most:
+            out.append("")
+        out[-1] = f"{out[-1]} {s}".strip()
+    return out
+
+
 def say_expressive(text, voice, seed):
     """Chatterbox performs the line in the timbre of a synthetic Kokoro voice, so nobody's voice is cloned."""
     global _chat
     import torch
+    if _chat and _chat[1] != voice:
+        if known(voice).exists():
+            timbre(_chat[0], voice)
+            _chat[1] = voice
+        else:  # hearing a new voice and the large model do not fit together
+            _chat = None
+            give_back()
     if _chat is None:
-        from chatterbox.tts import ChatterboxTTS
-        from pathlib import Path
-        _chat = [ChatterboxTTS.from_local(Path(os.environ["EXPRESSIVE_DIR"]), device="mps" if torch.backends.mps.is_available() else "cpu"), None]
+        _chat = [chatterbox(voice), voice]
     m = _chat[0]
-    if _chat[1] != voice:
-        import tempfile
-        ref, _, _ = say_fast("Oh, I love this place! You have to see it for yourself. The water is so clear, the food is amazing, and honestly, I didn't want to come home. Let's plan something fun together, okay?", voice, 1.0)
-        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
-            sf.write(f.name, ref, SR, format="WAV")
-            m.prepare_conditionals(f.name, exaggeration=0.65)
-        _chat[1] = voice
     torch.manual_seed(seed)
-    x = m.generate(text, exaggeration=0.65, cfg_weight=0.4, temperature=0.8).squeeze().cpu().numpy()
+    parts = []
+    for p in pieces(text):
+        parts.append(m.generate(p, exaggeration=0.65, cfg_weight=0.4, temperature=0.8).squeeze().cpu().numpy())
+        give_back()
+    x = np.concatenate(parts)
     try:
         words = align(x, m.sr, text)
     except Exception as e:

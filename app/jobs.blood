@@ -206,11 +206,11 @@ pub fn view_voice(a: App, mut v: ui.View<Msg>) {
     let (ok, todo) = a.voice_count()
     if ok + todo == 0 { return }
     v.row("voice", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
-        if a.busy("voice") { small(mut v, "t", "Recording the voice") }
-        else if todo == 0 { small(mut v, "t", "Voice recorded") }
+        if a.busy("voice") { small(a.look, mut v, "t", "Recording the voice") }
+        else if todo == 0 { small(a.look, mut v, "t", "Voice recorded") }
         else {
-            small(mut v, "t", if todo == 1 { "1 voice line to record" } else { "$todo voice lines to record" })
-            push_button(mut v, "b", "Record voice", .Secondary, act("jobs.voice", ""))
+            small(a.look, mut v, "t", if todo == 1 { "1 voice line to record" } else { "$todo voice lines to record" })
+            push_button(a.look, mut v, "b", "Record voice", .Secondary, act("jobs.voice", ""))
         }
     }
 }
@@ -231,20 +231,20 @@ pub fn view_jobs(a: App, mut v: ui.View<Msg>) {
         for j in a.jobs.all { if j.state == "running" && !j.quiet { more += 1 } }
         if newest(a) is .Some(j) {
             if j.state == "running" {
-                ui.kit.spinner(mut v, "spin", 12.0, look().accent)
-                small(mut v, "title", if more > 1 { "${j.title} and ${more - 1} more" } else if j.line.starts_with(WAITS) { "${j.title}, waiting its turn" } else { j.title.clone() })
+                ui.kit.spinner(mut v, "spin", 12.0, a.look.accent)
+                small(a.look, mut v, "title", if more > 1 { "${j.title} and ${more - 1} more" } else if j.line.starts_with(WAITS) { "${j.title}, waiting its turn" } else { j.title.clone() })
                 let (part, left) = how_far(a, j)
-                if part >= 0.0 { ui.kit.progress_bar(mut v, "bar", part.to_f32(), 120.0, .Light); small(mut v, "part", "${fixed(part * 100.0, 0)}%${if left.is_empty() { time_said(j.line) } else { left }}") }
+                if part >= 0.0 { ui.kit.progress_bar(mut v, "bar", part.to_f32(), 120.0, a.look.theme); small(a.look, mut v, "part", "${fixed(part * 100.0, 0)}%${if left.is_empty() { time_said(j.line) } else { left }}") }
             }
-            push_button(mut v, "open", if j.state == "running" { "Details" } else { "Last job" }, .Ghost, act("jobs.open", "${j.id}"))
-            if j.state == "running" { push_button(mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}")) }
+            push_button(a.look, mut v, "open", if j.state == "running" { "Details" } else { "Last job" }, .Ghost, act("jobs.open", "${j.id}"))
+            if j.state == "running" { push_button(a.look, mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}")) }
         }
         if !a.busy("voice") { view_voice(a, mut v) }
     }
 }
 
 /// A panel over the window, closed with Escape or a click beside it.
-pub fn over(mut v: ui.View<Msg>, key: str, w: f32, title: str, corner: bool, close: Msg, body: |mut ui.View<Msg>| -> ()) {
+pub fn over(k: Look, mut v: ui.View<Msg>, key: str, w: f32, title: str, corner: bool, close: Msg, body: |mut ui.View<Msg>| -> ()) {
     let shade = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.srgb(0u8, 0u8, 0u8, if corner { 0.08 } else { 0.34 })) })
     v.stack(key, ui.Box { style: shade, w: .Fill, h: .Fill }) { mut v =>
         let clear = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
@@ -255,11 +255,11 @@ pub fn over(mut v: ui.View<Msg>, key: str, w: f32, title: str, corner: bool, clo
             v.spacer("t", .Fixed { pt: 0.0 }, .Fill)
             v.row("r", ui.Box { h: .Hug }) { mut v =>
                 v.spacer("l", .Fill, .Fixed { pt: 0.0 })
-                let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(look().panel), border_w: 1.0, border: .Some(look().line), radius: 10.0, pad: ui.Insets.all(20.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.22 })
+                let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(k.panel), border_w: 1.0, border: .Some(k.line), radius: 10.0, pad: ui.Insets.all(20.0), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.22 })
                 v.col("panel", ui.Box { style: st, w: .Fixed { pt: w }, h: .Hug, gap: 16.0 }) { mut v =>
                     v.describe_dialog()
                     v.key(.Escape, ui.Mods {}, close.clone())
-                    if !title.is_empty() { let ts = v.style(ui.Style { color: .Some(look().ink), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }); v.text("title", title, ts) }
+                    if !title.is_empty() { let ts = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) }); v.text("title", title, ts) }
                     body(mut v)
                 }
                 if !corner { v.spacer("e", .Fill, .Fixed { pt: 0.0 }) }
@@ -275,30 +275,30 @@ pub fn view_jobs_over(a: App, mut v: ui.View<Msg>) {
     let at: Option<Job> = .None
     for j in a.jobs.all { if j.id == a.jobs.picked { at = .Some(j.clone()) } }
     let Some(j) = at else { return }
-    over(mut v, "joblog", 460.0, j.title, true, act("jobs.close", "")) { mut v =>
+    over(a.look, mut v, "joblog", 460.0, j.title, true, act("jobs.close", "")) { mut v =>
         v.row("state", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
             let (word, tone): (str, ui.kit.BadgeTone) = match j.state { "running" => ("Working", .Link), "done" => ("Done", .Ok), "stopped" => ("Stopped", .Neutral), _ => ("Did not finish", .Danger) }
-            ui.kit.badge(mut v, "b", word, tone, .Light)
+            ui.kit.badge(mut v, "b", word, tone, a.look.theme)
             let end = if j.state == "running" { a.now } else { j.ended }
-            small(mut v, "time", if end > j.started { long_time((end - j.started) / 1000000000) } else { "" })
-            if j.state == "running" { small(mut v, "line", "${j.line}${how_far(a, j).1}") }
+            small(a.look, mut v, "time", if end > j.started { long_time((end - j.started) / 1000000000) } else { "" })
+            if j.state == "running" { small(a.look, mut v, "line", "${j.line}${how_far(a, j).1}") }
         }
-        if j.state == "running" && how_far(a, j).0 >= 0.0 { ui.kit.progress_bar(mut v, "bar", how_far(a, j).0.to_f32(), 418.0, .Light) }
-        let box = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(10.0) })
+        if j.state == "running" && how_far(a, j).0 >= 0.0 { ui.kit.progress_bar(mut v, "bar", how_far(a, j).0.to_f32(), 418.0, a.look.theme) }
+        let box = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, pad: ui.Insets.all(10.0) })
         v.scroll("log", ui.Box { w: .Fill, h: .Fixed { pt: 190.0 }, gap: 5.0, style: box }) { mut v =>
             // While it works the newest lines matter; afterwards all of it can be read from the top.
             let show: u64 = if j.state == "running" { 8 } else { 60 }
             let from = if j.log.len() > show { j.log.len() - show } else { 0 }
-            if j.log.is_empty() { small(mut v, "none", "Starting") }
-            for i in from..j.log.len() { wrapped(mut v, "l$i", j.log[i], 396.0, i + 1 == j.log.len()) }
+            if j.log.is_empty() { small(a.look, mut v, "none", "Starting") }
+            for i in from..j.log.len() { wrapped(a.look, mut v, "l$i", j.log[i], 396.0, i + 1 == j.log.len()) }
         }
         v.row("acts", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            if j.state == "running" { push_button(mut v, "stop", "Stop", .Danger, act("jobs.stop", "${j.id}")) }
-            if j.state == "failed" || j.state == "stopped" { push_button(mut v, "again", "Try again", .Secondary, act("jobs.again", "${j.id}")) }
-            if j.state == "failed" && j.kind == "layouts" { push_button(mut v, "fix", "Ask Claude to fix it", .Primary, act("jobs.fix", "${j.id}")) }
-            if !j.file.is_empty() { push_button(mut v, "show", "Show in Finder", .Secondary, act("jobs.show", "${j.id}")); push_button(mut v, "see", "Open", .Secondary, act("jobs.see", "${j.id}")) }
+            if j.state == "running" { push_button(a.look, mut v, "stop", "Stop", .Danger, act("jobs.stop", "${j.id}")) }
+            if j.state == "failed" || j.state == "stopped" { push_button(a.look, mut v, "again", "Try again", .Secondary, act("jobs.again", "${j.id}")) }
+            if j.state == "failed" && j.kind == "layouts" { push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Primary, act("jobs.fix", "${j.id}")) }
+            if !j.file.is_empty() { push_button(a.look, mut v, "show", "Show in Finder", .Secondary, act("jobs.show", "${j.id}")); push_button(a.look, mut v, "see", "Open", .Secondary, act("jobs.see", "${j.id}")) }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            push_button(mut v, "done", "Close", .Ghost, act("jobs.close", ""))
+            push_button(a.look, mut v, "done", "Close", .Ghost, act("jobs.close", ""))
         }
     }
 }
@@ -306,67 +306,69 @@ pub fn view_jobs_over(a: App, mut v: ui.View<Msg>) {
 fn time_said(line: str) -> str { try { line[std.text.find(line, ", about ")?..line.len()].clone() } catch { _ => "" } }
 fn long_time(s: u64) -> str { if s == 0 { "under 1 s" } else if s < 60 { "$s s" } else { "${s / 60} min ${s % 60} s" } }
 /// Text that may take several lines.
-pub fn wrapped(mut v: ui.View<Msg>, key: str, text: str, w: f32, strong: bool) {
-    let st = v.style(ui.Style { color: .Some(if strong { look().ink } else { look().soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+pub fn wrapped(k: Look, mut v: ui.View<Msg>, key: str, text: str, w: f32, strong: bool) {
+    let st = v.style(ui.Style { color: .Some(if strong { k.ink } else { k.soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     v.text_box(key, text, .Fixed { pt: w }, .Hug, st)
 }
-fn choice(mut v: ui.View<Msg>, key: str, label: str, names: [str], values: [str], now: str, hint: str) {
+fn choice(k: Look, mut v: ui.View<Msg>, key: str, label: str, names: [str], values: [str], now: str, hint: str) { choice_of(k, mut v, key, label, names, values, now, hint, "jobs.set", "$key|") }
+/// Sends `what` with `before` and the value.
+fn choice_of(k: Look, mut v: ui.View<Msg>, key: str, label: str, names: [str], values: [str], now: str, hint: str, what: str, before: str) {
     let at: u64 = 0
     for i in 0..values.len { if values[i] == now { at = i } }
     v.col(key, ui.Box { gap: 5.0 }) { mut v =>
-        small(mut v, "l", label)
-        let rail = v.style(ui.Style { bg: .Some(look().chrome), radius: 7.0, pad: ui.Insets.all(2.0) })
+        small(k, mut v, "l", label)
+        let rail = v.style(ui.Style { bg: .Some(k.chrome), radius: 7.0, pad: ui.Insets.all(2.0) })
         v.row("s", ui.Box { w: .Fixed { pt: 440.0 }, h: .Fixed { pt: 30.0 }, style: rail }) { mut v =>
             for i in 0..names.len {
                 let on = i == at
-                let st = v.style(ui.Style { bg: .Some(if on { look().field } else { ui.Color.clear() }), color: .Some(if on { look().ink } else { look().soft }), radius: 5.0, border_w: 1.0, border: .Some(if on { look().line } else { ui.Color.clear() }), font: ui.Font.aligned(12.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, .Center), transition: .Snap })
-                v.button_box("b$i", names[i], .Fixed { pt: 436.0 / names.len.to_f32() }, .Fill, st, act("jobs.set", "$key|${values[i]}"))
+                let st = v.style(ui.Style { bg: .Some(if on { k.field } else { ui.Color.clear() }), color: .Some(if on { k.ink } else { k.soft }), radius: 5.0, border_w: 1.0, border: .Some(if on { k.line } else { ui.Color.clear() }), font: ui.Font.aligned(12.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, .Center), transition: .Snap })
+                v.button_box("b$i", names[i], .Fixed { pt: 436.0 / names.len.to_f32() }, .Fill, st, act(what, "$before${values[i]}"))
                 v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             }
         }
-        if !hint.is_empty() { wrapped(mut v, "h", hint, 440.0, false) }
+        if !hint.is_empty() { wrapped(k, mut v, "h", hint, 440.0, false) }
     }
 }
 fn view_export(a: App, mut v: ui.View<Msg>) {
     let p = a.jobs.plan
     let fps = if p.fps == 0u32 { std.num.max<u32>(a.film.fps, 1u32) } else { p.fps }
-    over(mut v, "export", 480.0, "Export video", false, act("jobs.close", "")) { mut v =>
+    over(a.look, mut v, "export", 480.0, "Export video", false, act("jobs.close", "")) { mut v =>
         v.col("name", ui.Box { gap: 5.0 }) { mut v =>
-            small(mut v, "l", "File name")
-            let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, color: .Some(look().ink), pad: ui.Insets.xy(9.0, 0.0) })
+            small(a.look, mut v, "l", "File name")
+            let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
             v.field("f", "File name", p.name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Do { what: "jobs.set", arg: "name|$s" } })
         }
-        choice(mut v, "size", "Size", ["720p", "1080p", "1440p", "4K"], ["720", "1080", "1440", "2160"], "${p.short}", "")
-        choice(mut v, "fps", "Frames a second", ["24", "30", "60"], ["24", "30", "60"], "$fps", "")
-        choice(mut v, "codec", "Format", ["H.264", "HEVC", "ProRes 422 HQ"], ["h264", "hevc", "prores"], p.codec, match p.codec { "prores" => "For more editing in Final Cut or Premiere. Very large files.", "hevc" => "Smaller files at the same quality. Plays on newer phones and computers.", _ => "Plays everywhere. The safe choice for social media." })
+        choice(a.look, mut v, "size", "Size", ["720p", "1080p", "1440p", "4K"], ["720", "1080", "1440", "2160"], "${p.short}", "")
+        choice(a.look, mut v, "fps", "Frames a second", ["24", "30", "60"], ["24", "30", "60"], "$fps", "")
+        choice(a.look, mut v, "codec", "Format", ["H.264", "HEVC", "ProRes 422 HQ"], ["h264", "hevc", "prores"], p.codec, match p.codec { "prores" => "For more editing in Final Cut or Premiere. Very large files.", "hevc" => "Smaller files at the same quality. Plays on newer phones and computers.", _ => "Plays everywhere. The safe choice for social media." })
         if p.codec != "prores" {
-            choice(mut v, "quality", "Quality", ["Small file", "High", "Best"], ["small", "high", "best"], p.quality, "")
-            ui.kit.checkbox(mut v, "blur", "Motion blur on moving parts, takes longer", if p.blur { .Checked } else { .Unchecked }, act("jobs.set", "blur|"), .Light)
+            choice(a.look, mut v, "quality", "Quality", ["Small file", "High", "Best"], ["small", "high", "best"], p.quality, "")
+            ui.kit.checkbox(mut v, "blur", "Motion blur on moving parts, takes longer", if p.blur { .Checked } else { .Unchecked }, act("jobs.set", "blur|"), a.look.theme)
         }
-        ui.kit.checkbox(mut v, "reveal", "Show in Finder when done", if a.jobs.reveal { .Checked } else { .Unchecked }, act("jobs.set", "reveal|"), .Light)
+        ui.kit.checkbox(mut v, "reveal", "Show in Finder when done", if a.jobs.reveal { .Checked } else { .Unchecked }, act("jobs.set", "reveal|"), a.look.theme)
         let bytes = export_bytes(p, a.film.w, a.film.h, fps, a.film.dur)
         let k = p.short.to_f64() / std.num.max<u32>(std.num.min<u32>(a.film.w, a.film.h), 1u32).to_f64()
         let (_ok, todo) = a.voice_count()
         v.col("sum", ui.Box { gap: 4.0 }) { mut v =>
-            plain(mut v, "a", "${fixed(a.film.w.to_f64() * k, 0)} by ${fixed(a.film.h.to_f64() * k, 0)}, ${fixed(a.film.dur, 1)} seconds, about ${gb(bytes)}")
-            if a.jobs.free > 0 { small(mut v, "b", "${gb(a.jobs.free)} free on this Mac. Saved in the exports folder of this video.") }
-            if a.jobs.free > 0 && a.jobs.free < bytes + bytes / 2 + 300000000 { warn_line(mut v, "c", "There is not enough free space for this. Choose a smaller size.") }
-            if todo > 0 { warn_line(mut v, "d", if todo == 1 { "1 voice line is not recorded or has changed since." } else { "$todo voice lines are not recorded or have changed since." }) }
-            if !a.film.missing.is_empty() { warn_line(mut v, "e", "Fix this first. ${std.text.join(a.film.missing, "; ")}") }
-            if !a.jobs.rough.is_empty() { warn_line(mut v, "g", draft_words(a.jobs.rough)) }
-            if !a.jobs.todo.is_empty() { warn_line(mut v, "f", "Template text left. ${std.text.join(a.jobs.todo, "; ")}") }
+            plain(a.look, mut v, "a", "${fixed(a.film.w.to_f64() * k, 0)} by ${fixed(a.film.h.to_f64() * k, 0)}, ${fixed(a.film.dur, 1)} seconds, about ${gb(bytes)}")
+            if a.jobs.free > 0 { small(a.look, mut v, "b", "${gb(a.jobs.free)} free on this Mac. Saved in the exports folder of this video.") }
+            if a.jobs.free > 0 && a.jobs.free < bytes + bytes / 2 + 300000000 { warn_line(a.look, mut v, "c", "There is not enough free space for this. Choose a smaller size.") }
+            if todo > 0 { warn_line(a.look, mut v, "d", if todo == 1 { "1 voice line is not recorded or has changed since." } else { "$todo voice lines are not recorded or have changed since." }) }
+            if !a.film.missing.is_empty() { warn_line(a.look, mut v, "e", "Fix this first. ${std.text.join(a.film.missing, "; ")}") }
+            if !a.jobs.rough.is_empty() { warn_line(a.look, mut v, "g", draft_words(a.jobs.rough)) }
+            if !a.jobs.todo.is_empty() { warn_line(a.look, mut v, "f", "Template text left. ${std.text.join(a.jobs.todo, "; ")}") }
         }
         v.row("acts", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            if todo > 0 && !a.busy("voice") { push_button(mut v, "voice", "Record voice first", .Secondary, act("jobs.voice", "")) }
+            if todo > 0 && !a.busy("voice") { push_button(a.look, mut v, "voice", "Record voice first", .Secondary, act("jobs.voice", "")) }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            push_button(mut v, "no", "Cancel", .Secondary, act("jobs.close", ""))
+            push_button(a.look, mut v, "no", "Cancel", .Secondary, act("jobs.close", ""))
             let wait = a.busy("export") || a.busy("voice") || a.film.dur <= 0.0 || !a.film.missing.is_empty() || !a.jobs.todo.is_empty()
-            ui.kit.button(mut v, "go", if a.busy("export") { "Exporting" } else if a.busy("voice") { "Recording voice" } else { "Export" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, disabled: wait }, .Light, act("jobs.go", ""))
+            ui.kit.button(mut v, "go", if a.busy("export") { "Exporting" } else if a.busy("voice") { "Recording voice" } else { "Export" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, disabled: wait }, a.look.theme, act("jobs.go", ""))
         }
     }
 }
-fn warn_line(mut v: ui.View<Msg>, key: str, text: str) {
-    let st = v.style(ui.Style { color: .Some(look().bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+fn warn_line(k: Look, mut v: ui.View<Msg>, key: str, text: str) {
+    let st = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
     v.text_box(key, text, .Fixed { pt: 440.0 }, .Hug, st)
 }
 
@@ -453,8 +455,8 @@ const HELP: str = "Commands, all run in this folder:
 /// `studio DIR COMMAND …`, run from a terminal or by a job. Returns the exit code.
 pub fn command(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     if !is_heavy(cmd) && cmd != "stills" && cmd != "check" && !in_job() { return command_now(res, place, cmd, args) }
-    // The Expressive voice needs several GB, so it is not a quick one.
-    let kind: str = if cmd == "voice" && (try { load_doc(place)?.text("voice/engine") == "expressive" } catch { _ => false }) { "voice-expressive" } else { cmd.clone() }
+    // The Expressive voice needs several GB, so it is not a quick one. The setup of Bloodshot replaces files that 3D shots and layouts use.
+    let kind: str = if cmd == "voice" && (try { load_doc(place)?.text("voice/engine") == "expressive" } catch { _ => false }) { "voice-expressive" } else if cmd == "install" && args.len() > 0 && args[0] == "bloodshot" { "setup-3d" } else { cmd.clone() }
     let turn: Option<std.sys.Fs.Lock> = if is_heavy(kind) { heavy_turn(res, kind) } else { .None }
     let eye = open_eye()
     let code = command_now(res, place, cmd, args)

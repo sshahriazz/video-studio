@@ -31,28 +31,29 @@ pub fn view_health(a: App, mut v: ui.View<Msg>) {
     view_jobs_over(a, mut v)
     if !a.dir.is_empty() { view_move(a, mut v) }
     if !a.health.opened { return }
-    over(mut v, "health", 660.0, "System", false, act("health.close", "")) { mut v =>
-        wrapped(mut v, "intro", "What Video Studio needs on this Mac, what each part is for and how much space it takes.", 618.0, false)
-        let h = std.num.max<f32>(std.num.min<f32>(a.h - 270.0, 780.0), 200.0)
+    over(a.look, mut v, "health", 660.0, "System", false, act("health.close", "")) { mut v =>
+        wrapped(a.look, mut v, "intro", "What Video Studio needs on this Mac, what each part is for and how much space it takes.", 618.0, false)
+        let h = std.num.max<f32>(std.num.min<f32>(a.h - 330.0, 780.0), 200.0)
         if a.health.seen is .Some(c) {
             v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0 }) { mut v =>
                 for i in 0..c.needs_of.len() {
-                    if i > 0 { ui.kit.divider_h(mut v, "d$i", .Light) }
+                    if i > 0 { ui.kit.divider_h(mut v, "d$i", a.look.theme) }
                     need_row(a, mut v, c.needs_of[i])
                 }
             }
         } else {
             v.row("wait", ui.Box { h: .Fixed { pt: h }, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
-                ui.kit.spinner(mut v, "s", 16.0, look().soft)
-                small(mut v, "t", "Looking at this Mac")
+                ui.kit.spinner(mut v, "s", 16.0, a.look.soft)
+                small(a.look, mut v, "t", "Looking at this Mac")
             }
         }
+        choice_of(a.look, mut v, "look", "Appearance", ["Same as this Mac", "Light", "Dark"], ["auto", "light", "dark"], a.look_pick, "", "health.look", "")
         v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            if a.health.seen is .Some(c) { small(mut v, "sum", "Installed parts ${gb(c.used)}. Your videos ${gb(c.videos)}. ${gb(c.free)} free.") }
+            if a.health.seen is .Some(c) { small(a.look, mut v, "sum", "Installed parts ${gb(c.used)}. Your videos ${gb(c.videos)}. ${gb(c.free)} free.") }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            push_button(mut v, "folder", "Show folder", .Ghost, act("health.folder", ""))
-            ui.kit.button(mut v, "again", if a.busy("probe") { "Checking" } else { "Check again" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.busy("probe") }, .Light, act("health.check", ""))
-            push_button(mut v, "done", "Done", .Primary, act("health.close", ""))
+            push_button(a.look, mut v, "folder", "Show folder", .Ghost, act("health.folder", ""))
+            ui.kit.button(mut v, "again", if a.busy("probe") { "Checking" } else { "Check again" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.busy("probe") }, a.look.theme, act("health.check", ""))
+            push_button(a.look, mut v, "done", "Done", .Primary, act("health.close", ""))
         }
     }
 }
@@ -62,28 +63,28 @@ fn need_row(a: App, mut v: ui.View<Msg>, x: Need) {
     v.row(x.id, ui.Box { align: .Start, gap: 14.0, pad: ui.Insets.xy(2.0, 11.0) }) { mut v =>
         v.col("words", ui.Box { w: .Fixed { pt: 438.0 }, gap: 4.0 }) { mut v =>
             v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                head(mut v, "name", x.name)
+                head(a.look, mut v, "name", x.name)
                 let (word, tone): (str, ui.kit.BadgeTone) = if busy { ("Installing", .Link) } else { match x.state { "ready" => ("Ready", .Ok), "optional" => ("Not installed", .Neutral), "missing" => ("Missing", .Warn), "old" => ("Update ready", .Link), _ => ("Needs attention", .Danger) } }
-                ui.kit.badge(mut v, "b", word, tone, .Light)
+                ui.kit.badge(mut v, "b", word, tone, a.look.theme)
             }
-            wrapped(mut v, "why", x.why, 438.0, false)
+            wrapped(a.look, mut v, "why", x.why, 438.0, false)
             if busy {
-                if a.job(kind) is .Some(j) { wrapped(mut v, "note", j.line, 438.0, true); if j.part >= 0.0 { ui.kit.progress_bar(mut v, "bar", j.part.to_f32(), 300.0, .Light) } }
-            } else if a.health.sure == x.id { wrapped(mut v, "note", "This frees ${gb(x.size)}. You can download it again later.", 438.0, true) }
-            else if !x.note.is_empty() { wrapped(mut v, "note", x.note, 438.0, x.state != "ready") }
+                if a.job(kind) is .Some(j) { wrapped(a.look, mut v, "note", j.line, 438.0, true); if j.part >= 0.0 { ui.kit.progress_bar(mut v, "bar", j.part.to_f32(), 300.0, a.look.theme) } }
+            } else if a.health.sure == x.id { wrapped(a.look, mut v, "note", "This frees ${gb(x.size)}. You can download it again later.", 438.0, true) }
+            else if !x.note.is_empty() { wrapped(a.look, mut v, "note", x.note, 438.0, x.state != "ready") }
         }
         v.col("side", ui.Box { w: .Fill, gap: 6.0, align: .End }) { mut v =>
-            if x.size > 0 { small(mut v, "size", gb(x.size)) } else if x.expect > 0 { small(mut v, "size", "needs ${gb(x.expect)}") }
-            if busy { if a.job(kind) is .Some(j) { push_button(mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}")) } }
+            if x.size > 0 { small(a.look, mut v, "size", gb(x.size)) } else if x.expect > 0 { small(a.look, mut v, "size", "needs ${gb(x.expect)}") }
+            if busy { if a.job(kind) is .Some(j) { push_button(a.look, mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}")) } }
             else {
                 match x.act {
-                    "install" => push_button(mut v, "do", "Install", .Secondary, act("health.install", x.id))
-                    "repair" => push_button(mut v, "do", "Repair", .Secondary, act("health.install", x.id))
-                    "update" => push_button(mut v, "do", "Update", .Secondary, act("health.install", x.id))
-                    "remove" => if a.health.sure == x.id { push_button(mut v, "yes", "Remove", .Danger, act("health.remove", x.id)); push_button(mut v, "no", "Keep", .Ghost, act("health.sure", "")) } else { push_button(mut v, "do", "Remove", .Ghost, act("health.sure", x.id)) }
-                    "apple" => push_button(mut v, "do", "Install", .Secondary, act("health.apple", ""))
-                    "signin" => push_button(mut v, "do", "Sign in", .Secondary, act("health.signin", ""))
-                    "guide" => push_button(mut v, "do", "How to install", .Secondary, act("health.guide", ""))
+                    "install" => push_button(a.look, mut v, "do", "Install", .Secondary, act("health.install", x.id))
+                    "repair" => push_button(a.look, mut v, "do", "Repair", .Secondary, act("health.install", x.id))
+                    "update" => push_button(a.look, mut v, "do", "Update", .Secondary, act("health.install", x.id))
+                    "remove" => if a.health.sure == x.id { push_button(a.look, mut v, "yes", "Remove", .Danger, act("health.remove", x.id)); push_button(a.look, mut v, "no", "Keep", .Ghost, act("health.sure", "")) } else { push_button(a.look, mut v, "do", "Remove", .Ghost, act("health.sure", x.id)) }
+                    "apple" => push_button(a.look, mut v, "do", "Install", .Secondary, act("health.apple", ""))
+                    "signin" => push_button(a.look, mut v, "do", "Sign in", .Secondary, act("health.signin", ""))
+                    "guide" => push_button(a.look, mut v, "do", "How to install", .Secondary, act("health.guide", ""))
                     _ => {}
                 }
             }
@@ -96,6 +97,7 @@ pub fn do_health(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost,
         "open" => { a.health.opened = true; a.jobs.opened = false; a.jobs.asking = false; start_check(mut a) }
         "close" => { a.health.opened = false; a.health.sure = "" }
         "check" => start_check(mut a)
+        "look" => pick_look(mut a, arg)
         "install" => a.start_job("install:$arg", match arg { "voice" => "Installing the voice", "expressive" => "Installing the Expressive voice", "bloodshot" => "Installing Bloodshot 3D", _ => "Preparing 3D shaders" }, ["install", arg.clone()])
         "sure" => a.health.sure = arg.clone()
         "remove" => { a.health.sure = ""; a.start_job("install:$arg", "Removing the Expressive voice", ["remove", arg.clone()]) }

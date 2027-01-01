@@ -851,7 +851,7 @@ pub fn home_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.s
 }
 const CARD_W: f32 = 236.0
 const CARD_PIC: f32 = 232.0
-fn home_poster(mut v: ui.View<Msg>, c: Card, pics: Vec<HomePic>) {
+fn home_poster(k: Look, mut v: ui.View<Msg>, c: Card, pics: Vec<HomePic>) {
     let (fw, fh) = format_size(c.format)
     let shape: f32 = if fw == 0u32 { 0.5625 } else { fw.to_f32() / fh.to_f32() }
     let h: f32 = std.num.min<f32>(CARD_PIC - 28.0, (CARD_W - 28.0) / shape)
@@ -869,36 +869,35 @@ fn home_poster(mut v: ui.View<Msg>, c: Card, pics: Vec<HomePic>) {
         v.text_box("title", if c.title.is_empty() { c.name.clone() } else { c.title.clone() }, .Fill, .Hug, t)
     }
 }
-fn home_draw_card(mut v: ui.View<Msg>, i: u64, c: Card, now: i64, pics: Vec<HomePic>) {
-    let k = look()
+fn home_draw_card(k: Look, mut v: ui.View<Msg>, i: u64, c: Card, now: i64, pics: Vec<HomePic>) {
     let edge = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), hover_border: .Some(k.soft), border_w: 1.0, radius: 10.0, clip_children: true })
     v.col_ix(i, ui.Box { w: .Fixed { pt: CARD_W }, h: .Hug, style: edge }) { mut v =>
         let back = v.style(ui.Style { bg: .Some(k.stage), radii: .Some(ui.CornerRadii { tl: 9.0, tr: 9.0 }) })
         v.stack("pic", ui.Box { w: .Fill, h: .Fixed { pt: CARD_PIC }, style: back }) { mut v =>
-            v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); home_poster(mut v, c, pics) }
+            v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); home_poster(k, mut v, c, pics) }
             let clear = v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), hover_bg: .Some(k.ink.with_alpha(0.05)), pressed_bg: .Some(k.ink.with_alpha(0.10)) })
             v.button_box("open", "Open ${c.name}", .Fill, .Fill, clear, act("home.open", c.dir))
         }
         v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 4.0 } }) { mut v =>
-            head(mut v, "name", c.name)
-            if c.problem.is_empty() { small(mut v, "facts", if c.scenes == 0 { "${c.format}, no scenes yet" } else { "${c.format}, ${home_span(c.len)}, ${home_ago(now, c.changed)}" }) }
+            head(k, mut v, "name", c.name)
+            if c.problem.is_empty() { small(k, mut v, "facts", if c.scenes == 0 { "${c.format}, no scenes yet" } else { "${c.format}, ${home_span(c.len)}, ${home_ago(now, c.changed)}" }) }
             else { let red = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("facts", "${c.problem} ${if c.good { "Restore brings back the last version that worked." } else { "Show it in Finder to fix that file." }}", .Fill, .Hug, red) }
         }
         v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 8.0 } }) { mut v =>
-            if c.problem.is_empty() { push_button(mut v, "open", "Open", .Ghost, act("home.open", c.dir)); push_button(mut v, "copy", "Copy", .Ghost, act("home.copy", c.dir)) }
-            else if c.good { push_button(mut v, "back", "Restore", .Ghost, act("home.restore", c.dir)) }
-            push_button(mut v, "show", "Show in Finder", .Ghost, act("home.reveal", c.dir))
+            if c.problem.is_empty() { push_button(k, mut v, "open", "Open", .Ghost, act("home.open", c.dir)); push_button(k, mut v, "copy", "Copy", .Ghost, act("home.copy", c.dir)) }
+            else if c.good { push_button(k, mut v, "back", "Restore", .Ghost, act("home.restore", c.dir)) }
+            push_button(k, mut v, "show", "Show in Finder", .Ghost, act("home.reveal", c.dir))
         }
     }
 }
 /// Draws this part. Never changes the app.
 pub fn view_home(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     v.col("home", ui.Box.fill()) { mut v =>
         v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 8.0, pad: ui.Insets { left: 88.0, right: 20.0, top: 0.0, bottom: 0.0 } }) { mut v =>
-            head(mut v, "name", "Video Studio")
+            head(a.look, mut v, "name", "Video Studio")
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            push_button(mut v, "check", "System", .Ghost, act("health.open", ""))
+            push_button(a.look, mut v, "check", "System", .Ghost, act("health.open", ""))
         }
         let paper = v.style(ui.Style { bg: .Some(k.panel) })
         v.scroll("list", ui.Box { w: .Fill, h: .Fill, style: paper }) { mut v =>
@@ -908,14 +907,14 @@ pub fn view_home(a: App, mut v: ui.View<Msg>) {
                     v.text("title", "Your videos", big)
                     v.describe_heading()
                     v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-                    ui.kit.button(mut v, "new", "New video", ui.kit.ButtonStyle { kind: .Primary, size: .Md }, .Light, act("home.new", ""))
+                    ui.kit.button(mut v, "new", "New video", ui.kit.ButtonStyle { kind: .Primary, size: .Md }, a.look.theme, act("home.new", ""))
                 }
-                if a.home.listed && a.home.cards.is_empty() { ui.kit.empty_state(mut v, "none", "", "No videos yet", "Make one, then tell Claude Code what it should say.", "", .Light, .None) }
+                if a.home.listed && a.home.cards.is_empty() { ui.kit.empty_state(mut v, "none", "", "No videos yet", "Make one, then tell Claude Code what it should say.", "", a.look.theme, .None) }
                 let n = std.num.max<u64>(((a.w - 64.0 + 18.0) / (CARD_W + 18.0)).to_u64(), 1)
                 let at: u64 = 0
                 while at < a.home.cards.len() {
                     let end = std.num.min<u64>(at + n, a.home.cards.len())
-                    v.row_at("r", at, ui.Box { w: .Fill, h: .Hug, gap: 18.0 }) { mut v => for i in at..end { home_draw_card(mut v, i, a.home.cards[i], a.home.wall, a.home.pics) } }
+                    v.row_at("r", at, ui.Box { w: .Fill, h: .Hug, gap: 18.0 }) { mut v => for i in at..end { home_draw_card(a.look, mut v, i, a.home.cards[i], a.home.wall, a.home.pics) } }
                     at = end
                 }
             }
@@ -925,47 +924,46 @@ pub fn view_home(a: App, mut v: ui.View<Msg>) {
             v.text("note", if a.note.is_empty() { "Kept in ${a.root}" } else { a.note.clone() }, s)
         }
     }
-    ui.kit.dialog(mut v, "new", a.home.opened, if a.home.of.is_empty() { "New video" } else { "Copy ${a.home.of}" }, .Light, act("home.cancel", "")) { mut v => home_new(a, mut v) }
+    ui.kit.dialog(mut v, "new", a.home.opened, if a.home.of.is_empty() { "New video" } else { "Copy ${a.home.of}" }, a.look.theme, act("home.cancel", "")) { mut v => home_new(a, mut v) }
 }
 const HOME_FORMATS: [str; 4] = ["9:16", "4:5", "1:1", "16:9"]
 fn home_new(a: App, mut v: ui.View<Msg>) {
     let name = a.doc.text("new/name")
     v.col("name", ui.Box { gap: 4.0 }) { mut v =>
-        small(mut v, "l", "Name")
-        let st = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0, color: .Some(if name.is_empty() { look().soft } else { look().ink }), pad: ui.Insets.xy(9.0, 0.0) })
+        small(a.look, mut v, "l", "Name")
+        let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(if name.is_empty() { a.look.soft } else { a.look.ink }), pad: ui.Insets.xy(9.0, 0.0) })
         v.field("f", "Name of the video", name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: "new/name", v: move s } })
         v.key(.Enter, ui.Mods {}, act("home.create", ""))
     }
     v.col("format", ui.Box { gap: 4.0 }) { mut v =>
-        small(mut v, "l", "Format")
+        small(a.look, mut v, "l", "Format")
         let now = a.doc.text("new/format")
         let at: u64 = 0
         for i in 0..4 { if HOME_FORMATS[i] == now { at = i } }
-        ui.kit.segments(mut v, "s", HOME_FORMATS, at, 378.0, .Light, |i: u64| -> Msg { Msg.Text { path: "new/format", v: HOME_FORMATS[i].clone() } })
-        small(mut v, "about", match at { 0 => "Reels, TikTok and Shorts", 1 => "Instagram and Facebook feed", 2 => "Square posts", _ => "YouTube and websites" })
+        ui.kit.segments(mut v, "s", HOME_FORMATS, at, 378.0, a.look.theme, |i: u64| -> Msg { Msg.Text { path: "new/format", v: HOME_FORMATS[i].clone() } })
+        small(a.look, mut v, "about", match at { 0 => "Reels, TikTok and Shorts", 1 => "Instagram and Facebook feed", 2 => "Square posts", _ => "YouTube and websites" })
     }
-    if !a.home.of.is_empty() { small(mut v, "same", "The copy gets the scenes, files and voice. Finished videos stay with the original.") }
+    if !a.home.of.is_empty() { small(a.look, mut v, "same", "The copy gets the scenes, files and voice. Finished videos stay with the original.") }
     else { v.col("from", ui.Box { gap: 4.0 }) { mut v =>
-        small(mut v, "l", "Start from")
-        let edge = v.style(ui.Style { bg: .Some(look().field), border: .Some(look().line), border_w: 1.0, radius: 6.0 })
+        small(a.look, mut v, "l", "Start from")
+        let edge = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0 })
         v.scroll("all", ui.Box { w: .Fill, h: .Fixed { pt: 236.0 }, style: edge }) { mut v =>
             v.col("in", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(4.0) }) { mut v =>
                 let from = a.doc.text("new/from")
-                home_start(mut v, "blank", "Blank", "Start with no scenes", "", from)
-                for t in a.home.starts { home_start(mut v, "t-${t.id}", t.title, t.about, "template:${t.id}", from) }
-                for c in a.home.cards { if c.problem.is_empty() { home_start(mut v, "c-${c.dir}", "Copy of ${c.name}", "${c.format}, ${home_scenes(c.scenes)}", "copy:${c.dir}", from) } }
+                home_start(a.look, mut v, "blank", "Blank", "Start with no scenes", "", from)
+                for t in a.home.starts { home_start(a.look, mut v, "t-${t.id}", t.title, t.about, "template:${t.id}", from) }
+                for c in a.home.cards { if c.problem.is_empty() { home_start(a.look, mut v, "c-${c.dir}", "Copy of ${c.name}", "${c.format}, ${home_scenes(c.scenes)}", "copy:${c.dir}", from) } }
             }
         }
     } }
-    if !a.home.error.is_empty() { let red = v.style(ui.Style { color: .Some(look().bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.home.error, .Fill, .Hug, red) }
+    if !a.home.error.is_empty() { let red = v.style(ui.Style { color: .Some(a.look.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.home.error, .Fill, .Hug, red) }
     v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-        ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Secondary }, .Light, act("home.cancel", ""))
-        ui.kit.button(mut v, "make", if a.home.of.is_empty() { "Create" } else { "Make a copy" }, ui.kit.ButtonStyle { kind: .Primary, disabled: name.trim().is_empty() }, .Light, act("home.create", ""))
+        ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Secondary }, a.look.theme, act("home.cancel", ""))
+        ui.kit.button(mut v, "make", if a.home.of.is_empty() { "Create" } else { "Make a copy" }, ui.kit.ButtonStyle { kind: .Primary, disabled: name.trim().is_empty() }, a.look.theme, act("home.create", ""))
     }
 }
-fn home_start(mut v: ui.View<Msg>, key: str, title: str, about: str, value: str, now: str) {
-    let k = look()
+fn home_start(k: Look, mut v: ui.View<Msg>, key: str, title: str, about: str, value: str, now: str) {
     let on = value == now
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 42.0 } }) { mut v =>
         let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { ui.Color.clear() }), hover_bg: .Some(if on { k.tint } else { k.panel }), color: .Some(ui.Color.clear()), radius: 5.0 })
@@ -973,8 +971,8 @@ fn home_start(mut v: ui.View<Msg>, key: str, title: str, about: str, value: str,
         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
             v.decorative()
-            head(mut v, "t", title)
-            small(mut v, "a", about)
+            head(k, mut v, "t", title)
+            small(k, mut v, "a", about)
         }
     }
 }

@@ -274,25 +274,25 @@ fn App.l3_view(a: App) -> L3View {
     L3View { x: (aw - h * shape) * 0.5, y: (ah - h) * 0.5, w: h * shape, h, aw, ah }
 }
 pub fn view_look3(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let r = a.stage_rect()
     let bg = v.style(ui.Style { bg: .Some(k.stage) })
     v.col("look3", ui.Box { w: .Fill, h: .Fill, style: bg }) { mut v =>
         let bar = v.style(ui.Style { bg: .Some(k.panel) })
         v.row("bar", ui.Box { h: .Fixed { pt: L3_TOP }, align: .Center, gap: 6.0, pad: ui.Insets.xy(12.0, 0.0), style: bar }) { mut v =>
-            push_button(mut v, "done", "Done", .Secondary, act("look3.close", ""))
+            push_button(a.look, mut v, "done", "Done", .Secondary, act("look3.close", ""))
             v.spacer("g", .Fixed { pt: 4.0 }, .Fixed { pt: 1.0 })
-            head(mut v, "name", l3_title(a.look3.name))
+            head(a.look, mut v, "name", l3_title(a.look3.name))
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             if a.look3.has_pic && a.l3_live_now() && !a.look3.lines.is_empty() {
-                push_button(mut v, "compare", if a.look3.compare { "Hide before" } else { "Compare" }, if a.look3.compare { .Secondary } else { .Ghost }, act("look3.compare", ""))
-                push_button(mut v, "reset", "Reset all", .Ghost, act("look3.reset_all", ""))
+                push_button(a.look, mut v, "compare", if a.look3.compare { "Hide before" } else { "Compare" }, if a.look3.compare { .Secondary } else { .Ghost }, act("look3.compare", ""))
+                push_button(a.look, mut v, "reset", "Reset all", .Ghost, act("look3.reset_all", ""))
             }
-            if a.busy("clip:${a.look3.name}") { small(mut v, "making", "Making the clip, see below") }
+            if a.busy("clip:${a.look3.name}") { small(a.look, mut v, "making", "Making the clip, see below") }
             else {
-                if a.look3.draft { small(mut v, "is_draft", "Draft in the video: small and rough") }
-                push_button(mut v, "draft", "Quick draft", .Secondary, act("look3.make", "draft"))
-                push_button(mut v, "make", "Use in the video", .Primary, act("look3.make", ""))
+                if a.look3.draft { small(a.look, mut v, "is_draft", "Draft in the video: small and rough") }
+                push_button(a.look, mut v, "draft", "Quick draft", .Secondary, act("look3.make", "draft"))
+                push_button(a.look, mut v, "make", "Use in the video", .Primary, act("look3.make", ""))
             }
         }
         v.row("mid", ui.Box { w: .Fill, h: .Fixed { pt: r.h - L3_TOP } }) { mut v =>
@@ -308,7 +308,7 @@ fn l3_picture(a: App, mut v: ui.View<Msg>) {
         v.stack("pic", ui.Box.fill()) { mut v =>
             let back = v.style(ui.Style { bg: .Some(rgb(0x000000u32)) })
             if a.look3.has_pic { if ui.ExternalSlot.new(L3_PIC) is .Some(slot) { v.col("at", sg_at(g.x, g.y)) { mut v => v.image_styled("now", ui.Size { w: g.w, h: g.h }, ui.ImageId.external(slot), back) } } }
-            else { v.col("at", sg_at(g.x, g.y)) { mut v => v.rect("dark", ui.Box { w: .Fixed { pt: g.w }, h: .Fixed { pt: g.h }, style: v.style(ui.Style { bg: .Some(look().dark) }) }) } }
+            else { v.col("at", sg_at(g.x, g.y)) { mut v => v.rect("dark", ui.Box { w: .Fixed { pt: g.w }, h: .Fixed { pt: g.h }, style: v.style(ui.Style { bg: .Some(a.look.dark) }) }) } }
             if a.look3.compare && a.look3.has_old { if ui.ExternalSlot.new(L3_OLD) is .Some(slot) {
                 v.col("was", sg_at(g.x, g.y)) { mut v => let cut = v.style(ui.Style { clip_children: true }); v.row("cut", ui.Box { w: .Fixed { pt: g.w * a.look3.split.to_f32() }, h: .Fixed { pt: g.h }, style: cut }) { mut v => v.image_styled("old", ui.Size { w: g.w, h: g.h }, ui.ImageId.external(slot), back) } }
             } }
@@ -328,7 +328,7 @@ fn l3_tag(mut v: ui.View<Msg>, key: str, text: str) {
     v.row(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(8.0, 4.0), style: st }) { mut v => v.text("t", text, v.style(ui.Style { color: .Some(rgb(0xffffffu32)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) })) }
 }
 fn l3_marks(a: App, g: L3View, mut c: ui.canvas.Ctx) {
-    let (white, red) = (rgb(0xffffffu32), look().accent)
+    let (white, red) = (rgb(0xffffffu32), a.look.accent)
     if a.look3.compare && a.look3.has_old { let x = g.x + g.w * a.look3.split.to_f32(); sg_line(mut c, x, g.y, x, g.y + g.h, white, 2.0); return }
     if !a.l3_live_now() || a.look3.said.cam.len() < 8 { return }
     let eye = a.l3_eye()
@@ -356,28 +356,28 @@ fn l3_steps(a: App, g: L3View, mut v: ui.View<Msg>) {
     let bad = s.step == "failed" || (if job is .Some(j) { j.state == "failed" || j.state == "stopped" } else { false })
     let w = std.num.min<f32>(330.0, g.aw - 24.0)
     v.col("steps_at", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, right: 0.0, top: 0.0, bottom: 20.0 } }) { mut v =>
-        let st = v.style(ui.Style { bg: .Some(look().panel), border: .Some(look().line), border_w: 1.0, radius: 10.0, shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.2 })
+        let st = v.style(ui.Style { bg: .Some(a.look.panel), border: .Some(a.look.line), border_w: 1.0, radius: 10.0, shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.2 })
         v.col("steps", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 8.0, pad: ui.Insets.all(14.0), style: st }) { mut v =>
             if bad {
-                head(mut v, "t", "The 3D shot could not be opened")
-                wrapped(mut v, "why", if !s.note.is_empty() { s.note } else if job is .Some(j) { j.line } else { "" }, w - 28.0, false)
-                v.row("b", ui.Box { gap: 8.0 }) { mut v => push_button(mut v, "again", "Try again", .Secondary, act("look3.again", "")); push_button(mut v, "fix", "Ask Claude to fix it", .Secondary, act("look3.fix", "")) }
+                head(a.look, mut v, "t", "The 3D shot could not be opened")
+                wrapped(a.look, mut v, "why", if !s.note.is_empty() { s.note } else if job is .Some(j) { j.line } else { "" }, w - 28.0, false)
+                v.row("b", ui.Box { gap: 8.0 }) { mut v => push_button(a.look, mut v, "again", "Try again", .Secondary, act("look3.again", "")); push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("look3.fix", "")) }
             } else if s.step == "rest" {
-                head(mut v, "t", "Paused to save memory")
-                wrapped(mut v, "why", "The 3D shot is closed while ${s.note} runs. It opens again by itself, with your changes.", w - 28.0, false)
+                head(a.look, mut v, "t", "Paused to save memory")
+                wrapped(a.look, mut v, "why", "The 3D shot is closed while ${s.note} runs. It opens again by itself, with your changes.", w - 28.0, false)
             } else {
                 let at: u64 = match s.step { "load" => 1, "draw" => 2, _ => 0 }
                 let now = (a.now - std.num.min<u64>(a.look3.step_at, a.now)).to_f64() / 1000000000.0
-                head(mut v, "t", if a.look3.has_pic { "This is the last picture. Opening the shot so you can change it." } else { "Opening the 3D shot" })
+                head(a.look, mut v, "t", if a.look3.has_pic { "This is the last picture. Opening the shot so you can change it." } else { "Opening the 3D shot" })
                 let words = ["Building the shot", "Making the shapes", "Preparing the graphics card and drawing"]
                 for i in 0..3u64 { v.row("s$i", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                    v.col("i", ui.Box { w: .Fixed { pt: 14.0 }, align: .Center }) { mut v => if i == at { ui.kit.spinner(mut v, "sp", 12.0, look().accent) } else { small(mut v, "d", if i < at { "✓" } else { "·" }) } }
-                    if i == at { plain(mut v, "t", words[i]) } else { small(mut v, "t", words[i]) }
+                    v.col("i", ui.Box { w: .Fixed { pt: 14.0 }, align: .Center }) { mut v => if i == at { ui.kit.spinner(mut v, "sp", 12.0, a.look.accent) } else { small(a.look, mut v, "d", if i < at { "✓" } else { "·" }) } }
+                    if i == at { plain(a.look, mut v, "t", words[i]) } else { small(a.look, mut v, "t", words[i]) }
                     v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-                    if i == at { small(mut v, "n", if s.usual > 1.5 { "${fixed(now, 0)} of about ${fixed(s.usual, 0)} s" } else { "${fixed(now, 0)} s" }) }
+                    if i == at { small(a.look, mut v, "n", if s.usual > 1.5 { "${fixed(now, 0)} of about ${fixed(s.usual, 0)} s" } else { "${fixed(now, 0)} s" }) }
                 } }
-                if s.usual > 1.5 { ui.kit.progress_bar(mut v, "p", std.num.min<f64>(now / s.usual, 0.97).to_f32(), w - 28.0, .Light) }
-                if s.usual <= 1.5 && now > 4.0 { wrapped(mut v, "n", if at == 0 { "The first time takes up to a minute. After that the shot opens at once." } else { "A shot with many moving shapes takes longer. It stays open while you work." }, w - 28.0, false) }
+                if s.usual > 1.5 { ui.kit.progress_bar(mut v, "p", std.num.min<f64>(now / s.usual, 0.97).to_f32(), w - 28.0, a.look.theme) }
+                if s.usual <= 1.5 && now > 4.0 { wrapped(a.look, mut v, "n", if at == 0 { "The first time takes up to a minute. After that the shot opens at once." } else { "A shot with many moving shapes takes longer. It stays open while you work." }, w - 28.0, false) }
             }
         }
     }
@@ -386,36 +386,36 @@ fn l3_steps(a: App, g: L3View, mut v: ui.View<Msg>) {
 fn l3_foot(a: App, mut v: ui.View<Msg>) {
     let g = a.l3_view()
     v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: L3_FOOT }, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-        small(mut v, "l", "Moment")
+        small(a.look, mut v, "l", "Moment")
         let end = std.num.max<f64>(a.look3.state.dur - 0.04, 0.1)
-        ui.kit.slider(mut v, "t", "Moment of the shot", a.look3.t.to_f32(), ui.kit.SliderSpec { min: 0.0, max: end.to_f32(), step: 0.033, width: std.num.max<f32>(g.aw - 190.0, 80.0) }, .Light, |x: f32| -> Msg { act("look3.moment", "$x") })
-        small(mut v, "n", "${fixed(a.look3.t, 1)} of ${fixed(a.look3.state.dur, 1)} s")
+        ui.kit.slider(mut v, "t", "Moment of the shot", a.look3.t.to_f32(), ui.kit.SliderSpec { min: 0.0, max: end.to_f32(), step: 0.033, width: std.num.max<f32>(g.aw - 190.0, 80.0) }, a.look.theme, |x: f32| -> Msg { act("look3.moment", "$x") })
+        small(a.look, mut v, "n", "${fixed(a.look3.t, 1)} of ${fixed(a.look3.state.dur, 1)} s")
     }
 }
 /// Something to change: its name, its value in words, and a slider.
 fn l3_slide(a: App, mut v: ui.View<Msg>, field: str, label: str, now: f64, min: f64, max: f64, step: f64, shown: str) {
     let _ = a
     v.col(field, ui.Box { gap: 1.0 }) { mut v =>
-        v.row("h", ui.Box { align: .Center }) { mut v => small(mut v, "l", label); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); small(mut v, "v", shown) }
-        ui.kit.slider(mut v, "s", label, std.num.clamp<f64>(now, min, max).to_f32(), ui.kit.SliderSpec { min: min.to_f32(), max: max.to_f32(), step: step.to_f32(), width: L3_SIDE - 40.0 }, .Light, |x: f32| -> Msg { act("look3.set", "$field|$x") })
+        v.row("h", ui.Box { align: .Center }) { mut v => small(a.look, mut v, "l", label); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); small(a.look, mut v, "v", shown) }
+        ui.kit.slider(mut v, "s", label, std.num.clamp<f64>(now, min, max).to_f32(), ui.kit.SliderSpec { min: min.to_f32(), max: max.to_f32(), step: step.to_f32(), width: L3_SIDE - 40.0 }, a.look.theme, |x: f32| -> Msg { act("look3.set", "$field|$x") })
     }
 }
 fn l3_part(x: f64) -> str { "${fixed(x * 100.0, 0)}%" }
 fn l3_turned(x: f64) -> str { "${fixed(x, 0)}°" }
 fn l3_side(a: App, h: f32, mut v: ui.View<Msg>) {
     if a.look3.said.things.is_empty() {
-        v.col("wait", ui.Box { pad: ui.Insets.all(16.0), gap: 8.0 }) { mut v => head(mut v, "t", "What you can change"); wrapped(mut v, "m", "The camera, every light, and the colour and material of every object. They are listed here as soon as the shot is open.", L3_SIDE - 32.0, false) }
+        v.col("wait", ui.Box { pad: ui.Insets.all(16.0), gap: 8.0 }) { mut v => head(a.look, mut v, "t", "What you can change"); wrapped(a.look, mut v, "m", "The camera, every light, and the colour and material of every object. They are listed here as soon as the shot is open.", L3_SIDE - 32.0, false) }
         return
     }
     let names = a.l3_names()
     let list = std.num.min<f32>(std.num.max<f32>(h * 0.34, 120.0), names.len().to_f32() * 27.0 + 14.0)
     v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: list }, gap: 1.0, pad: ui.Insets.all(6.0) }) { mut v => for n in names { l3_row(a, n, mut v) } }
-    let line = v.style(ui.Style { bg: .Some(look().line) })
+    let line = v.style(ui.Style { bg: .Some(a.look.line) })
     v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: line })
     v.scroll("set", ui.Box { w: .Fill, h: .Fixed { pt: h - list - 1.0 }, gap: 10.0, pad: ui.Insets { left: 16.0, right: 16.0, top: 12.0, bottom: 20.0 } }) { mut v =>
         if a.look3.sel.is_empty() {
-            head(mut v, "t", "Nothing is picked")
-            wrapped(mut v, "m", "Click something in the picture, or pick it above. Hold Shift to pick several.", L3_SIDE - 40.0, false)
+            head(a.look, mut v, "t", "Nothing is picked")
+            wrapped(a.look, mut v, "m", "Click something in the picture, or pick it above. Hold Shift to pick several.", L3_SIDE - 40.0, false)
             return
         }
         let first = a.look3.sel[0]
@@ -423,11 +423,11 @@ fn l3_side(a: App, h: f32, mut v: ui.View<Msg>) {
         else if a.l3_thing(first) is .Some(g) { if g.kind == 0 { l3_object_side(a, g, names, mut v) } else { l3_light_side(a, g, names, mut v) } }
         let touched = false
         for s in a.look3.sel { if a.doc.has(a.l3_edit(s)) { touched = true } }
-        if touched { push_button(mut v, "reset", if a.look3.sel.len() > 1 { "Put these back" } else { "Put it back" }, .Secondary, act("look3.reset", "")) }
+        if touched { push_button(a.look, mut v, "reset", if a.look3.sel.len() > 1 { "Put these back" } else { "Put it back" }, .Secondary, act("look3.reset", "")) }
     }
 }
 fn l3_row(a: App, n: L3Name, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let on = l3_has(a.look3.sel, n.i)
     let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { ui.Color.clear() }), hover_bg: .Some(if on { k.tint } else { k.chrome }), radius: 5.0, transition: .Snap })
     v.row("n${n.i}", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
@@ -437,17 +437,17 @@ fn l3_row(a: App, n: L3Name, mut v: ui.View<Msg>) {
         let off = n.group == 1 && a.doc.flag("${a.l3_edit(n.i)}/off", false)
         let dot = v.style(ui.Style { bg: .Some(if off { k.panel } else { rgb(c) }), border: .Some(k.soft.with_alpha(0.5)), border_w: 1.0, radius: if n.group == 1 { 6.0 } else { 3.0 } })
         v.rect("c", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: dot })
-        plain(mut v, "t", n.name)
+        plain(a.look, mut v, "t", n.name)
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-        if a.doc.has(a.l3_edit(n.i)) { small(mut v, "e", if off { "Off" } else { "Changed" }) }
+        if a.doc.has(a.l3_edit(n.i)) { small(a.look, mut v, "e", if off { "Off" } else { "Changed" }) }
     }
     v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { match e.kind { .Down { .. } => .Send(act("look3.pick", "${n.i}|${if e.mods.shift { "1" } else { "0" }}")), _ => .Pass } })
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, n.name)
 }
 fn l3_camera_side(a: App, mut v: ui.View<Msg>) {
     let e = a.l3_edit(L3_CAMERA)
-    head(mut v, "t", "Camera")
-    wrapped(mut v, "m", "Drag the picture to go round, scroll to come closer, hold Shift and drag to move sideways.", L3_SIDE - 40.0, false)
+    head(a.look, mut v, "t", "Camera")
+    wrapped(a.look, mut v, "m", "Drag the picture to go round, scroll to come closer, hold Shift and drag to move sideways.", L3_SIDE - 40.0, false)
     l3_slide(a, mut v, "orbit", "Round the scene", a.doc.num("$e/orbit", 0.0), -180.0, 180.0, 1.0, l3_turned(a.doc.num("$e/orbit", 0.0)))
     l3_slide(a, mut v, "tilt", "Higher or lower", a.doc.num("$e/tilt", 0.0), -60.0, 60.0, 1.0, l3_turned(a.doc.num("$e/tilt", 0.0)))
     l3_slide(a, mut v, "distance", "Distance", a.doc.num("$e/distance", 1.0), 0.3, 3.0, 0.01, l3_part(a.doc.num("$e/distance", 1.0)))
@@ -458,14 +458,14 @@ fn l3_camera_side(a: App, mut v: ui.View<Msg>) {
     l3_slide(a, mut v, "exposure", "Exposure", x, -3.0, 3.0, 0.05, "${if x > 0.0 { "+" } else { "" }}${fixed(x, 1)}")
 }
 fn l3_name_of(names: Vec<L3Name>, i: i64) -> str { for n in names { if n.i == i { return n.name.clone() } }; "" }
-fn l3_pair(a: App, mut v: ui.View<Msg>, g: L3Thing, names: Vec<L3Name>) { head(mut v, "t", if a.look3.sel.len() > 1 { "${a.look3.sel.len()} things" } else { l3_name_of(names, g.i.to_i64()) }) }
+fn l3_pair(a: App, mut v: ui.View<Msg>, g: L3Thing, names: Vec<L3Name>) { head(a.look, mut v, "t", if a.look3.sel.len() > 1 { "${a.look3.sel.len()} things" } else { l3_name_of(names, g.i.to_i64()) }) }
 const L3_KINDS: [(str, str); 7] = [("plastic", "Plastic"), ("candy", "Glossy candy"), ("glass", "Glass"), ("metal", "Metal"), ("gold", "Gold"), ("rubber", "Rubber"), ("clay", "Matte clay")]
 fn l3_object_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
     let e = a.l3_edit(g.i.to_i64())
-    let k = look()
+    let k = a.look.clone()
     l3_pair(a, mut v, g, names)
     v.col("kinds", ui.Box { gap: 5.0 }) { mut v =>
-        small(mut v, "l", "Material")
+        small(a.look, mut v, "l", "Material")
         for r in 0..4u64 { v.row("r$r", ui.Box { gap: 5.0 }) { mut v => for i in r * 2..std.num.min<u64>(r * 2 + 2, 7) {
             let on = a.doc.text("$e/material") == L3_KINDS[i].0
             let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, radius: 6.0, color: .Some(k.ink), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), transition: .Snap })
@@ -489,12 +489,12 @@ fn l3_object_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
     let (size, turn) = (a.doc.num("$e/size", 1.0), a.doc.num("$e/turn", 0.0))
     l3_slide(a, mut v, "size", "Size", size, 0.2, 3.0, 0.01, l3_part(size))
     l3_slide(a, mut v, "turn", "Turn", turn, -180.0, 180.0, 1.0, l3_turned(turn))
-    small(mut v, "ml", "Move")
+    small(a.look, mut v, "ml", "Move")
     v.row("move", ui.Box { gap: 5.0 }) { mut v =>
-        for m in [("left", "Left", "-1|0|0"), ("right", "Right", "1|0|0"), ("up", "Up", "0|1|0"), ("down", "Down", "0|-1|0")] { push_button(mut v, m.0, m.1, .Secondary, act("look3.step", m.2)) }
+        for m in [("left", "Left", "-1|0|0"), ("right", "Right", "1|0|0"), ("up", "Up", "0|1|0"), ("down", "Down", "0|-1|0")] { push_button(a.look, mut v, m.0, m.1, .Secondary, act("look3.step", m.2)) }
     }
-    v.row("move2", ui.Box { gap: 5.0 }) { mut v => for m in [("near", "Closer", "0|0|1"), ("far", "Further", "0|0|-1")] { push_button(mut v, m.0, m.1, .Secondary, act("look3.step", m.2)) } }
-    wrapped(mut v, "mh", "Or drag it in the picture once it is picked.", L3_SIDE - 40.0, false)
+    v.row("move2", ui.Box { gap: 5.0 }) { mut v => for m in [("near", "Closer", "0|0|1"), ("far", "Further", "0|0|-1")] { push_button(a.look, mut v, m.0, m.1, .Secondary, act("look3.step", m.2)) } }
+    wrapped(a.look, mut v, "mh", "Or drag it in the picture once it is picked.", L3_SIDE - 40.0, false)
 }
 fn l3_light_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
     let e = a.l3_edit(g.i.to_i64())
@@ -502,7 +502,7 @@ fn l3_light_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
     v.row("top", ui.Box { align: .Center }) { mut v =>
         l3_pair(a, mut v, g, names)
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-        push_button(mut v, "off", if off { "Turn on" } else { "Turn off" }, .Secondary, act("look3.light", if off { "on" } else { "off" }))
+        push_button(a.look, mut v, "off", if off { "Turn on" } else { "Turn off" }, .Secondary, act("look3.light", if off { "on" } else { "off" }))
     }
     l3_plan(a, mut v)
     let power = a.doc.num("$e/power", 1.0)
@@ -531,7 +531,7 @@ fn App.l3_plan_point(a: App, o: (f64, f64, f64)) -> (f32, f32) {
 }
 /// The lights seen from above. Drag one round the scene.
 fn l3_plan(a: App, mut v: ui.View<Msg>) {
-    let k = look()
+    let k = a.look.clone()
     let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 8.0, clip_children: true })
     v.stack("plan", ui.Box { w: .Fixed { pt: L3_SIDE - 32.0 }, h: .Fixed { pt: L3_PLAN }, style: st }) { mut v =>
         v.canvas("c", ui.Size { w: L3_SIDE - 32.0, h: L3_PLAN }) { mut c, _t =>
@@ -555,16 +555,16 @@ fn l3_plan(a: App, mut v: ui.View<Msg>) {
         .Up { .. } => .Send(act("look3.up", "")), .Cancel => .Send(act("look3.up", "")), _ => .Pass
     } })
     v.describe(0u8, "The lights from above. Drag one to move it round the scene.")
-    small(mut v, "planh", "From above. Drag a light round.")
+    small(a.look, mut v, "planh", "From above. Drag a light round.")
 }
 fn l3_colours(a: App, mut v: ui.View<Msg>, g: L3Thing) {
-    let k = look()
+    let k = a.look.clone()
     let now = a.l3_colour(g)
     let own = side_hsv(side_hex(now) ?? 0xffffffu32)
     let all: Vec<(str, str)> = if g.kind == 0 { [("Brand accent", a.doc.text("brand/accent")), ("Red", "#c8261a"), ("Orange", "#ec7a1c"), ("Yellow", "#f2c12e"), ("Green", "#3f8f4a"), ("Blue", "#2a62c9"), ("White", "#f2f0ea"), ("Black", "#17161a")] }
         else { [("Brand accent", a.doc.text("brand/accent")), ("Candle", "#ff9a4a"), ("Warm", "#ffd2a1"), ("Daylight", "#ffffff"), ("Cool", "#cfe0ff"), ("Blue", "#5c8dff"), ("Pink", "#ff6fb5"), ("Green", "#7dffb0")] }
     v.col("colour", ui.Box { gap: 6.0 }) { mut v =>
-        small(mut v, "l", "Colour")
+        small(a.look, mut v, "l", "Colour")
         v.row("r", ui.Box { gap: 4.0, align: .Center }) { mut v => for i in 0..all.len() { if side_hex(all[i].1) is .Some(n) {
             let on = now == all[i].1
             let st = v.style(ui.Style { bg: .Some(rgb(n)), hover_bg: .Some(rgb(n)), pressed_bg: .Some(rgb(n)), border: .Some(if on { k.accent } else { k.line }), border_w: if on { 2.5 } else { 1.0 }, radius: 11.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })

@@ -1,6 +1,6 @@
 #!/bin/zsh
 # apply.sh SOURCE
-# Turns a clean Bloodshot checkout (commit ac8069bf77b0170f6466c7a34c805a3b1c2de61f, after its own `scripts/bloodshot setup`)
+# Turns a clean Bloodshot checkout (commit 3cc86eb95600491312203a07ed86d6d83513bee6, after its own `scripts/bloodshot setup`)
 # into Video Studio's film engine. Running it again only refreshes the files.
 set -eu
 here=${0:a:h}; src=${1:?Bloodshot folder}

@@ -32,6 +32,8 @@ pub fn layouts_due(res: str, dir: str) -> bool needs { std.sys.Fs } {
 pub fn layouts_need() -> str needs { std.sys.Fs, std.sys.Env } {
     let src = "${engines_dir()}/bloodshot"
     if !is_there("$src/src/package.blood") || !is_there("$src/.toolchain") { return "The scene layouts made for this video need Bloodshot 3D. Open System and install it." }
+    let old = shot_old()
+    if !old.is_empty() { return old }
     ""
 }
 /// Puts the app's film engine files into the installed Bloodshot, when this version of the app brings other ones.
@@ -40,7 +42,6 @@ fn lay_source(res: str, src: str) needs { std.sys.Fs, std.sys.Env, std.sys.Proce
     if home_read("$src/.studio-source") == now { return }
     run_tool("/bin/zsh", ["$res/engine-src/apply.sh", src.clone()], src, tool_env(res, []), .Quiet)?
     let _ = try { std.sys.Fs.write_atomic("$src/.studio-source", std.bytes.of_str(now).view_of())?; true } catch { _ => false }
-    if is_there("$src/$SHOT_BEFORE") { mark("$src/$SHOT_READY") }
 }
 /// `./studio layouts`.
 pub fn layouts_command(res: str, dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {

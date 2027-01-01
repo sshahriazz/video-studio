@@ -212,7 +212,7 @@ Everything is mixed on your Mac. The **Sound** tab shows the finished sound and 
 
 | Setting | Choices |
 |---|---|
-| `engine` | `fast`, or `expressive` for English with more emotion. Expressive is a separate 3.6 GB download and is much slower |
+| `engine` | `fast`, or `expressive` for English with more emotion. Expressive is a separate 3.6 GB download. It takes about 4 seconds for each second of speech on an M3 Pro, and longer the first time a voice is used |
 | `name`, English | `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george` |
 | `name`, other languages | Hindi `hf_alpha`, `hm_omega`. Spanish `ef_dora`, `em_alex`. French `ff_siwis`. Italian `if_sara`. Portuguese `pf_dora` |
 | `speed` | 1 is normal |
@@ -298,6 +298,8 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 <!-- /auto -->
 
 - **Install**, **Repair** and **Update** put a part right.
+- **Update ready** beside Bloodshot 3D means that a new version of the app needs a newer one. Press **Update** before you make a 3D shot or a layout of your own. It takes a few minutes.
+- **Appearance** makes the app light or dark. **Same as this Mac** follows macOS, also when it changes during the day. Your videos look the same in both.
 - **Remove** frees the space of the Expressive voice, and **Keep** changes your mind.
 - **Sign in** starts Claude Code in the terminal so you can sign in. **How to install** opens its guide.
 - **Check again** looks at everything once more (**Checking** while it does).
