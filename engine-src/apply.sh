@@ -10,8 +10,12 @@ for look in $here/bloodshot-look.patch $here/../files/bloodshot-look.patch $here
   if [[ -f $look ]]; then (cd $src && git apply --check $look 2>/dev/null && git apply $look) || true; break; fi
 done
 # Bloodshot keeps every picture and video of a film in memory. These changes put away what is not on screen.
-less=(src/host/capture/{mip_cache,capture_post}.blood src/mac/{video_reader_mac.m,video_reader_internal.h,pathtrace_oidn_mac.m})
+less=(src/host/capture/{mip_cache,capture_post,capture_mesh}.blood src/mac/{canvas_mesh_mac.m,video_reader_mac.m,video_reader_internal.h,pathtrace_oidn_mac.m})
 (cd $src && git checkout -q HEAD -- $less && git apply $here/source/bloodshot-memory.patch) || { print "ERROR This version of Bloodshot is laid out differently. Use the commit named in apply.sh."; exit 1 }
+# Letters with outlines and depth need more triangles than Bloodshot allows one layer. The buffer grows to what is used, 16 MB at most.
+perl -pi -e 's/n > TEXT_MESH_MAX_TRIS/n > 262144/' $src/src/host/capture/capture_mesh.blood
+perl -pi -e 's/BS_PROJECT_TRIS = 32768/BS_PROJECT_TRIS = 262144/' $src/src/mac/canvas_mesh_mac.m
+grep -q 'n > 262144' $src/src/host/capture/capture_mesh.blood && grep -q 'BS_PROJECT_TRIS = 262144' $src/src/mac/canvas_mesh_mac.m || { print "ERROR This version of Bloodshot is laid out differently. Use the commit named in apply.sh."; exit 1 }
 mkdir -p $src/src/studio $src/src/examples/studies
 cp $here/source/{art,film,kit,layouts,mesh,mix,paint,run,thing}.blood $src/src/studio/
 cp $here/source/live.blood $src/src/host/commands/

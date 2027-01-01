@@ -84,6 +84,8 @@ def templates():
     rows = []
     for t in json.loads((ROOT / "files/templates.json").read_text()):
         rows.append((t["title"], t["group"], t["about"], len(t["project"]["scenes"])))
+    goals = re.findall(r'"([^"]+)"', re.search(r"const TEMPLATE_GROUPS.*?= \[(.*?)\]", read("templates.blood")).group(1))
+    rows.sort(key=lambda r: goals.index(r[1]))
     return table(("Template", "Goal", "Good for", "Scenes"), rows)
 
 

@@ -52,5 +52,11 @@ __pycache__/
 # The website's own videos are part of it
 !/site/media/*.mp4
 
+# Made by tools/site.py when the website is published.
+/site/made/
+
+# The moving pictures of the templates ship inside the app.
+!/files/previews/*.mp4
+
 # The recordings that the golden tests use.
 !tests/golden/*/voice/talk.wav

@@ -339,8 +339,6 @@ for t in templates:
     assert used == known, (t["id"], used ^ known)
 
 out = [{"id": t["id"], "group": t["group"], "title": t["title"], "about": t["about"], "facts": [{"name": n, "ask": a, "sample": s} for n, a, s in t["facts"]], "project": project(t)} for t in templates]
-goals = ["Sell", "Build trust", "Get followers", "Local business", "Agency", "Explain", "Loop"]
-out.sort(key=lambda t: goals.index(t["group"]))
 (root / "files/templates.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 print(len(out), "templates")
 

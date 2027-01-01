@@ -251,9 +251,15 @@ fn Film.dress(f: Film, mut st: bloodshot.Stage, all: [Glyphs], r: Rich, inks: [P
         for x in r.lines { wide += x.wide.to_f32() * u }
         for g in all {
             // The outline goes back with the shape.
-            if wide > 0.0 { let edge = thick(g.tiles.view_of(), wide); let steps = std.num.clamp<f32>(r.depth.to_f32() * u / wide, 1.0, 8.0).to_u64() + 1; for i in 0..steps { let k = 1.0 - i.to_f32() / steps.to_f32(); flat(mut st, moved(edge.view_of(), dx * k, dy * k).view_of(), faded(base, g.alpha)) } }
+            if wide > 0.0 {
+                let edge = thick(g.tiles.view_of(), wide)
+                let ink = faded(base, g.alpha)
+                flat(mut st, moved(edge.view_of(), dx, dy).view_of(), ink)
+                for part in sides(edge.view_of(), dx, dy) { flat(mut st, part.view_of(), ink) }
+                continue
+            }
             let parts = sides(g.tiles.view_of(), dx, dy)
-            for k in 0..4u64 { flat(mut st, parts[k].view_of(), faded(ui.Color.mix_srgb(base, hex("#000000"), if wide > 0.0 { 0.0 } else { k.to_f32() * 0.1 }), g.alpha)) }
+            for k in 0..4u64 { flat(mut st, parts[k].view_of(), faded(ui.Color.mix_srgb(base, hex("#000000"), k.to_f32() * 0.1), g.alpha)) }
         }
     }
     let wide: f32 = 0.0

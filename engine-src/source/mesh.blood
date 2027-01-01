@@ -215,25 +215,65 @@ fn add_bar(mut out: Vec<Tile>, ax: f32, ay: f32, bx: f32, by: f32, h: f32) {
     out.push(Tile { ax: ax + nx, ay: ay + ny, bx: bx + nx, by: by + ny, cx: bx - nx, cy: by - ny, inner: EDGE_C })
     out.push(Tile { ax: ax + nx, ay: ay + ny, bx: bx - nx, by: by - ny, cx: ax - nx, cy: ay - ny, inner: EDGE_A })
 }
-/// Everything closer than `h` to the rim: under the shape itself it reads as an outline.
+/// A place on the rim, as one number. Edges that meet there were cut from the same points, so a fine grid finds them.
+fn spot(x: f32, y: f32) -> i64 { std.f32.round(x * 64.0).to_i64() * 4194304 + std.f32.round(y * 64.0).to_i64() }
+/// Everything closer than `h` to the rim: under the shape itself it reads as an outline. Each edge becomes a bar, and where
+/// two edges turn away from each other a wedge fills the gap between their bars.
 fn thick(tiles: [Tile], h: f32) -> Vec<Tile> {
     let out: Vec<Tile> = []
-    let n: u64 = if h > 8.0 { 12 } else { 8 }
-    for e in rim(tiles) { add_bar(mut out, e.0, e.1, e.2, e.3, h); add_disc(mut out, e.0, e.1, h, n) }
+    let edges: Vec<(f32, f32, f32, f32)> = []
+    for e in rim(tiles) { if far(pt(e.0, e.1), pt(e.2, e.3)) >= 0.001 { edges.push(e) } }
+    // The edge that ends at a place, or a number past the last one when several do.
+    let ends: Map<i64, u64> = Map.new()
+    for i in 0..edges.len() { let at = spot(edges[i].2, edges[i].3); ends.insert(at, if ends.contains(at) { edges.len() } else { i }) }
+    for e in edges {
+        let long = far(pt(e.0, e.1), pt(e.2, e.3))
+        let (nx, ny) = ((e.3 - e.1) / long * h, (e.0 - e.2) / long * h)
+        out.push(Tile { ax: e.0 + nx, ay: e.1 + ny, bx: e.2 + nx, by: e.3 + ny, cx: e.2 - nx, cy: e.3 - ny, inner: EDGE_B | EDGE_C })
+        out.push(Tile { ax: e.0 + nx, ay: e.1 + ny, bx: e.2 - nx, by: e.3 - ny, cx: e.0 - nx, cy: e.1 - ny, inner: EDGE_A | EDGE_C })
+        let before = ends.get(spot(e.0, e.1)) ?? edges.len()
+        if before >= edges.len() { add_disc(mut out, e.0, e.1, h, 12); continue }
+        let q = edges[before]
+        let was = far(pt(q.0, q.1), pt(q.2, q.3))
+        let (mx, my) = ((q.3 - q.1) / was * h, (q.0 - q.2) / was * h)
+        let turn = std.f32.atan2(mx * ny - my * nx, mx * nx + my * ny)
+        if turn.abs() * h < 0.02 { continue }
+        // The gap is on the outer side of the turn.
+        let side = if turn > 0.0 { 1.0f32 } else { -1.0 }
+        let n = (turn.abs() / (if h > 8.0 { 0.45f32 } else { 0.7 })).to_u64() + 1
+        let (lx, ly) = (e.0 + mx * side, e.1 + my * side)
+        for j in 1..n + 1 {
+            let a = turn * j.to_f32() / n.to_f32()
+            let (c, d) = (std.f32.cos(a), std.f32.sin(a))
+            let (x, y) = (e.0 + (mx * c - my * d) * side, e.1 + (mx * d + my * c) * side)
+            out.push(Tile { ax: e.0, ay: e.1, bx: lx, by: ly, cx: x, cy: y, inner: EDGE_A | EDGE_C })
+            lx = x; ly = y
+        }
+    }
     out
 }
-/// The sides of a shape that is pushed back by `dx`, `dy`, in shades from light to dark.
+/// The sides of a shape that is pushed back by `dx`, `dy`, in shades from light to dark. Sides that meet share a hard edge
+/// and reach a little under the shape in front, so that nothing shines through between them.
 fn sides(tiles: [Tile], dx: f32, dy: f32) -> Vec<Vec<Tile>> {
     let out: Vec<Vec<Tile>> = [[], [], [], []]
+    let seen: Vec<(f32, f32, f32, f32, f32, f32)> = []
     for e in rim(tiles) {
         let (ex, ey) = (e.2 - e.0, e.3 - e.1)
         let long = std.f32.sqrt(ex * ex + ey * ey)
+        if long < 0.0001 { continue }
         // The way out of the shape; sides that look the other way are behind it.
-        let (nx, ny) = (ey / std.num.max<f32>(long, 0.0001), 0.0 - ex / std.num.max<f32>(long, 0.0001))
-        if nx * dx + ny * dy <= 0.0 { continue }
-        let k = std.num.min<u64>((clamp01((0.6 * ny + 0.3 * nx + 1.0) * 0.5) * 4.0).to_u64(), 3)
-        out[k].push(Tile { ax: e.0, ay: e.1, bx: e.2, by: e.3, cx: e.2 + dx, cy: e.3 + dy, inner: EDGE_C })
-        out[k].push(Tile { ax: e.0, ay: e.1, bx: e.2 + dx, by: e.3 + dy, cx: e.0 + dx, cy: e.1 + dy, inner: EDGE_A })
+        let (nx, ny) = (ey / long, 0.0 - ex / long)
+        if nx * dx + ny * dy > 0.0 { seen.push((e.0, e.1, e.2, e.3, nx, ny)) }
+    }
+    let (starts, ends): (Map<i64, bool>, Map<i64, bool>) = (Map.new(), Map.new())
+    for e in seen { starts.insert(spot(e.0, e.1), true); ends.insert(spot(e.2, e.3), true) }
+    let back = std.num.max<f32>(std.f32.sqrt(dx * dx + dy * dy), 0.0001)
+    let (ux, uy) = (dx / back, dy / back)
+    for e in seen {
+        let k = std.num.min<u64>((clamp01((0.6 * e.5 + 0.3 * e.4 + 1.0) * 0.5) * 4.0).to_u64(), 3)
+        let (ax, ay, bx, by) = (e.0 - ux, e.1 - uy, e.2 - ux, e.3 - uy)
+        out[k].push(Tile { ax, ay, bx, by, cx: e.2 + dx, cy: e.3 + dy, inner: EDGE_A | EDGE_C | (if starts.contains(spot(e.2, e.3)) { EDGE_B } else { 0u32 }) })
+        out[k].push(Tile { ax, ay, bx: e.2 + dx, by: e.3 + dy, cx: e.0 + dx, cy: e.1 + dy, inner: EDGE_A | (if ends.contains(spot(e.0, e.1)) { EDGE_C } else { 0u32 }) })
     }
     out
 }

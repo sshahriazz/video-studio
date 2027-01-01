@@ -326,6 +326,29 @@
      "group": "g"
     }
    ]
+  },
+  {
+   "id": "long",
+   "layout": "title",
+   "duration": 1.4,
+   "transition": "cut",
+   "text": {
+    "title": "A long title in a heavy look still has to be drawn"
+   },
+   "fx": {
+    "text.title": {
+     "color": "linear(180, #fff06a, #ff9f1a)",
+     "outline": [
+      {
+       "color": "#1a1a1a",
+       "wide": 0.6
+      }
+     ],
+     "depth": 1.6,
+     "depthTurn": 140,
+     "depthColor": "#1a1a1a"
+    }
+   }
   }
  ]
 }
