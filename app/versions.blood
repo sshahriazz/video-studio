@@ -19,12 +19,6 @@ pub fn Doc.in_cut(d: Doc, c: Cut) -> Doc {
     if !c.with.is_empty() { out.show(c.with) }
     out
 }
-/// The formats the video is meant for, its own first.
-pub fn shapes_of(d: Doc) -> Vec<str> {
-    let out: Vec<str> = [own_shape(d)]
-    match d.get("formats") { .List { items } => for i in 0..items.len() { let s = items[i].as_str() ?? ""; if SHAPES.to_vec().contains(s) && !out.contains(s) { out.push(s) } }, _ => {} }
-    out
-}
 /// Every format with every stand-in, and with none.
 pub fn cuts_of(shapes: Vec<str>, withs: Vec<str>) -> Vec<Cut> {
     let out: Vec<Cut> = []

@@ -324,7 +324,7 @@
    },
    "transition": "rise",
    "captions": {
-    "style": "plain"
+    "style": "box"
    },
    "scenes": [
     {
@@ -967,7 +967,7 @@
    },
    "transition": "zoom",
    "captions": {
-    "style": "plain"
+    "style": "box"
    },
    "scenes": [
     {
@@ -2461,7 +2461,7 @@
    },
    "transition": "zoom",
    "captions": {
-    "style": "plain"
+    "style": "box"
    },
    "scenes": [
     {
@@ -3077,7 +3077,30 @@
        "by": "all",
        "arriveAt": 1.0
       }
-     ]
+     ],
+     "in": {
+      "1:1": {
+       "objects": {
+        "top": {
+         "y": -25
+        },
+        "paper": {
+         "h": 90
+        }
+       }
+      },
+      "16:9": {
+       "objects": {
+        "top": {
+         "y": -25
+        },
+        "paper": {
+         "w": 150,
+         "h": 90
+        }
+       }
+      }
+     }
     },
     {
      "id": "news",

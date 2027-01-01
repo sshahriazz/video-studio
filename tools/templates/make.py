@@ -12,7 +12,7 @@ root = here.parent.parent
 
 def brand(background, text, accent, ground, font="Bricolage Grotesque", body="DM Sans"):
     return {"background": background, "text": text, "accent": accent, "font": font, "bodyFont": body, "logo": "", "ground": ground}
-def scene(id, layout, say="", tone="", media="", items=None, data=None, duration=None, transition=None, fx=None, objects=None, **text):
+def scene(id, layout, say="", tone="", media="", items=None, data=None, duration=None, transition=None, fx=None, objects=None, other=None, **text):
     s = {"id": id, "layout": layout, "say": say, "media": media, "text": text}
     if tone: s["tone"] = tone
     if items: s["items"] = items
@@ -21,6 +21,7 @@ def scene(id, layout, say="", tone="", media="", items=None, data=None, duration
     if transition: s["transition"] = transition
     if fx: s["fx"] = fx
     if objects: s["objects"] = objects
+    if other: s["in"] = other  # what differs in another format
     return s
 
 # What is added to a scene besides its layout. `behind` puts it beneath the words.
@@ -60,7 +61,7 @@ templates = [
  dict(id="myth", group="Get followers", title="Myth or fact", about="Three things people believe, and the truth",
   facts=[("Topic", "What it is about", "Coffee"), ("Myth 1", "Something people wrongly believe", "Dark roast has more caffeine"), ("Truth 1", "What is true", "Light and dark are about the same"),
          ("Myth 2", "Another wrong belief", "Beans belong in the fridge"), ("Truth 2", "What is true", "They pick up damp and smells"), ("Fact", "Something surprising that is true", "Coffee beans are seeds"), ("Why", "A few words about it", "They grow inside a small fruit"), ("Page", "Your name on social media", "@yourcafe")],
-  brand=brand("#2b1055", "#fff4fb", "#ff5fa2", "dots"), voice="am_fenrir", transition="rise", captions={"style": "plain"},
+  brand=brand("#2b1055", "#fff4fb", "#ff5fa2", "dots"), voice="am_fenrir", transition="rise", captions={"style": "box"},
   scenes=[
    scene("hook", "words", "[Topic]. Myth, or fact?", tone="accent", title="[Topic] myth or fact?", highlight="fact?"),
    scene("one", "verdict", "[Myth 1]. Myth! [Truth 1].", title="[Myth 1]", stamp="Myth", subtitle="[Truth 1]"),
@@ -110,7 +111,7 @@ templates = [
  dict(id="launch", group="Sell", title="Product launch", about="Build it up, then show it",
   facts=[("Product", "Its name", "Nook lamp"), ("Tagline", "What makes it special, in a few words", "Light that bends to you"), ("Feature 1", "A reason to want it", "Moves in every direction"), ("Feature 2", "Another", "Warm or cool light"), ("Feature 3", "One more", "Folds flat"),
          ("Date", "When it is out", "12 May"), ("Contact", "Website or phone", "yourshop.com")],
-  brand=brand("#0b0f1e", "#f4f7ff", "#7cf5d0", "rings", font="Righteous", body="Poppins"), voice="am_michael", transition="zoom", captions={"style": "plain"}, pictures={"reveal": "lamp.jpg"},
+  brand=brand("#0b0f1e", "#f4f7ff", "#7cf5d0", "rings", font="Righteous", body="Poppins"), voice="am_michael", transition="zoom", captions={"style": "box"}, pictures={"reveal": "lamp.jpg"},
   scenes=[
    scene("hook", "words", "Something new is coming.", title="Something new is coming", fx={"text.title": CHROME}, objects=[pieces("sparkles", 26, "accent, #ffffff", size=4, behind=True)]),
    scene("reveal", "product", "Meet the [Product]. [Tagline].", title="[Product]", subtitle="[Tagline]", objects=[pieces("burst", 70, "accent, #ffffff, #ff7ab8", size=4, w=60, h=60, y=-16)]),
@@ -209,7 +210,7 @@ templates = [
 
  dict(id="event", group="Local business", title="Event invite", about="What, when, where, and why to come",
   facts=[("Event", "Its name", "Night Market"), ("Date", "When", "Friday 20:00"), ("Act 1", "Something to look forward to", "Live music"), ("Act 2", "Another", "Street food"), ("Act 3", "One more", "Open until late"), ("Place", "Where", "Old harbour hall"), ("Address", "Street and number", "12 Harbour Street"), ("Tickets", "What it costs", "Free entry")],
-  brand=brand("#12061f", "#fff2fb", "#ff3fa4", "rays", font="Archivo Black", body="Poppins"), voice="am_fenrir", transition="zoom", captions={"style": "plain"}, pictures={"hook": "concert.jpg"},
+  brand=brand("#12061f", "#fff2fb", "#ff3fa4", "rays", font="Archivo Black", body="Poppins"), voice="am_fenrir", transition="zoom", captions={"style": "box"}, pictures={"hook": "concert.jpg"},
   scenes=[
    scene("hook", "title", "[Event]. [Date].", title="[Event]", subtitle="[Date]", fx={"text.title": {"font": "Monoton", "color": "#ffe6f6", "outline": [{"color": "#ff3fa4", "wide": 0.25}], "glow": 0.7, "glowColor": "#ff3fa4"}}),
    scene("acts", "steps", "[Act 1]. [Act 2]. [Act 3].", title="Tonight", items=["[Act 1] | | star", "[Act 2] | | cup", "[Act 3] | | clock"]),
@@ -249,7 +250,8 @@ templates = [
   facts=[("News", "The news, in a few words", "We moved to a bigger studio"), ("Detail", "What it means for them", "Same team, twice the space"), ("Date", "From when", "1 June"), ("Change 1", "What is new", "Two film sets"), ("Change 2", "What else", "Parking at the door"), ("Agency", "Your name", "Your agency"), ("Contact", "Website or phone", "youragency.com")],
   brand=brand("#f6f2e8", "#1a1a1a", "#1f4bd8", "", font="Abril Fatface", body="Poppins"), voice="bf_emma", transition="wipe", captions={"style": "box"},
   scenes=[
-   scene("hook", "media", "News from [Agency].", title="", objects=[shape("paper", "box", 0, -2, 84, "#ffffff", h=100, turn=-3, arrive="spin", shadow=0.5), words("top", "[Agency]", 0, -22, 4.6, face="bold", color="#1a1a1a", turn=-3, arrive="fade", arriveAt=0.4), line("rule", [[-34, -18], [34, -20]], wide=0.5, color="#1a1a1a", arrive="draw", arriveAt=0.4), words("news", "News", 0, -7, 27, color="#1a1a1a", turn=-3, arrive="pop", by="letters", arriveAt=0.5), shape("stamp", "burst", 24, 15, 26, arrive="zoom", arriveAt=0.9, stay="spin", stayLen=20), words("day", "[Date]", 24, 15, 4.6, face="bold", w=20, color="#ffffff", turn=10, arrive="zoom", by="all", arriveAt=1.0)], duration=3),
+   scene("hook", "media", "News from [Agency].", title="", objects=[shape("paper", "box", 0, -2, 84, "#ffffff", h=100, turn=-3, arrive="spin", shadow=0.5), words("top", "[Agency]", 0, -22, 4.6, face="bold", color="#1a1a1a", turn=-3, arrive="fade", arriveAt=0.4), line("rule", [[-34, -18], [34, -20]], wide=0.5, color="#1a1a1a", arrive="draw", arriveAt=0.4), words("news", "News", 0, -7, 27, color="#1a1a1a", turn=-3, arrive="pop", by="letters", arriveAt=0.5), shape("stamp", "burst", 24, 15, 26, arrive="zoom", arriveAt=0.9, stay="spin", stayLen=20), words("day", "[Date]", 24, 15, 4.6, face="bold", w=20, color="#ffffff", turn=10, arrive="zoom", by="all", arriveAt=1.0)], duration=3,
+         other={"1:1": {"objects": {"top": {"y": -25}, "paper": {"h": 90}}}, "16:9": {"objects": {"top": {"y": -25}, "paper": {"w": 150, "h": 90}}}}),
    scene("news", "words", "[News].", tone="accent", title="[News]"),
    scene("detail", "list", "[Detail]. [Change 1], and [Change 2].", title="[Detail]", items=["[Change 1]", "[Change 2]"]),
    scene("action", "cta", "From [Date]. Come and see us.", tone="ink", title="From [Date]", button="Come and see us", contact="[Contact]", duration=3)]),

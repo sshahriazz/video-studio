@@ -157,6 +157,20 @@ fn words_stand_out(both: [u8], without: [u8], w: u64, h: u64, x0: u64, y0: u64, 
     for a in all { if std.f64.abs(a - ground) > top * 0.6 { far.push(a) } }
     eye_apart(eye_middle(far), ground)
 }
+/// The box of turned words, turned back around the corner of the picture. `x`, `y`, `w` and `h` come as the level box around them.
+fn level_box(a: Seen) -> Seen {
+    let (c, s) = (std.f64.cos(a.turn), std.f64.sin(a.turn))
+    let (cc, ss) = (std.f64.abs(c), std.f64.abs(s))
+    let out = a.clone()
+    // Near half a right angle the sizes cannot be told from the box around them.
+    if ss < 0.001 || cc < 0.8 { return out }
+    out.w = (a.w * cc - a.h * ss) / (cc * cc - ss * ss)
+    out.h = (a.h * cc - a.w * ss) / (cc * cc - ss * ss)
+    let (x, y) = (a.x + a.w / 2.0, a.y + a.h / 2.0)
+    out.x = x * c + y * s - out.w / 2.0
+    out.y = y * c - x * s - out.h / 2.0
+    out
+}
 /// Draws every scene twice, with and without its words, and looks at what a viewer would have trouble with.
 fn picture_issues(res: str, dir: str, d: Doc, f: FilmState) -> Vec<Issue> needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let out: Vec<Issue> = []
@@ -171,12 +185,13 @@ fn picture_issues(res: str, dir: str, d: Doc, f: FilmState) -> Vec<Issue> needs 
         for s in f.spans {
             // Late enough for the words to have come in, and before the next scene comes.
             let t = s.start + (s.end - s.start) * 0.72
-            let here = live.ask("seen", t)?.0.seen
             let (r, from) = live.ask("frame", t)?
             if r.w > 0 { w = r.w; h = r.h }
             let b = std.bytes.Bytes.new()
             b.push_bytes(live.got.view_range(from, from + r.bytes))
             pics.push(move b); times.push(t)
+            // Words that stand behind the others, like a large faint number, are part of the picture.
+            let here = live.ask("seen", t)?.0.seen.filter { x => !d.flag("scenes/${s.id}/objects/${thing_id(x.key)}/behind", false) }
             for x in here { if x.kind == "text" && x.scene == s.id { bare.put("scenes/${s.id}/fx/${x.key}/hidden", std.json.Value.Bool { value: true }) } }
             seen.push(here)
         }
@@ -216,7 +231,9 @@ fn picture_issues(res: str, dir: str, d: Doc, f: FilmState) -> Vec<Issue> needs 
                 if apart > 1.05 && apart < 2.2 { out.push(Issue { code: "hard_to_read", level: "advice", scene: s.id.clone(), key: x.key.clone(), path: "scenes/${s.id}/fx/${x.key}/color", at: times[i], message: "${s.id}: $what is hard to read, its contrast is ${fixed(apart, 1)} to 1.", fix: "Aim for 3 or more: change its colour, or darken the picture." }) }
             }
             for a in 0..words.len() { for b in a + 1..words.len() {
-                let (p, q) = (words[a].clone(), words[b].clone())
+                // Words that are turned alike are compared as if they were level, because a turned box is larger than its words.
+                let level = std.f64.abs(words[a].turn - words[b].turn) < 0.02
+                let (p, q) = (if level { level_box(words[a]) } else { words[a].clone() }, if level { level_box(words[b]) } else { words[b].clone() })
                 let wide = std.num.min<f64>(p.x + p.w, q.x + q.w) - std.num.max<f64>(p.x, q.x)
                 let tall = std.num.min<f64>(p.y + p.h, q.y + q.h) - std.num.max<f64>(p.y, q.y)
                 if wide > 0.0 && tall > 0.0 && wide * tall > 0.15 * std.num.min<f64>(p.w * p.h, q.w * q.h) { out.push(Issue { code: "overlap", level: "advice", scene: s.id.clone(), key: p.key.clone(), path: "scenes/${s.id}/place/${p.key}", at: times[i], message: "${s.id}: ${side_name(p.key)} and ${side_name(q.key)} lie over each other.", fix: "Move one of them." }) }

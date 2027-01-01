@@ -6,7 +6,7 @@ pub struct Span { id: str, start: f64, end: f64, min: f64 = 0.5
     /// `none`, `ok`, `stale` (the words changed since it was recorded) or `missing`.
     voice: str = "none", voice_file: str = "", voice_at: f64 = 0.0, voice_len: f64 = 0.0 }
 /// An element on screen at the moment shown, in film pixels: what a click can pick.
-@derive(std.Json) pub struct Seen { pub scene: str, pub key: str, pub kind: str, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub full: bool }
+@derive(std.Json) pub struct Seen { pub scene: str, pub key: str, pub kind: str, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub full: bool, pub turn: f64 = 0.0 }
 /// What is known about one file. Good until its size or date changes, and kept in `.studio/media.json`.
 @derive(std.Json) pub struct MediaInfo { pub path: str, pub len: u64, pub date: i64, pub ok: bool = false, pub video: bool = false, pub audio: bool = false, pub w: f64 = 0.0, pub h: f64 = 0.0, pub dur: f64 = 0.0 }
 pub struct FilmState {

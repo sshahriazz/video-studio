@@ -32,7 +32,7 @@ pub struct Reel { pub film: Film, pub own: fn(Film, SceneFile, Now, mut Pen) -> 
 pub fn no_layouts(_f: Film, _s: SceneFile, _n: Now, mut _p: Pen) -> bool { false }
 
 /// Something on screen at one moment, for the editor: its scene and key, where it is, and what kind of thing it is.
-@derive(std.Json) pub struct Seen { pub scene: str, pub key: str, pub kind: str, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub full: bool }
+@derive(std.Json) pub struct Seen { pub scene: str, pub key: str, pub kind: str, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub full: bool, pub turn: f64 }
 
 /// The place of an element's style in the list, without a copy of it.
 fn SceneFile.styled(s: SceneFile, key: str) -> Option<u64> { for i in 0..s.style.len() { if s.style[i].k == key { return .Some(i) } }; .None }
@@ -493,5 +493,5 @@ fn out_add(mut out: Vec<Seen>, scene: str, e: Element, pose: Pose) {
         }
     }
     let (kind, full) = match e.what { What.Picture { full, .. } => ("picture", full), What.Words { .. } => ("text", false), What.Mesh { .. } => ("shape", false), _ => ("panel", false) }
-    out.push(Seen { scene: scene.clone(), key: e.key.clone(), kind, x: b.x.to_f64(), y: b.y.to_f64(), w: b.w.to_f64(), h: b.h.to_f64(), full })
+    out.push(Seen { scene: scene.clone(), key: e.key.clone(), kind, x: b.x.to_f64(), y: b.y.to_f64(), w: b.w.to_f64(), h: b.h.to_f64(), full, turn: pose.r.to_f64() })
 }

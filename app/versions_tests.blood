@@ -109,3 +109,13 @@ test "changes for one format are said as such" {
     assert review_label("in/16:9/place/text.title/x") == "In 16:9: ${review_label("place/text.title/x")}"
     assert review_label("captions/in/1:1/fx/captions/color") == "In 1:1: ${review_label("captions/fx/captions/color")}"
 }
+test "turned words are measured as if they were level" {
+    // A box of 200 by 40 around 300, 100, turned by 10 degrees.
+    let r = 10.0 * std.f64.PI / 180.0
+    let (c, s) = (std.f64.cos(r), std.f64.sin(r))
+    let (w, h) = (200.0 * c + 40.0 * s, 200.0 * s + 40.0 * c)
+    let b = level_box(Seen { scene: "a", key: "k", kind: "text", x: 300.0 - w / 2.0, y: 100.0 - h / 2.0, w, h, full: false, turn: r })
+    assert std.f64.abs(b.w - 200.0) < 0.01
+    assert std.f64.abs(b.h - 40.0) < 0.01
+    assert std.f64.abs(b.x + b.w / 2.0 - (300.0 * c + 100.0 * s)) < 0.01
+}

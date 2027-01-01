@@ -81,7 +81,7 @@ fn view_thing(a: App, mut v: ui.View<Msg>) {
                 let s = a.doc.text(a.of_key("shape"))
                 if side_has(["box", "pill", "bubble", "ticket", "tag", "ribbon", "slant", "plus", ""], s) { num_row(a, mut v, a.of_key("corner"), "Round corners", 0.0, 40.0, 0.5, 0.0, "") }
                 if side_has(["polygon", "star", "burst", "flower", "sparkle"], s) { num_row(a, mut v, a.of_key("sides"), "Points", 0.0, 40.0, 1.0, 0.0, "") }
-                num_row(a, mut v, a.of_key("hole"), "Hole in the middle", 0.0, 0.97, 0.01, 0.0, "")
+                num_row(a, mut v, a.of_key("hole"), "Hole in the middle", 0.0, 0.99, 0.01, 0.0, "")
                 let all: Vec<SideChoice> = [SideChoice { value: "", name: "Nothing" }]
                 for x in thing_shapes() { all.push(SideChoice { value: x.value.clone(), name: x.name.clone() }) }
                 side_pick(a, mut v, a.of_key("becomes"), "Turns into", a.doc.text(a.of_key("becomes")), all)
