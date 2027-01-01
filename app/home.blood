@@ -681,7 +681,7 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             if arg.is_empty() || arg.starts_with(".") || (arg.contains("/") && !home_in(a.places.opened, arg)) { a.warn("That video is no longer there."); return true }
             if open_project(mut a, place_of(a.root, arg)) && !a.bad { a.say("") }
         }
-        "close" => { let own = a.temp_open(); save_project(mut a); review_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" } if !own.is_empty() { temps_read(mut a); a.temps.page = true; a.temps.pick = ""; a.start_job("template", "Making the template's moving picture", ["template", "preview", own]) } }
+        "close" => { let own = a.temp_open(); save_project(mut a); review_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" }; if !own.is_empty() { temps_read(mut a); a.temps.page = true; a.temps.pick = ""; a.start_job("template", "Making the template's moving picture", ["template", "preview", own]) } }
         // The argument is where to start from: nothing, `template:ID` or `copy:FOLDER`.
         "new" => home_ask(mut a, "", arg)
         "copy" => home_ask(mut a, home_free_name(a.root, home_card(a.root, arg).name), "copy:$arg")
