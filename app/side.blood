@@ -961,7 +961,7 @@ fn side_lacks(f: SideFont, used: Vec<u32>) -> str {
 /// Every character the video writes on screen, once.
 fn App.side_used(a: App) -> Vec<u32> {
     let all = ""
-    for id in a.doc.scenes() {
+    for id in a.doc.all_scenes() {
         for x in a.doc.keys("scenes/$id/text") { all.push(a.doc.text("scenes/$id/text/$x")) }
         for x in a.doc.things(id) { all.push(fk_str(x, "text")) }
         for i in 0..a.doc.count("scenes/$id/items") { all.push(a.doc.text("scenes/$id/items/$i")) }

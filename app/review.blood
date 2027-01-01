@@ -104,6 +104,8 @@ fn review_deep(was: std.json.Value, now: std.json.Value, path: str, mut out: Vec
 fn review_label(path: str) -> str {
     let p = path.split("/")
     let at = if p[0] == "captions" && p.len() > 1 { 1u64 } else { 0u64 }
+    // What belongs to one format only.
+    if p.len() > at + 2 && p[at] == "in" { return "In ${p[at + 1]}: ${review_label("${if at == 1 { "captions/" } else { "" }}${std.text.join(p[at + 2..p.len()].to_vec(), "/")}")}" }
     if p.len() > at + 2 && p[at] == "fx" { return "${side_name(p[at + 1])}, ${review_words(p[at + 2])}" }
     if p.len() > at + 2 && p[at] == "place" { return "${side_name(p[at + 1])}, place and size" }
     if p.len() > 1 && p[0] == "text" { return side_name("text.${p[1]}") }
@@ -112,7 +114,7 @@ fn review_label(path: str) -> str {
     match path {
         "say" => "Voice line", "items" => "Points", "media" => "Picture or video", "duration" => "Length in seconds", "mediaStart" => "Video starts at", "mediaSound" => "Sound of the video"
         "sounds" => "Sound effects", "brief" => "Brief", "captions/on" => "Captions", "brand/bodyFont" => "Font of the text", "brand/font" => "Font of the titles", "voice/name" => "Voice", "voice/engine" => "Kind of voice"
-        "transitionLen" => "Length of the transition", "music/file" => "Music", "fps" => "Pictures a second"
+        "transitionLen" => "Length of the transition", "instead" => "Another version of", "music/file" => "Music", "fps" => "Pictures a second"
         _ => if p.len() > 1 { "${side_title(p[0])}, ${review_words(p[p.len() - 1])}" } else { side_title(review_words(path)) }
     }
 }
@@ -212,8 +214,27 @@ fn review_pics_command(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, st
     let folder = "$dir/$REVIEW_PICS"
     let _ = try { std.sys.Fs.remove_tree(folder)?; true } catch { _ => false }
     let _ = try { std.sys.Fs.make_dir_all(folder)?; true } catch { _ => fail Trouble { why: "The pictures could not be saved." } }
-    review_draw(res, dir, Doc { root: was.clone() }, "before", ids, whole)?
-    review_draw(res, dir, now, "after", ids, whole)?
+    for (d, side) in [(Doc { root: was.clone() }, "before"), (now.in_cut(Cut {}), "after")] {
+        // A scene is drawn where its change shows: in the format it is for, and in the version it belongs to.
+        let cuts: Vec<Cut> = []
+        let of: Vec<Cut> = []
+        for c in all { if !c.id.is_empty() {
+            let x = Cut { shape: review_shape(c), with: if d.main_of(c.id) == c.id { "" } else { c.id.clone() } }
+            of.push(x.clone())
+            if !cuts.contains(x) { cuts.push(x) }
+        } }
+        if whole { review_draw(res, dir, d, side, [], true)? }
+        for x in cuts {
+            let here: Vec<str> = []
+            for i in 0..ids.len() { if of[i] == x { here.push(ids[i].clone()) } }
+            review_draw(res, dir, d.in_cut(if x.shape.is_empty() { Cut { shape: own_shape(d), with: x.with.clone() } } else { x }), side, here, false)?
+        }
+    }
+}
+/// The format that all changes of a scene are for, or nothing.
+fn review_shape(c: Changed) -> str {
+    for s in SHAPES { let all = !c.lines.is_empty(); for x in c.lines { if !x.label.starts_with("In $s: ") { all = false } }; if all { return s.clone() } }
+    ""
 }
 fn review_draw(res: str, dir: str, d: Doc, side: str, ids: Vec<str>, whole: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let path = "$dir/.studio/film-$side-${std.sys.Process.pid()}.json"

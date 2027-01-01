@@ -41,7 +41,7 @@ pub fn old_film(res: str, dir: str, doc: Doc) -> Option<OldFilm> needs { std.sys
     let js = home_read(if o.asked { "$dir/$OLD_FOLDER/scenes.js" } else { "$dir/scenes.js" })
     let code = layouts_code(res, dir)
     let known = if o.asked { std.json.Value.Null } else { old_known(res, dir) }
-    for id in doc.scenes() {
+    for id in doc.all_scenes() {
         let layout = doc.text("scenes/$id/layout")
         if !layout.is_empty() && !fk_built_in(layout) && !code.contains("\"$layout\"") && (js.contains("layout('$layout'") || js.contains("layout(\"$layout\"")) && !home_in(o.layouts, layout) { o.layouts.push(layout.clone()) }
         for k in doc.keys("scenes/$id/place") { if old_name(k, layout, known) != k { o.places += 1 } }
@@ -76,7 +76,7 @@ fn move_old(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.
     }
     let changes: Vec<(str, std.json.Value)> = []
     let left: Vec<str> = []
-    for id in a.doc.scenes() {
+    for id in a.doc.all_scenes() {
         let (path, layout) = ("scenes/$id/place", a.doc.text("scenes/$id/layout"))
         let place = std.json.object()
         let moved = false
@@ -114,7 +114,7 @@ fn old_request(a: App, o: OldFilm, copy: str, left: Vec<str>) -> str {
     let uses = ""
     for l in o.layouts {
         let at: Vec<str> = []
-        for id in a.doc.scenes() { if a.doc.text("scenes/$id/layout") == l { at.push(id.clone()) } }
+        for id in a.doc.all_scenes() { if a.doc.text("scenes/$id/layout") == l { at.push(id.clone()) } }
         uses.push("- `$l`, used by ${home_join(at, ", ")}\n")
     }
     let names = if left.is_empty() { "" } else { "\n## Places with an old name\n\nThe person moved these by hand. Their names in `place` are still CSS selectors from the old page. Give each the key its element has in your layout, and keep its numbers:\n\n- ${home_join(left, "\n- ")}\n" }

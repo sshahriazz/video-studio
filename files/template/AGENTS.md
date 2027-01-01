@@ -48,7 +48,7 @@ A request that starts "Change one thing I picked" comes from a click in the prev
 
 The person sees each scene you change before and after, and can put it back. So change only what was asked, and when a scene is back as it was, leave it so.
 
-- `format`: `9:16`, `4:5`, `1:1` or `16:9`.
+- `format`: `9:16`, `4:5`, `1:1` or `16:9`. The video can be shown and exported in the other ones too, see [Formats and versions](#formats-and-versions).
 - `loop: true` on the whole video lets the end run into the start without a seam.
 - `brand/ground`: a quiet pattern behind scenes without a picture: `rays`, `dots`, `grid`, `rings`, `blobs`, `stripes`, or empty for a plain colour. `brand/tracking` is the space between the letters of headlines.
 - `tone` on a scene: `accent` or `ink` puts it on that colour of the brand in the place of the background. Use it on one or two scenes, for a change of pace.
@@ -71,6 +71,25 @@ The person sees each scene you change before and after, and can put it back. So 
 - `looks`: changes the person made by hand to a 3D clip, by clip name. Each entry is a thing in drawing order (`kind` and `was` say which one it is; `camera` is the whole picture) with its new `color`, `gloss`, `coat`, `metal`, `size`, `turn`, `move`, `power` or `exposure`. `./studio clip` and `clip-check` apply them on top of the script. Leave them as they are. If you change the same thing in the script, or add or remove objects, update or remove the entry so the two do not fight.
 - `captions: false` on a scene hides them there.
 - Keep all visible copy in `text` and `items`. The person edits those in the app, so never hard-code copy in `scenes.blood`. Emoji work in any text.
+
+### Formats and versions
+
+One project makes the video in every format. The layouts arrange themselves, so words, pictures, voice and looks are written once. Never copy the project for another format.
+
+- What has to differ in a format goes into the scene's `in`, by format: `"in": { "16:9": { "place": { "text.title": { "x": -20 } }, "fx": { ... }, "move": { ... }, "objects": { "star": { "x": 30 } } } }`. Only the fields that differ are written; the rest comes from the scene. `null` takes out a field that the scene has. `captions/in` does the same for the captions.
+- `./studio set SCENE KEY FIELD=VALUE ... --format 16:9` writes there for you.
+- Look at each format that the person wants: `./studio stills --format 16:9`. Correct what is cropped badly, mostly with `px` and `py` of `media`, and what has too much or too little room.
+
+To try several openings, add scenes that can stand in for the first one:
+
+```json
+{ "id": "hook", "layout": "title", "say": "You are paying too much for coffee.", "text": { "title": "Paying too much?" } },
+{ "id": "hook-price", "instead": "hook", "layout": "numbers", "say": "Four dollars a day is fifteen hundred a year.", "text": { "title": "$1,500 a year" } },
+```
+
+- `instead` names the scene it takes the place of. It is a whole scene, with its own layout, words, voice and length. Any scene can have others, such as two calls to action.
+- The video itself leaves them out. An export makes one more video with each, the rest being the same. Make them differ in the idea, not in one word: a question, a number, a result, a mistake people make.
+- Look at one with `./studio stills --with hook-price`, and check them all with `./studio check --formats all --versions all`.
 
 ### Fonts
 
@@ -272,10 +291,10 @@ Do not run Bloodshot directly or install anything; the app manages it.
 | | |
 |---|---|
 | `./studio status` | the video, its scenes and what is ready on this Mac |
-| `./studio check` | problems to fix before an export. `--quick` only reads `project.json`, in a moment |
+| `./studio check` | problems to fix before an export. `--quick` only reads `project.json`, in a moment. `--formats 9:16,16:9` and `--versions all` look at those videos too |
 | `./studio voice [SCENE ...]` | record the lines that changed. `voice SCENE --again` makes another take of an Expressive line and keeps the ones before; `voice SCENE --take 1` goes back to one. `./studio status` says which take is used |
 | `./studio music upbeat` or `calm` | compose music as long as the video |
-| `./studio stills [SECONDS ...]` | pictures side by side in `.studio/sheet.jpg` |
+| `./studio stills [SECONDS ...]` | pictures side by side in `.studio/sheet.jpg`. `--format 16:9` and `--with SCENE` show another format or version |
 | `./studio layouts` | build `scenes.blood` |
 | `./studio import FILE ...` | copy files into `assets/` |
 | `./studio object`, `set`, `look` | objects, the look of any element, and ready looks, as above |
@@ -283,5 +302,7 @@ Do not run Bloodshot directly or install anything; the app manages it.
 | `./studio clip NAME`, `clip-check NAME f0,f30` | 3D shots |
 | `./studio brand` | the brands the person keeps for all videos. `brand use NAME` puts one on this video: colours, fonts, logo and caption style. `brand save NAME` keeps this one; only when asked |
 | `./studio export` | the finished video. `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores`. It is saved where the person chose; `--to FOLDER` is for another place, when they ask for it |
+| `./studio export --formats all --versions all` | a video for each format and each version, named such as `Summer sale 16x9 Hook price.mp4`. Or name them: `--formats 9:16,1:1 --versions hook,hook-price` |
+| `./studio export --continue` | goes on with an export that was stopped, without making finished parts again |
 
 `status`, `check`, `voice`, `brand` and `export` take `--json`: one JSON object on the standard output, with `ok`, and for a failure `error` with its `code`, `scene`, `message` and `fix`.

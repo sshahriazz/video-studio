@@ -710,7 +710,7 @@ pub fn tick_stage(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, st
 fn sg_seconds(t: f64) -> str { let c = (t * 10.0 + 0.5).to_u64(); "${c / 10}.${c % 10}" }
 /// The request, worded as the project's AGENTS.md explains it: one thing, where it is, and what the person wants.
 fn stage_request(a: App, want: str) -> str needs { std.sys.Fs } {
-    let wish = want.replace("\n", " ")
+    let wish = "${want.replace("\n", " ")}${stage_view_said(a)}"
     let t = sg_seconds(a.t)
     let more = a.others()
     if !more.is_empty() {
@@ -730,6 +730,14 @@ fn stage_request(a: App, want: str) -> str needs { std.sys.Fs } {
     if x != 0.0 || y != 0.0 || s != 1.0 { out.push(", moved by hand to x ${sg_show(x)}% y ${sg_show(y)}%, size ${(s * 100.0 + 0.5).to_i64()}%") }
     out.push("). What I want: $wish")
     out
+}
+/// Which version the person was looking at, when it is not the video itself.
+fn stage_view_said(a: App) -> str {
+    let with = if a.doc.main_of(a.scene) == a.scene { "" } else { a.scene.clone() }
+    if a.doc.shape.is_empty() && with.is_empty() { return "" }
+    let look = "./studio stills ${sg_seconds(a.t)}${if a.doc.shape.is_empty() { "" } else { " --format ${a.doc.shape}" }}${if with.is_empty() { "" } else { " --with $with" }}"
+    let here = if a.doc.shape.is_empty() { "" } else { " I am looking at the ${a.doc.shape} format: places and sizes for it go into in[\"${a.doc.shape}\"], see AGENTS.md." }
+    "$here${if with.is_empty() { "" } else { " Scene $with is another version of ${a.doc.main_of(with)}." }} Look at the result with $look."
 }
 /// `scenes/hook/text/title` as `scenes[hook].text.title`.
 fn sg_dotted(a: App, path: str) -> str {
@@ -812,7 +820,8 @@ fn stage_where(mut a: App) needs { std.sys.Fs } {
     if a.key.is_empty() { a.warn("Pick something on the picture first."); return }
     let path = a.stage_field()
     let ps = parts_of(path)
-    if ps.len() > 1 && ps[0] == "scenes" { let ids = a.doc.scenes(); for i in 0..ids.len() { if ids[i] == ps[1] { ps[1] = "$i"; break } } }
+    if !a.doc.shape.is_empty() { if in_shape(ps, a.doc.shape) is .Some(own) { if peek(a.doc.root, own, 0) is .Some(_) { ps = own } } }
+    if ps.len() > 1 && ps[0] == "scenes" { let ids = a.doc.all_scenes(); for i in 0..ids.len() { if ids[i] == ps[1] { ps[1] = "$i"; break } } }
     let data = if path.is_empty() { Option<u64>.None } else { json_line(sg_read("${a.dir}/project.json"), ps) }
     let drawn = stage_layout_line(a)
     if data is .Some(n) {

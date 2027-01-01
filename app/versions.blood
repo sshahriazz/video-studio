@@ -144,11 +144,14 @@ pub fn view_shape_note(a: App, mut v: ui.View<Msg>) {
 pub fn view_ways(a: App, mut v: ui.View<Msg>) {
     let all = a.doc.versions_of(a.scene)
     v.col("ways", ui.Box { gap: 6.0 }) { mut v =>
-        small(a.look, mut v, "l", "Versions of this scene")
+        v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            small(a.look, mut v, "l", if all.len() > 1 { "Versions of this scene" } else { "One version of this scene" })
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(a.look, mut v, "add", "Add a version", .Ghost, act("view.add", ""))
+        }
         if all.len() > 1 { for k in 0..(all.len() + 5) / 6 { v.row("r$k", ui.Box { gap: 6.0 }) { mut v =>
             for i in k * 6..std.num.min<u64>(k * 6 + 6, all.len()) { push_button(a.look, mut v, "w$i", "${i + 1}", if all[i] == a.scene { .Primary } else { .Secondary }, act("view.scene", all[i])) }
         } } }
-        push_button(a.look, mut v, "add", "Add a version", .Secondary, act("view.add", ""))
         if all.len() > 1 {
             if all[0] != a.scene { push_button(a.look, mut v, "main", "Use this one in the video", .Ghost, act("view.main", "")) }
             small(a.look, mut v, "t", "Export makes a video with each of them.")

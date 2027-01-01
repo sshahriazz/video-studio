@@ -105,3 +105,7 @@ test "a video is drawn in parts that leave no picture out" {
     assert std.text.join(part_said(1, 24u32), " ") == "0 1"
 }
 fn part_said(n: u64, fps: u32) -> Vec<str> { let out: Vec<str> = []; for x in part_starts(n, fps) { out.push("$x") }; out }
+test "changes for one format are said as such" {
+    assert review_label("in/16:9/place/text.title/x") == "In 16:9: ${review_label("place/text.title/x")}"
+    assert review_label("captions/in/1:1/fx/captions/color") == "In 1:1: ${review_label("captions/fx/captions/color")}"
+}
