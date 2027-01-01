@@ -252,7 +252,7 @@ fn told_fields(args: Vec<str>, from: u64) -> Vec<(str, std.json.Value)> fails { 
 }
 fn told_scene(d: Doc, args: Vec<str>, at: u64) -> str fails { Trouble } {
     let s = if args.len() > at { args[at].clone() } else { "" }
-    if !d.scenes().contains(s) { fail Trouble { why: if s.is_empty() { "Name the scene. This video has ${std.text.join(d.scenes(), ", ")}." } else { "There is no scene called $s. This video has ${std.text.join(d.scenes(), ", ")}." }, code: "no_scene", scene: s } }
+    if !d.all_scenes().contains(s) { fail Trouble { why: if s.is_empty() { "Name the scene. This video has ${std.text.join(d.scenes(), ", ")}." } else { "There is no scene called $s. This video has ${std.text.join(d.scenes(), ", ")}." }, code: "no_scene", scene: s } }
     s
 }
 /// Saves what a command changed. What the schema would not take is refused, and nothing is saved then.
@@ -268,7 +268,7 @@ fn object_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sy
     let d = load_doc(dir)?
     let what = if args.is_empty() { "list" } else { args[0].clone() }
     if what == "list" {
-        for s in d.scenes() { if args.len() > 1 && args[1] != s { continue }; let all = d.things(s); if !all.is_empty() || args.len() > 1 { tell("$s:${if all.is_empty() { " no objects" } else { "" }}") }; for x in all { tell("  ${thing_line(x)}") } }
+        for s in d.all_scenes() { if args.len() > 1 && args[1] != s { continue }; let all = d.things(s); if !all.is_empty() || args.len() > 1 { tell("$s:${if all.is_empty() { " no objects" } else { "" }}") }; for x in all { tell("  ${thing_line(x)}") } }
         return
     }
     if what != "add" && what != "set" && what != "remove" && what != "order" { fail Trouble { why: "object takes list, add, set, remove or order.", code: "bad_argument" } }

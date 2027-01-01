@@ -1,0 +1,155 @@
+/// Versions of a video: the same scenes in another format, and scenes that can stand in for another one, such as three
+/// openings to try out. How the project keeps them is in `core.blood`, next to the document.
+///
+/// A format keeps only what differs, under a scene's `in/16:9`: places and sizes, and looks when the person wants that.
+/// A stand-in is a whole scene with `instead`, the id of the scene it takes the place of. It has its own words, voice,
+/// picture and timing, and everything that works on a scene works on it.
+namespace studio
+
+pub const SHAPES: [str; 4] = ["9:16", "4:5", "1:1", "16:9"]
+
+/// One version: a format, and the scene that stands in for another one. Both empty is the video itself.
+@derive(Eq, std.Json) pub struct Cut { pub shape: str = "", pub with: str = "" }
+
+/// The video's own format.
+pub fn own_shape(d: Doc) -> str { let s = fk_str(d.root, "format"); if SHAPES.to_vec().contains(s) { s } else { "9:16" } }
+pub fn Doc.in_cut(d: Doc, c: Cut) -> Doc {
+    let out = Doc { root: d.root.clone(), rev: d.rev }
+    if c.shape != own_shape(d) { out.shape = c.shape.clone() }
+    if !c.with.is_empty() { out.show(c.with) }
+    out
+}
+/// The formats the video is meant for, its own first.
+pub fn shapes_of(d: Doc) -> Vec<str> {
+    let out: Vec<str> = [own_shape(d)]
+    match d.get("formats") { .List { items } => for i in 0..items.len() { let s = items[i].as_str() ?? ""; if SHAPES.to_vec().contains(s) && !out.contains(s) { out.push(s) } }, _ => {} }
+    out
+}
+/// Every format with every stand-in, and with none.
+pub fn cuts_of(shapes: Vec<str>, withs: Vec<str>) -> Vec<Cut> {
+    let out: Vec<Cut> = []
+    for s in shapes { for w in withs { out.push(Cut { shape: s.clone(), with: w.clone() }) } }
+    out
+}
+/// `16:9, Hook 2`
+pub fn cut_name(d: Doc, c: Cut) -> str {
+    let shape = if c.shape.is_empty() { own_shape(d) } else { c.shape.clone() }
+    if c.with.is_empty() { shape } else { "$shape, ${side_title(c.with)}" }
+}
+/// Takes `--format 16:9` and `--with SCENE` out of a command's words, and puts that version on show.
+pub fn told_cut(args: Vec<str>, mut d: Doc) -> Vec<str> fails { Trouble } {
+    let out: Vec<str> = []
+    let i = 0u64
+    while i < args.len() {
+        let next = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        if args[i] == "--format" {
+            if !SHAPES.to_vec().contains(next) { fail Trouble { why: "Formats are 9:16, 4:5, 1:1 and 16:9.", code: "bad_argument" } }
+            if next != own_shape(d) { d.shape = next; d.only = true }
+            i += 2
+        } else if args[i] == "--with" { told_stand_in(d, next)?; d.show(next); i += 2 }
+        else { out.push(args[i].clone()); i += 1 }
+    }
+    out
+}
+pub fn told_stand_in(d: Doc, id: str) fails { Trouble } {
+    let all = d.stand_ins()
+    if !all.contains(id) { fail Trouble { why: if all.is_empty() { "No scene of this video can stand in for another one. Give a scene an `instead`, the id of the scene it takes the place of." } else { "$id does not stand in for another scene. These do: ${std.text.join(all, ", ")}." }, code: "no_such_scene", scene: id.clone() } }
+}
+
+// ---------- in the window
+
+/// Shows another version. The film is made again, and the pick stays when the scene is in that version too.
+fn view_changed(mut a: App) {
+    a.film.rev = std.u64.MAX
+    a.stage.full = false
+    if !a.doc.scenes().contains(a.scene) && a.key != "captions" { let all = a.doc.scenes(); a.scene = if all.is_empty() { "" } else { all[0].clone() }; a.key = "" }
+}
+/// Puts a scene on show, and the playhead on it once the film is there.
+pub fn show_scene(mut a: App, id: str) {
+    a.doc.show(id)
+    view_changed(mut a)
+    line_pick(mut a, id)
+    a.line.ahead = true
+}
+/// `shape|16:9`, `only`, `scene|ID`, `add`: another way to do the picked scene, `main`: the one that is used when nothing else is asked for.
+pub fn do_view(mut a: App, what: str, arg: str) -> bool needs { std.sys.Fs } {
+    match what {
+        "shape" => {
+            if !SHAPES.to_vec().contains(arg) { return false }
+            a.doc.shape = if arg == own_shape(a.doc) { "" } else { arg.clone() }
+            a.also = []
+            view_changed(mut a)
+            a.say(if a.doc.shape.is_empty() { "This is the video's own format." } else { "This is the video in $arg. What you move or size here stays in $arg." })
+        }
+        "only" => a.doc.only = !a.doc.only
+        "scene" => { if !a.doc.all_scenes().contains(arg) { return false }; show_scene(mut a, arg) }
+        "add" => {
+            if a.scene.is_empty() || !a.doc.all_scenes().contains(a.scene) { a.say("Pick a scene first."); return true }
+            let (old, main) = (a.scene.clone(), a.doc.main_of(a.scene))
+            let have = a.doc.versions_of(main)
+            if have.len() >= MOST_WAYS { a.warn("A scene can have up to $MOST_WAYS versions."); return true }
+            let id = line_new_id(a, main)
+            for e in ["wav", "json"] { let _ = line_file(mut a, "voice/$old.$e", "voice/$id.$e") }
+            let one = with(with(a.doc.get("scenes/$old"), ["id"], 0, .Some(json_text(id))), ["instead"], 0, .Some(json_text(main)))
+            let out: Vec<std.json.Value> = []
+            for g in line_groups(a.doc) { for x in g { out.push(x.clone()) }; if line_str(g[0], "id") == main { out.push(one.clone()) } }
+            a.doc.group = ""
+            a.doc.set("scenes", json_list(out), a.now)
+            a.doc.group = ""
+            show_scene(mut a, id)
+            a.say("This is version ${have.len() + 1} of ${side_title(main)}. Change its words, picture or look. The other scenes stay the same.")
+        }
+        "main" => {
+            let main = a.doc.main_of(a.scene)
+            if main == a.scene { return true }
+            let out: Vec<std.json.Value> = []
+            for g in line_groups(a.doc) {
+                if line_str(g[0], "id") != main { for x in g { out.push(x.clone()) }; continue }
+                for x in g { if line_str(x, "id") == a.scene { out.push(with(x, ["instead"], 0, .None)) } }
+                for x in g { if line_str(x, "id") != a.scene { out.push(with(x, ["instead"], 0, .Some(json_text(a.scene)))) } }
+            }
+            a.doc.group = ""
+            a.doc.set("scenes", json_list(out), a.now)
+            a.doc.group = ""
+            let id = a.scene.clone()
+            show_scene(mut a, id)
+            a.say("The video uses this version now.")
+        }
+        _ => return false
+    }
+    true
+}
+const MOST_WAYS: u64 = 12
+/// The formats in the bar at the top.
+pub fn view_shapes(a: App, mut v: ui.View<Msg>) {
+    if a.doc.count("scenes") == 0 { return }
+    let now = if a.doc.shape.is_empty() { own_shape(a.doc) } else { a.doc.shape.clone() }
+    let at: u64 = 0
+    for i in 0..SHAPES.len { if SHAPES[i] == now { at = i } }
+    ui.kit.segments(mut v, "shape", SHAPES, at, 212.0, a.look.theme, |i: u64| -> Msg { act("view.shape", SHAPES[i]) })
+}
+/// Above the settings of an element, while another format is on show.
+pub fn view_shape_note(a: App, mut v: ui.View<Msg>) {
+    if a.doc.shape.is_empty() { return }
+    let st = v.style(ui.Style { bg: .Some(a.look.tint), radius: 8.0 })
+    v.col("shape", ui.Box { gap: 6.0, pad: ui.Insets.xy(12.0, 10.0), style: st }) { mut v =>
+        head(a.look, mut v, "n", "In ${a.doc.shape}")
+        wrapped(a.look, mut v, "t", if a.doc.only { "What you change here, words aside, stays in this format." } else { "Places and sizes you change stay in this format. Looks change in all of them." }, a.left_w - 68.0, false)
+        side_switch(a.look, mut v, "only", "Looks only here too", a.doc.only, act("view.only", ""))
+    }
+}
+/// The versions of the picked scene, in its panel.
+pub fn view_ways(a: App, mut v: ui.View<Msg>) {
+    let all = a.doc.versions_of(a.scene)
+    v.col("ways", ui.Box { gap: 6.0 }) { mut v =>
+        small(a.look, mut v, "l", "Versions of this scene")
+        if all.len() > 1 { for k in 0..(all.len() + 5) / 6 { v.row("r$k", ui.Box { gap: 6.0 }) { mut v =>
+            for i in k * 6..std.num.min<u64>(k * 6 + 6, all.len()) { push_button(a.look, mut v, "w$i", "${i + 1}", if all[i] == a.scene { .Primary } else { .Secondary }, act("view.scene", all[i])) }
+        } } }
+        push_button(a.look, mut v, "add", "Add a version", .Secondary, act("view.add", ""))
+        if all.len() > 1 {
+            if all[0] != a.scene { push_button(a.look, mut v, "main", "Use this one in the video", .Ghost, act("view.main", "")) }
+            small(a.look, mut v, "t", "Export makes a video with each of them.")
+        }
+    }
+}

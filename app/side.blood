@@ -113,7 +113,7 @@ fn side_drop_all(mut d: Doc, paths: Vec<str>, now: u64) {
     for p in paths { if d.has(p) { some = true } }
     if !some { return }
     d.step("", now)
-    for p in paths { if d.has(p) { d.root = with(d.root, parts_of(p), 0, .None) } }
+    for p in paths { if d.has(p) { d.clear(p) } }
     d.rev += 1
 }
 
@@ -584,6 +584,7 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
     }
     if a.pick_count() > 1 { view_scenes(a, mut v); return }
     let layout = a.doc.text(a.of_scene("layout"))
+    view_ways(a, mut v)
     side_box(a, mut v, a.of_scene("say"), "What the voice says", "Leave empty for a scene without a voice.", 2)
     view_line_voice(a, mut v)
     let layouts: Vec<SideChoice> = []
@@ -722,6 +723,7 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
         ui.kit.button(mut v, "paste", "Paste look", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.side.look.is_empty() }, a.look.theme, act("side.pastelook", ""))
     }
     if a.key == "captions" { view_captions(a, mut v) }
+    view_shape_note(a, mut v)
     view_picks(a, mut v)
     let words = a.key.starts_with("text.")
     if words && a.pick_count() < 2 { side_box(a, mut v, a.of_scene("text/${a.key[5..a.key.len()]}"), if a.key == "text.stars" { "How many, up to 5" } else { "Words" }, "", 1) }
@@ -1133,8 +1135,8 @@ fn side_before(mut a: App, on: bool) {
         if !a.doc.has(a.of_key("")) && !a.doc.has(a.side_place("")) { return }
         a.side.kept = a.doc.root.encode()
         a.side.kept_dirty = a.doc.rev != a.doc.saved
-        if is_thing(a.key) { let p = a.of_key(""); a.doc.root = with(a.doc.root, parts_of(p), 0, .Some(thing_bare(a.doc.get(p)))) }
-        else { for p in [a.of_key(""), a.side_place("")] { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } } }
+        if is_thing(a.key) { let p = a.of_key(""); a.doc.put(p, thing_bare(a.doc.get(p))) }
+        else { for p in [a.of_key(""), a.side_place("")] { if a.doc.has(p) { a.doc.clear(p) } } }
         a.doc.rev += 1
         a.doc.saved = a.doc.rev
         a.side.kept_rev = a.doc.rev

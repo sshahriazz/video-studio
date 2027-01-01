@@ -156,7 +156,7 @@ fn look_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.
             if what == "save" { let why = save_look(d.get(path), name); if !why.is_empty() { fail Trouble { why, code: "look" } }; tell("Kept the look $name."); return }
             let Some(x) = look_named(ready_looks(res), name) else { fail Trouble { why: "There is no look called $name. See ./studio look list.", code: "look" } }
             let kind = if is_thing(args[3]) { d.text("$path/type") } else if args[3] == "media" || args[3] == "logo" { "picture" } else { "text" }
-            d.root = with(d.root, parts_of(path), 0, .Some(look_on(d.get(path), x.set, kind == "picture", kind == "text")))
+            d.put(path, look_on(d.get(path), x.set, kind == "picture", kind == "text"))
             told_save(res, dir, d, s)?
             tell("${args[3]} in $s now has the look ${x.name}.")
         }

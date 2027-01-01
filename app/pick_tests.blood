@@ -43,7 +43,7 @@ test "several scenes move, are copied and are deleted together" {
         let a = pick_test_app()
         a.scene = "b"
         let _ = do_pick(mut a, "add", "d")
-        assert pick_test_order(App { doc: Doc { root: line_with(a.doc.root, "scenes", .Some(json_list(line_moved(line_list(a.doc.root), line_picked(a), 0)))) }, ..pick_test_app() }) == "bdac"
+        assert pick_test_order(App { doc: Doc { root: line_with(a.doc.root, "scenes", .Some(line_flat(line_moved(line_groups(a.doc), line_picked(a), 0)))) }, ..pick_test_app() }) == "bdac"
         a.line.scenes = [line_test_scene("a", 0.0, 1.0), line_test_scene("b", 1.0, 2.0), line_test_scene("c", 2.0, 3.0), line_test_scene("d", 3.0, 4.0)]
         line_duplicate(mut a)
         assert pick_test_order(a) == "abcdb-2d-2" && a.pick_count() == 2 && a.scene == "d-2"

@@ -479,11 +479,15 @@ fn fk_shown(said: Vec<FkSaid>, caps: std.json.Value) -> Vec<FkSaid> {
 /// The width and height of a format, in pixels.
 pub fn film_size(format: str) -> (u32, u32) { match format { "4:5" => (1080u32, 1350u32), "1:1" => (1080u32, 1080u32), "16:9" => (1920u32, 1080u32), _ => (1080u32, 1920u32) } }
 
+/// Each version has a film file of its own, so a command that looks at one never changes what the open app shows.
+fn film_path(dir: str, doc: Doc) -> str { let v = doc.version(); "$dir/.studio/film${if v.is_empty() { "" } else { "-${clean_name(v)}" }}.json" }
 /// `old` is what is known already. With `wait`, new videos are looked at before this returns.
-fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> FilmState needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> FilmState needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let s = move old
+    // From here on there is one version: its scenes, in its format.
+    let doc = Doc { root: asked.shown(), rev: asked.rev }
     if s.dir != dir {
-        s = FilmState { dir: dir.clone(), path: "$dir/.studio/film.json" }
+        s = FilmState { dir: dir.clone(), path: film_path(dir, asked) }
         s.media = try { std.json.decode<Vec<MediaInfo>>(std.sys.Fs.read_text("$dir/.studio/media.json")?)? } catch { _ => [] }
     }
     s.rev = doc.rev; s.spans = []; s.words = []; s.missing = []; s.unknown = []; s.watch = []
@@ -593,7 +597,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
     }
     if text != s.body { s.body = text; s.made += 1; s.ready = false; s.error = "" }
     // The engine keeps files open by their path, so a new file under an old name needs a new engine.
-    s.engine_mark = "${s.engine}|${s.engine_date}|${s.swaps}"
+    s.engine_mark = "${s.engine}|${s.engine_date}|${s.swaps}|${s.path}"
     if s.media_new { s.media_new = false; let _ = try { std.sys.Fs.write_atomic("$dir/.studio/media.json", std.bytes.of_str(std.json.encode(s.media)).view_of())?; true } catch { _ => false } }
     s
 }
@@ -612,6 +616,8 @@ fn fk_engine(mut s: FilmState, res: str, dir: str) needs { std.sys.Fs } {
 pub fn build_film(mut a: App) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     if a.dir.is_empty() || a.doc.root.is_null() { return false }
     let old = std.mem.replace(mut a.film, FilmState {})
+    let path = film_path(a.dir, a.doc)
+    if old.dir == a.dir && old.path != path { old.path = path; old.whole = ""; old.body = "" }
     a.film = fk_make(a.res, a.dir, a.doc, move old, false)
     a.dirty = true
     a.film.error.is_empty()

@@ -114,7 +114,7 @@ fn temp_only(name: str) -> bool { name.starts_with(".") || side_has(["exports", 
 struct Ask { text: str, name: str }
 fn temp_asks(d: Doc) -> Vec<Ask> {
     let out: Vec<Ask> = []
-    for id in d.scenes() {
+    for id in d.all_scenes() {
         let all: Vec<(str, str)> = []
         for k in d.keys("scenes/$id/text") { all.push((d.text("scenes/$id/text/$k"), "${side_title(id)} ${std.text.lower(side_title(k))}")) }
         for i in 0..d.count("scenes/$id/items") { all.push((d.text("scenes/$id/items/$i").split("|")[0].trim(), "${side_title(id)} point ${i + 1}")) }

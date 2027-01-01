@@ -8,7 +8,7 @@ struct Wave { file: str, src: str = "", tops: Vec<f32> = [], most: f32 = 0.0, le
     state: u64 = 0, at: u64 = 0, end: u64 = 0, frame: u64 = 2, rate: u64 = 44100, since: u64 = 0
     /// The date of the file these values are from.
     date: i64 = 0 }
-struct LineScene { id: str, start: f64, end: f64, min: f64, voice: str, voice_file: str, voice_at: f64, voice_len: f64
+struct LineScene { ways: str = "", id: str, start: f64, end: f64, min: f64, voice: str, voice_file: str, voice_at: f64, voice_len: f64
     /// How the picture comes in, and whether that is the video's own setting.
     way: str, own_way: bool, video: str = "", video_at: f64 = 0.0, speed: f64 = 1.0, heard: bool = false
     /// When each spoken word starts and ends, in seconds of the video.
@@ -214,7 +214,7 @@ fn line_scene_view(a: App, mut v: ui.View<Msg>, i: u64) {
         v.col("in", ui.Box { w: .Fill, h: .Fill, gap: 1.0, pad: ui.Insets { left: if grip { 14.0 } else { 11.0 }, top: 5.0 } }) { mut v =>
             let name = v.style(line_ink(12.0, ui.FACE_MEDIUM, k.ink))
             let side: f64 = if grip { 18.0 } else { 15.0 }
-            if w > side + 18.0 { v.text_box("n", line_name(s.id), .Fixed { pt: (w - side).to_f32() }, .Fixed { pt: 16.0 }, name) }
+            if w > side + 18.0 { v.text_box("n", if s.ways.is_empty() { line_name(s.id) } else { s.ways.clone() }, .Fixed { pt: (w - side).to_f32() }, .Fixed { pt: 16.0 }, name) }
             let soft = v.style(line_ink(11.0, ui.FACE_REGULAR, k.soft))
             let long = line_secs(s.end - s.start)
             if w > side + long.len().to_f64() * 6.3 { v.text("d", long, soft) }
@@ -482,12 +482,26 @@ fn line_list(root: std.json.Value) -> Vec<std.json.Value> {
     if root.get_view("scenes") is .Some(s) { match s { .List { items } => { for i in 0..items.len() { out.push(items[i].clone()) } }, _ => {} } }
     out
 }
+/// The scenes of the video in order, each with those that can stand in for it after it.
+fn line_groups(d: Doc) -> Vec<Vec<std.json.Value>> {
+    let out: Vec<Vec<std.json.Value>> = []
+    let all = line_list(d.root)
+    for i in 0..all.len() {
+        let id = line_str(all[i], "id")
+        if d.main_of(id) != id { continue }
+        let one: Vec<std.json.Value> = [all[i].clone()]
+        for k in 0..all.len() { let x = line_str(all[k], "id"); if x != id && d.main_of(x) == id { one.push(all[k].clone()) } }
+        out.push(one)
+    }
+    out
+}
+fn line_flat(all: Vec<Vec<std.json.Value>>) -> std.json.Value { let out: Vec<std.json.Value> = []; for g in all { for x in g { out.push(x.clone()) } }; json_list(out) }
 fn line_place(all: Vec<std.json.Value>, id: str) -> Option<u64> { for i in 0..all.len() { if line_str(all[i], "id") == id { return .Some(i) } }; .None }
 fn line_str(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 fn line_f(v: std.json.Value, key: str, other: f64) -> f64 { if v.get_view(key) is .Some(x) { x.as_f64() ?? other } else { other } }
 /// A name no scene has: `offer`, `offer-2`, `offer-3`.
 fn line_new_id(a: App, base: str) -> str {
-    let have = a.doc.scenes()
+    let have = a.doc.all_scenes()
     let k: u64 = 1
     loop {
         let id = if k == 1 { base.clone() } else { "$base-$k" }
@@ -666,24 +680,25 @@ fn line_up(mut a: App) {
         if line_at(a, g.id) is .Some(i) { let s = a.line.scenes[i].clone(); if a.t < s.start || a.t >= s.end { a.t = std.num.clamp<f64>(line_even(a, g.t), s.start, s.end - line_frame(a)) } }
         return
     }
-    let all = line_list(a.doc.root)
-    if line_place(all, g.id) is .None { return }
-    let out = line_moved(all, line_picked(a), g.to)
+    let all = line_groups(a.doc)
+    let ids: Vec<str> = []
+    for x in line_picked(a) { ids.push(a.doc.main_of(x)) }
+    let out = line_moved(all, ids, g.to)
     let same = true
-    for i in 0..all.len() { if line_str(all[i], "id") != line_str(out[i], "id") { same = false } }
+    for i in 0..all.len() { if line_str(all[i][0], "id") != line_str(out[i][0], "id") { same = false } }
     if same { return }
-    a.doc.set("scenes", json_list(out), a.now)
+    a.doc.set("scenes", line_flat(out), a.now)
     a.doc.group = ""
     a.say(if a.pick_count() > 1 { "Moved ${a.pick_count()} scenes" } else { "Moved ${line_name(g.id)}" })
 }
 /// The picked scenes, in the order of the video.
 fn line_picked(a: App) -> Vec<str> { let out: Vec<str> = []; for id in a.doc.scenes() { if id == a.scene || (a.key.is_empty() && a.is_picked(id, "")) { out.push(id.clone()) } }; out }
-/// The scenes with those of `ids` taken out and put back together before the one at `to`.
-fn line_moved(all: Vec<std.json.Value>, ids: Vec<str>, to: u64) -> Vec<std.json.Value> {
-    let out: Vec<std.json.Value> = []
+/// The scenes with those of `ids` taken out and put back together before the one at `to`. Stand-ins go with their scene.
+fn line_moved(all: Vec<Vec<std.json.Value>>, ids: Vec<str>, to: u64) -> Vec<Vec<std.json.Value>> {
+    let out: Vec<Vec<std.json.Value>> = []
     for i in 0..all.len() + 1 {
-        if i == to { for x in all { if side_has(ids, line_str(x, "id")) { out.push(x.clone()) } } }
-        if i < all.len() && !side_has(ids, line_str(all[i], "id")) { out.push(all[i].clone()) }
+        if i == to { for x in all { if side_has(ids, line_str(x[0], "id")) { out.push(x.clone()) } } }
+        if i < all.len() && !side_has(ids, line_str(all[i][0], "id")) { out.push(all[i].clone()) }
     }
     out
 }
@@ -700,16 +715,37 @@ fn line_zoom(mut a: App, by: f64, t: f64) {
     a.line.pps = if a.line.zoom > 0.0 { next } else { line_fit(a) }
     line_scroll(mut a, t - x / a.line.pps)
 }
-/// Puts new scenes in the list after `after`, and picks the first of them.
+/// Puts new scenes in the list after `after` and its stand-ins. With `instead` they take its place, and what stood in
+/// for it stands in for the first of them.
 fn line_insert(mut a: App, after: str, new: Vec<std.json.Value>, instead: bool) {
-    let all = line_list(a.doc.root)
-    let at = line_place(all, after)
+    let main = a.doc.main_of(after)
     let out: Vec<std.json.Value> = []
-    for i in 0..all.len() { let here = at is .Some(k) && k == i; if !(here && instead) { out.push(all[i].clone()) }; if here { for n in new { out.push(n.clone()) } } }
-    if at is .None { for n in new { out.push(n.clone()) } }
+    let put = false
+    for g in line_groups(a.doc) {
+        if line_str(g[0], "id") != main { for x in g { out.push(x.clone()) }; continue }
+        put = true
+        if !instead { for x in g { out.push(x.clone()) }; for n in new { out.push(n.clone()) }; continue }
+        for i in 0..new.len() {
+            out.push(new[i].clone())
+            if i == 0 { for k in 1..g.len() { out.push(line_with(g[k], "instead", .Some(json_text(line_str(new[0], "id"))))) } }
+        }
+    }
+    if !put { for n in new { out.push(n.clone()) } }
     a.doc.group = ""
     a.doc.set("scenes", json_list(out), a.now)
     a.doc.group = ""
+}
+/// The scenes without those of `ids`. The first stand-in of one that goes takes its place for good.
+fn line_without(d: Doc, ids: Vec<str>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for g in line_groups(d) {
+        let left: Vec<std.json.Value> = []
+        for x in g { if !side_has(ids, line_str(x, "id")) { left.push(x.clone()) } }
+        if left.is_empty() { continue }
+        let first = line_str(left[0], "id")
+        for i in 0..left.len() { out.push(line_with(left[i], "instead", if i == 0 { .None } else { .Some(json_text(first)) })) }
+    }
+    json_list(out)
 }
 fn line_add(mut a: App, layout: str) {
     let id = line_new_id(a, layout)
@@ -749,14 +785,14 @@ fn line_duplicate(mut a: App) needs { std.sys.Fs } {
         // The copies go after the last of them, in the same order, and are what is picked then.
         let new: Vec<std.json.Value> = []
         let now: Vec<(str, str)> = []
-        let taken = a.doc.scenes()
+        let taken = a.doc.all_scenes()
         for old in ids {
             let k: u64 = 2
             while side_has(taken, "$old-$k") { k += 1 }
             let id = "$old-$k"
             taken.push(id.clone())
             for e in ["wav", "json"] { let _ = line_file(mut a, "voice/$old.$e", "voice/$id.$e") }
-            new.push(line_with(a.doc.get("scenes/$old"), "id", .Some(json_text(id))))
+            new.push(line_with(line_with(a.doc.get("scenes/$old"), "id", .Some(json_text(id))), "instead", .None))
             now.push((id.clone(), ""))
         }
         line_insert(mut a, ids[ids.len() - 1], new, false)
@@ -768,7 +804,7 @@ fn line_duplicate(mut a: App) needs { std.sys.Fs } {
     let id = line_new_id(a, old)
     // The recording is copied too, so the new scene speaks straight away.
     for e in ["wav", "json"] { let _ = line_file(mut a, "voice/$old.$e", "voice/$id.$e") }
-    let one = line_with(a.doc.get("scenes/$old"), "id", .Some(json_text(id)))
+    let one = line_with(line_with(a.doc.get("scenes/$old"), "id", .Some(json_text(id))), "instead", .None)
     line_insert(mut a, old, [one], false)
     line_pick(mut a, id)
     a.line.ahead = true
@@ -792,23 +828,25 @@ fn line_delete(mut a: App) {
     let ids = line_picked(a)
     if ids.len() > 1 {
         // Then the first scene after them is picked, or the last one that is left.
-        let left: Vec<std.json.Value> = []
         let (next, last, gone): (str, str, bool) = ("", "", false)
-        for s in line_list(a.doc.root) {
-            let id = line_str(s, "id")
+        for id in a.doc.scenes() {
             if side_has(ids, id) { gone = true; continue }
             if gone && next.is_empty() { next = id.clone() }
             last = id.clone()
-            left.push(s.clone())
         }
-        a.doc.set("scenes", json_list(left), a.now)
+        a.doc.set("scenes", line_without(a.doc, ids), a.now)
         a.doc.group = ""
         line_pick(mut a, if next.is_empty() { last } else { next })
         a.say("${ids.len()} scenes deleted. Undo brings them back.")
         return
     }
     let name = line_name(a.scene)
-    a.doc.drop("scenes/${a.scene}", a.now)
+    let own = a.doc.versions_of(a.scene)
+    a.doc.group = ""
+    a.doc.set("scenes", line_without(a.doc, [a.scene.clone()]), a.now)
+    a.doc.group = ""
+    // With one of several ways gone, the next one is on show.
+    if own.len() > 1 { let to = if own[0] == a.scene { own[1].clone() } else { own[0].clone() }; line_pick(mut a, to); a.say("$name deleted. Undo brings it back."); return }
     let n = a.line.scenes.len()
     if n > 1 { let next = a.line.scenes[if i + 1 < n { i + 1 } else { i - 1 }].id.clone(); line_pick(mut a, next); a.t = std.num.min<f64>(a.t, a.line.scenes[i].start) } else { line_pick(mut a, "") }
     a.say("$name deleted. Undo brings it back.")
@@ -857,6 +895,7 @@ fn line_split(mut a: App) needs { std.sys.Fs, std.sys.Process } {
     for i in 0..a.line.scenes.len() { if a.t > a.line.scenes[i].start + 0.1 && a.t < a.line.scenes[i].end - 0.1 { at = .Some(i) } }
     let Some(i) = at else { a.say("Move the playhead inside a scene to split it there."); return }
     let s = a.line.scenes[i].clone()
+    if a.doc.main_of(s.id) != s.id { a.say("Press Use this one in the video first. Then it can be split."); return }
     let (c, whole) = (a.t - s.start, s.end - s.start)
     let one = a.doc.get("scenes/${s.id}")
     let own = line_str(one, "voiceFile")
@@ -939,7 +978,7 @@ pub fn do_line(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             let root = line_with(a.doc.root, "transition", .Some(json_text(arg)))
             let own = "scenes/${a.line.menu}/transitionLen"
             let long: Option<std.json.Value> = if a.doc.has(own) { line_num(a.doc.num(own, 0.45)) } else { .None }
-            for id in a.doc.scenes() { root = line_with(line_with(root, "scenes/$id/transition", .None), "scenes/$id/transitionLen", long) }
+            for id in a.doc.all_scenes() { root = line_with(line_with(root, "scenes/$id/transition", .None), "scenes/$id/transitionLen", long) }
             a.doc.group = ""; line_keep(mut a, move root); a.doc.group = ""
             a.line.menu = ""
             a.say("Every scene now comes in the same way.")
@@ -984,7 +1023,10 @@ fn line_read(mut a: App) needs { std.sys.Fs } {
         for x in own_layouts { if x == layout { known = true } }
         if !known && own_layouts.len() < 4 { own_layouts.push(layout) }
         let own = line_str(j, "transition")
-        let one = LineScene { id: s.id.clone(), start: s.start, end: s.end, min: s.min, voice: s.voice.clone(), voice_file: s.voice_file.clone(), voice_at: s.voice_at, voice_len: s.voice_len, way: if own.is_empty() { way.clone() } else { own.clone() }, own_way: !own.is_empty() }
+        let can = d.versions_of(s.id)
+        let ways = ""
+        if can.len() > 1 { for n in 0..can.len() { if can[n] == s.id { ways = "${line_name(can[0])} ${n + 1}/${can.len()}" } } }
+        let one = LineScene { ways, id: s.id.clone(), start: s.start, end: s.end, min: s.min, voice: s.voice.clone(), voice_file: s.voice_file.clone(), voice_at: s.voice_at, voice_len: s.voice_len, way: if own.is_empty() { way.clone() } else { own.clone() }, own_way: !own.is_empty() }
         let m = line_str(j, "media")
         if line_is_video(m) {
             one.video = m.clone(); one.video_at = line_f(j, "mediaStart", 0.0); one.speed = std.num.max<f64>(line_f(j, "speed", 1.0), 0.05)

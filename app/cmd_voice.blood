@@ -91,7 +91,7 @@ fn last_words(log: str) -> str needs { std.sys.Fs } {
 /// `voice [SCENE …] [--again]`, or `voice SCENE --take N`
 pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let d = load_doc(dir)?
-    let all = d.scenes()
+    let all = d.all_scenes()
     let again = false
     let ids: Vec<str> = []
     if args.contains("--take") {

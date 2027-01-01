@@ -478,7 +478,7 @@ fn stage_mark(mut a: App, all: Vec<(str, f64)>, group: str) {
     let out: Vec<(str, std.json.Value)> = []
     let pull = group.starts_with("stage.drag.")
     // The others follow from where they were when the drag began, so nothing adds up on the way.
-    let from = if a.others().is_empty() { Doc {} } else { Doc { root: if pull { a.stage.drag.root.clone() } else { a.doc.root.clone() } } }
+    let from = if a.others().is_empty() { Doc {} } else { a.doc.like(if pull { a.stage.drag.root.clone() } else { a.doc.root.clone() }) }
     for x in all {
         let path = a.stage_place(x.0)
         for p in a.also_at(path) {
@@ -498,7 +498,7 @@ fn stage_push(mut a: App, x: f64, y: f64) {
 /// Several places taken out as one undo step.
 fn stage_drop(mut a: App, paths: Vec<str>) {
     a.doc.step("", a.now)
-    for p in paths { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } }
+    for p in paths { if a.doc.has(p) { a.doc.clear(p) } }
     a.doc.rev += 1
 }
 fn stage_choose(mut a: App, scene: str, key: str) { if a.key != key || a.scene != scene { a.stage.code = ""; a.stage.writing = ""; a.stage.asking = false }; a.also = []; a.scene = scene.clone(); a.key = key.clone(); a.tab = if key.is_empty() { 1 } else { 2 } }

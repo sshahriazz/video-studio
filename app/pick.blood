@@ -114,7 +114,7 @@ fn pick_reset(mut a: App) {
     for x in a.picks() { if is_thing(x.1) { let p = "scenes/${x.0}/fx/${x.1}"; if a.doc.has(p) { bare.push((p.clone(), thing_bare(a.doc.get(p)))) } } }
     if bare.is_empty() { side_drop_all(mut a.doc, all, a.now); return }
     a.doc.set_all(bare, "", a.now)
-    for p in all { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } }
+    for p in all { if a.doc.has(p) { a.doc.clear(p) } }
 }
 /// How many are picked.
 fn App.pick_count(a: App) -> u64 { a.picks().len() }

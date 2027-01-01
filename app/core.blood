@@ -33,6 +33,9 @@ pub struct Doc {
     past: Vec<str> = [], next: Vec<str> = []
     /// The path the last undo step belongs to, and when it was last touched.
     group: str = "", touched: u64 = 0
+    /// Which version of the video is on show. `shape` is a format that is not the video's own, such as `16:9`; `swaps`
+    /// are scenes that stand in for another one. With `only`, looks too stay in that format, and not just places and sizes.
+    shape: str = "", swaps: Vec<str> = [], only: bool = false
 }
 /// What was added to a scene keeps its own look, place and movement: `scenes/S/fx/objects.ID/color` is `scenes/S/objects/ID/color`.
 fn parts_of(path: str) -> Vec<str> {
@@ -61,8 +64,12 @@ fn child_index(v: std.json.Value, part: str, by_id: bool) -> Option<u64> {
 /// Only what was asked for is copied: a panel reads dozens of fields each time it is drawn.
 pub fn Doc.get(d: Doc, path: str) -> std.json.Value {
     let (base, part) = mix_split(path)
-    if !part.is_empty() { return mix_get(mix_read(walk(d.root, parts_of(base), 0).as_str() ?? ""), part) }
-    walk(d.root, parts_of(path), 0)
+    if !part.is_empty() { return mix_get(mix_read(d.get(base).as_str() ?? ""), part) }
+    let ps = parts_of(path)
+    let usual = walk(d.root, ps, 0)
+    if d.shape.is_empty() { return usual }
+    let Some(own) = in_shape(ps, d.shape) else { return usual }
+    if peek(d.root, own, 0) is .Some(x) { laid_over(usual, x) } else { usual }
 }
 fn walk(v: std.json.Value, ps: Vec<str>, i: u64) -> std.json.Value {
     if i >= ps.len() { return v.clone() }
@@ -76,9 +83,17 @@ pub fn Doc.flag(d: Doc, path: str, other: bool) -> bool { d.get(path).as_bool() 
 pub fn Doc.count(d: Doc, path: str) -> u64 { let v = d.get(path); if v.is_array() || v.is_object() { v.len() } else { 0 } }
 /// The names inside an object, in order.
 pub fn Doc.keys(d: Doc, path: str) -> Vec<str> { let out: Vec<str> = []; match d.get(path) { .Object { keys, .. } => { for i in 0..keys.len() { out.push(keys[i].clone()) } }, _ => {} }; out }
-pub fn Doc.scenes(d: Doc) -> Vec<str> {
+/// Every scene in the project, those that stand in for another one too.
+pub fn Doc.all_scenes(d: Doc) -> Vec<str> {
     let out: Vec<str> = []
-    match d.get("scenes") { .List { items } => { for i in 0..items.len() { if items[i].get_view("id") is .Some(x) { out.push(x.as_str() ?? "") } } }, _ => {} }
+    for x in d.scene_list() { out.push(x.0.clone()) }
+    out
+}
+/// The scenes of the version on show, in order.
+pub fn Doc.scenes(d: Doc) -> Vec<str> {
+    let all = d.scene_list()
+    let out: Vec<str> = []
+    for x in all { if is_main(all, x) { out.push(on_show(all, x.0, d.swaps)) } }
     out
 }
 /// A list from its members, and an object from its pairs.
@@ -125,10 +140,10 @@ fn Doc.step(mut d: Doc, group: str, now: u64) {
     d.group = group.clone()
     d.touched = now
 }
-pub fn Doc.set(mut d: Doc, path: str, v: std.json.Value, now: u64) { d.step(path, now); d.root = with(d.root, parts_of(path), 0, .Some(v.clone())); d.rev += 1 }
-pub fn Doc.drop(mut d: Doc, path: str, now: u64) { if !d.has(path) { return }; d.step("", now); d.root = with(d.root, parts_of(path), 0, .None); d.rev += 1 }
+pub fn Doc.set(mut d: Doc, path: str, v: std.json.Value, now: u64) { d.step(path, now); d.put(path, v); d.rev += 1 }
+pub fn Doc.drop(mut d: Doc, path: str, now: u64) { if !d.has(path) { return }; d.step("", now); d.clear(path); d.rev += 1 }
 /// Several changes as one undo step.
-pub fn Doc.set_all(mut d: Doc, all: Vec<(str, std.json.Value)>, group: str, now: u64) { d.step(group, now); for x in all { d.root = with(d.root, parts_of(x.0), 0, .Some(x.1.clone())) }; d.rev += 1 }
+pub fn Doc.set_all(mut d: Doc, all: Vec<(str, std.json.Value)>, group: str, now: u64) { d.step(group, now); for x in all { d.put(x.0, x.1) }; d.rev += 1 }
 fn swap(mut d: Doc, text: str) { d.root = try { std.json.Value.parse(text)? } catch { _ => return }; d.group = ""; d.rev += 1 }
 pub fn Doc.undo(mut d: Doc) -> bool { let old = try { d.past.pop()? } catch { _ => return false }; d.next.push(d.root.encode()); swap(mut d, old); true }
 pub fn Doc.redo(mut d: Doc) -> bool { let new = try { d.next.pop()? } catch { _ => return false }; d.past.push(d.root.encode()); swap(mut d, new); true }
@@ -141,6 +156,164 @@ pub fn Doc.take(mut d: Doc, text: str, now: u64) -> bool {
     d.rev += 1
     d.saved = d.rev
     true
+}
+
+// ---------- versions of the video
+
+/// Where a format keeps its own value for a path: `scenes/hook/place/text.title/x` is `scenes/hook/in/16:9/place/text.title/x`.
+/// `.None` for what every format shares, such as the words.
+fn in_shape(ps: Vec<str>, shape: str) -> Option<Vec<str>> {
+    let at: u64 = if ps.len() > 1 && ps[0] == "captions" && (ps[1] == "place" || ps[1] == "fx") { 1 }
+        else if ps.len() > 2 && ps[0] == "scenes" && (ps[2] == "place" || ps[2] == "fx" || ps[2] == "move" || (ps[2] == "objects" && ps.len() > 3)) { 2 } else { return .None }
+    let out: Vec<str> = []
+    for i in 0..ps.len() { if i == at { out.push("in"); out.push(shape.clone()) }; out.push(ps[i].clone()) }
+    .Some(out)
+}
+/// Places and sizes: what differs between a tall and a wide picture.
+fn is_placing(ps: Vec<str>) -> bool {
+    if ps.len() > 1 && ps[0] == "captions" { return ps[1] == "place" }
+    if ps.len() < 3 || ps[0] != "scenes" { return false }
+    ps[2] == "place" || (ps[2] == "objects" && ps.len() == 5 && ["x", "y", "s", "px", "py", "w", "h"].to_vec().contains(ps[4]))
+}
+/// What is written at a path, `.None` when nothing is. A null on the way counts as written: it takes something out.
+fn peek(v: std.json.Value, ps: Vec<str>, i: u64) -> Option<std.json.Value> {
+    if i >= ps.len() { return .Some(v.clone()) }
+    let Some(k) = child_index(v, ps[i], by_name(ps, i)) else { return .None }
+    match v {
+        .Object { values, .. } => if values[k].is_null() { .Some(std.json.Value.Null) } else { peek(values[k], ps, i + 1) }
+        .List { items } => peek(items[k], ps, i + 1)
+        _ => .None
+    }
+}
+/// `over` on top of `under`: members of objects one by one, a null takes one out, and a list of things with ids takes an object of changes by id.
+fn laid_over(under: std.json.Value, over: std.json.Value) -> std.json.Value {
+    let .Object { keys: ks, values: vs } = over else { return over.clone() }
+    match under {
+        .Object { keys, values } => {
+            let o = std.json.object()
+            for i in 0..keys.len() {
+                let new: Option<std.json.Value> = .None
+                for k in 0..ks.len() { if ks[k] == keys[i] { new = .Some(vs[k].clone()) } }
+                if new is .Some(x) { if !x.is_null() { o.push(keys[i], laid_over(values[i], x)) } } else { o.push(keys[i], values[i]) }
+            }
+            for k in 0..ks.len() { if !vs[k].is_null() && under.get_view(ks[k]) is .None { o.push(ks[k], laid_over(std.json.Value.Null, vs[k])) } }
+            o.finish()
+        }
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() {
+                let id = fk_str(items[i], "id")
+                let one = items[i].clone()
+                for k in 0..ks.len() { if !id.is_empty() && ks[k] == id { one = if vs[k].is_null() { std.json.Value.Null } else { laid_over(items[i], vs[k]) } } }
+                if !one.is_null() { out.push(one) }
+            }
+            json_list(out)
+        }
+        _ => { let o = std.json.object(); for k in 0..ks.len() { if !vs[k].is_null() { o.push(ks[k], laid_over(std.json.Value.Null, vs[k])) } }; o.finish() }
+    }
+}
+/// Writes one value where it belongs: into the format on show when it is a place or a size, when that format has its own
+/// value there already, or when the person wants looks to stay there too. Everywhere else it is for all formats.
+fn Doc.put(mut d: Doc, path: str, v: std.json.Value) {
+    let ps = parts_of(path)
+    if !d.shape.is_empty() { if in_shape(ps, d.shape) is .Some(own) { if d.only || is_placing(ps) || peek(d.root, own, 0) is .Some(_) { ps = own } } }
+    d.root = with(d.root, ps, 0, .Some(v.clone()))
+}
+/// Takes one value out. In another format that means: as the video's own format has it, and after that as it was designed.
+fn Doc.clear(mut d: Doc, path: str) {
+    let ps = parts_of(path)
+    if !d.shape.is_empty() { if in_shape(ps, d.shape) is .Some(own) {
+        if peek(d.root, own, 0) is .Some(_) { d.root = with(d.root, own, 0, .None); return }
+        if d.only || is_placing(ps) { d.root = with(d.root, own, 0, .Some(std.json.Value.Null)); return }
+    } }
+    d.root = with(d.root, ps, 0, .None)
+}
+/// Every scene with the one it stands in for.
+fn Doc.scene_list(d: Doc) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if d.root.get_view("scenes") is .Some(s) { match s { .List { items } => { for i in 0..items.len() { if items[i].get_view("id") is .Some(x) { out.push((x.as_str() ?? "", fk_str(items[i], "instead"))) } } }, _ => {} } }
+    out
+}
+/// A scene of the video itself. One that stands in for a scene that is gone, or for another stand-in, is one too, so nothing is ever lost.
+fn is_main(all: Vec<(str, str)>, x: (str, str)) -> bool {
+    if x.1.is_empty() || x.1 == x.0 { return true }
+    for y in all { if y.0 == x.1 { return !y.1.is_empty() && y.1 != y.0 } }
+    true
+}
+fn on_show(all: Vec<(str, str)>, id: str, swaps: Vec<str>) -> str {
+    for s in swaps { for x in all { if x.0 == s && x.1 == id && !is_main(all, x) { return s.clone() } } }
+    id.clone()
+}
+/// The scene of the video that `id` stands in for, or itself.
+pub fn Doc.main_of(d: Doc, id: str) -> str { let all = d.scene_list(); for x in all { if x.0 == id && !is_main(all, x) { return x.1.clone() } }; id.clone() }
+/// A scene of the video and everything that can stand in for it, the scene itself first.
+pub fn Doc.versions_of(d: Doc, id: str) -> Vec<str> {
+    let main = d.main_of(id)
+    let out: Vec<str> = [main.clone()]
+    let all = d.scene_list()
+    for x in all { if x.1 == main && !is_main(all, x) { out.push(x.0.clone()) } }
+    out
+}
+/// Scenes that can stand in for another one. Each makes one more version of the video.
+pub fn Doc.stand_ins(d: Doc) -> Vec<str> { let out: Vec<str> = []; let all = d.scene_list(); for x in all { if !is_main(all, x) { out.push(x.0.clone()) } }; out }
+/// Puts a scene on show in place of the one it stands in for; the scene of the video itself takes the stand-in away.
+pub fn Doc.show(mut d: Doc, id: str) {
+    let own = d.versions_of(id)
+    let left: Vec<str> = []
+    for s in d.swaps { if !own.contains(s) { left.push(s.clone()) } }
+    if id != own[0] { left.push(id.clone()) }
+    d.swaps = left
+}
+/// The project as the version on show has it: one list of scenes, and what belongs to its format put in.
+pub fn Doc.shown(d: Doc) -> std.json.Value {
+    let .Object { keys, values } = d.root else { return d.root.clone() }
+    let all = d.scene_list()
+    let o = std.json.object()
+    let said = false
+    for i in 0..keys.len() {
+        match keys[i] {
+            "format" => { said = true; if d.shape.is_empty() { o.push(keys[i], values[i]) } else { o.push(keys[i], json_text(d.shape)) } }
+            "captions" => o.push(keys[i], in_this(values[i], d.shape))
+            "scenes" => match values[i] {
+                .List { items } => {
+                    let out: Vec<std.json.Value> = []
+                    for k in 0..items.len() {
+                        let id = fk_str(items[k], "id")
+                        if !is_main(all, (id.clone(), fk_str(items[k], "instead"))) { continue }
+                        let now = on_show(all, id, d.swaps)
+                        if now == id { out.push(in_this(items[k], d.shape)); continue }
+                        for j in 0..items.len() { if fk_str(items[j], "id") == now { out.push(in_this(items[j], d.shape)); break } }
+                    }
+                    o.push(keys[i], json_list(out))
+                }
+                _ => o.push(keys[i], values[i])
+            }
+            _ => o.push(keys[i], values[i])
+        }
+    }
+    if !said && !d.shape.is_empty() { o.push("format", json_text(d.shape)) }
+    o.finish()
+}
+/// A scene or the captions in one format, without what is there for the other formats.
+fn in_this(v: std.json.Value, shape: str) -> std.json.Value {
+    let .Object { keys, values } = v else { return v.clone() }
+    if v.get_view("in") is .None && v.get_view("instead") is .None { return v.clone() }
+    let o = std.json.object()
+    let over: std.json.Value = std.json.Value.Null
+    for i in 0..keys.len() {
+        if keys[i] == "in" { if !shape.is_empty() { over = fk_sub(values[i], shape) } }
+        else if keys[i] != "instead" { o.push(keys[i], values[i]) }
+    }
+    let out = o.finish()
+    if over.is_object() { laid_over(out, over) } else { out }
+}
+/// The same version of another state of the project.
+pub fn Doc.like(d: Doc, root: std.json.Value) -> Doc { Doc { root: root.clone(), shape: d.shape.clone(), swaps: d.swaps.clone(), only: d.only } }
+/// A short name for the version on show, safe in a file name; empty for the video itself.
+pub fn Doc.version(d: Doc) -> str {
+    let out = d.shape.replace(":", "x")
+    for s in d.scenes() { if d.main_of(s) != s { if !out.is_empty() { out.push("-") }; out.push(s) } }
+    out
 }
 
 // ---------- the app

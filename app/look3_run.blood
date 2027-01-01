@@ -346,7 +346,7 @@ fn l3_keep(res: str, dir: str, name: str, raw: str, edits: str, draft: bool) nee
 /// The 3D shots of a video that are only drafts, for a word before the export.
 pub fn l3_drafts(dir: str, d: Doc) -> Vec<str> needs { std.sys.Fs } {
     let out: Vec<str> = []
-    for s in d.scenes() {
+    for s in d.all_scenes() {
         let m = d.text("scenes/$s/media")
         if !m.starts_with("assets/") || !m.ends_with(".mp4") { continue }
         let name: str = m[7..m.len() - 4].clone()

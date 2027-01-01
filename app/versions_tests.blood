@@ -1,0 +1,88 @@
+namespace studio
+
+const VT: str = "{\"name\":\"V\",\"format\":\"9:16\",\"captions\":{\"on\":true},\"scenes\":[{\"id\":\"hook\",\"text\":{\"title\":\"One\"},\"place\":{\"text.title\":{\"x\":4,\"y\":9}},\"objects\":[{\"id\":\"star\",\"type\":\"shape\",\"x\":10,\"y\":5}]},{\"id\":\"b\",\"instead\":\"hook\",\"text\":{\"title\":\"Two\"}},{\"id\":\"end\",\"text\":{\"title\":\"End\"}}]}"
+fn vt() -> Doc { let d = Doc {}; let _ = d.take(VT, 1); d }
+
+test "a place set in another format stays there" {
+    let d = vt()
+    d.shape = "16:9"
+    d.set("scenes/hook/place/text.title/x", std.json.Value.from_f64(20.0), 1)
+    assert d.num("scenes/hook/place/text.title/x", 0.0) == 20.0
+    assert d.num("scenes/hook/place/text.title/y", 0.0) == 9.0
+    d.set("scenes/hook/fx/objects.star/color", json_text("accent"), 2)
+    d.set("scenes/hook/place/objects.star/x", std.json.Value.from_f64(-7.0), 3)
+    d.set("scenes/hook/text/title", json_text("New"), 4)
+    let wide = Doc { root: d.shown() }
+    assert wide.text("format") == "16:9"
+    assert wide.num("scenes/hook/objects/star/x", 0.0) == -7.0
+    assert wide.num("scenes/hook/objects/star/y", 0.0) == 5.0
+    d.shape = ""
+    assert d.num("scenes/hook/place/text.title/x", 0.0) == 4.0
+    assert d.num("scenes/hook/place/objects.star/x", 0.0) == 10.0
+    assert d.text("scenes/hook/fx/objects.star/color") == "accent"
+    assert d.text("scenes/hook/text/title") == "New"
+    let own = Doc { root: d.shown() }
+    assert !own.has("scenes/hook/in")
+    assert own.num("scenes/hook/place/text.title/x", 0.0) == 4.0
+}
+test "reset goes back to the video's own format first, then to the design" {
+    let d = vt()
+    d.shape = "1:1"
+    d.set("scenes/hook/place/text.title/x", std.json.Value.from_f64(20.0), 1)
+    d.drop("scenes/hook/place/text.title/x", 2)
+    assert d.num("scenes/hook/place/text.title/x", 0.0) == 4.0
+    d.drop("scenes/hook/place/text.title/x", 3)
+    assert d.num("scenes/hook/place/text.title/x", 0.0) == 0.0
+    assert d.num("scenes/hook/place/text.title/y", 0.0) == 9.0
+    let s = Doc { root: d.shown() }
+    assert !s.has("scenes/hook/place/text.title/x")
+    assert s.num("scenes/hook/place/text.title/y", 0.0) == 9.0
+    d.shape = ""
+    assert d.num("scenes/hook/place/text.title/x", 0.0) == 4.0
+}
+test "looks stay in a format only when that is asked for, or when it has one of its own" {
+    let d = vt()
+    d.shape = "4:5"
+    d.set("scenes/hook/fx/text.title/glow", std.json.Value.from_f64(1.0), 1)
+    d.only = true
+    d.set("scenes/hook/fx/text.title/blur", std.json.Value.from_f64(2.0), 2)
+    d.only = false
+    d.set("scenes/hook/fx/text.title/blur", std.json.Value.from_f64(3.0), 3)
+    d.shape = ""
+    assert d.num("scenes/hook/fx/text.title/glow", 0.0) == 1.0
+    assert d.num("scenes/hook/fx/text.title/blur", 0.0) == 0.0
+}
+test "a stand-in takes the place of its scene" {
+    let d = vt()
+    assert std.text.join(d.scenes(), " ") == "hook end"
+    assert std.text.join(d.all_scenes(), " ") == "hook b end"
+    assert std.text.join(d.versions_of("b"), " ") == "hook b"
+    d.show("b")
+    assert std.text.join(d.scenes(), " ") == "b end"
+    assert d.version() == "b"
+    let s = Doc { root: d.shown() }
+    assert s.text("scenes/0/text/title") == "Two"
+    assert s.count("scenes") == 2
+    assert !s.has("scenes/0/instead")
+    d.show("hook")
+    assert std.text.join(d.scenes(), " ") == "hook end"
+    // A stand-in for a scene that is gone is an ordinary scene.
+    d.drop("scenes/hook", 1)
+    assert std.text.join(d.scenes(), " ") == "b end"
+}
+test "taking a scene out leaves its stand-in in its place" {
+    let d = vt()
+    d.root = line_with(d.root, "scenes", .Some(line_without(d, ["hook"])))
+    assert std.text.join(d.scenes(), " ") == "b end"
+    assert !d.has("scenes/b/instead")
+    assert d.stand_ins().is_empty()
+}
+test "every format with every stand-in" {
+    let d = vt()
+    let all = cuts_of(["9:16", "16:9"], ["", "b"])
+    assert all.len() == 4
+    assert cut_name(d, all[3]) == "16:9, B"
+    let c = d.in_cut(all[3])
+    assert c.version() == "16x9-b"
+    assert d.in_cut(all[0]).version() == ""
+}
