@@ -976,8 +976,7 @@
      "say": "Something new is coming.",
      "media": "",
      "text": {
-      "title": "Something new is coming",
-      "highlight": "new"
+      "title": "Something new is coming"
      },
      "fx": {
       "text.title": {
@@ -1280,14 +1279,15 @@
        "id": "ask",
        "type": "icon",
        "x": 0,
-       "y": -34,
+       "y": -2,
        "shape": "bulb",
-       "w": 20,
-       "color": "#ffffff",
+       "w": 96,
+       "color": "#ffffff/22",
+       "behind": true,
        "arrive": "draw",
-       "arriveLen": 0.9,
+       "arriveLen": 1.1,
        "stay": "wiggle",
-       "stayMuch": 0.4
+       "stayMuch": 0.3
       }
      ]
     },
@@ -1384,7 +1384,7 @@
    },
    "transition": "fade",
    "captions": {
-    "style": "plain"
+    "style": "box"
    },
    "scenes": [
     {
@@ -1420,23 +1420,7 @@
       "quote": "[Quote]",
       "author": "[Customer]",
       "stars": "5"
-     },
-     "objects": [
-      {
-       "id": "mark",
-       "type": "text",
-       "x": -32,
-       "y": -34,
-       "text": "“",
-       "size": 70,
-       "color": "accent/25",
-       "behind": true,
-       "arrive": "fade",
-       "by": "all",
-       "stay": "float",
-       "stayMuch": 0.6
-      }
-     ]
+     }
     },
     {
      "id": "result",
@@ -1455,19 +1439,19 @@
        "points": [
         [
          -30,
-         30
+         21
         ],
         [
          -10,
-         27
+         18.5
         ],
         [
          12,
-         31
+         22
         ],
         [
          30,
-         27
+         18.5
         ]
        ],
        "wide": 1.4,
@@ -1575,12 +1559,12 @@
     },
     {
      "id": "problem",
-     "layout": "verdict",
+     "layout": "words",
      "say": "[Problem].",
      "media": "",
      "text": {
       "title": "[Problem]",
-      "stamp": "Before"
+      "subtitle": "Before"
      },
      "tone": "ink"
     },
@@ -1885,16 +1869,11 @@
        "id": "number",
        "type": "text",
        "x": 0,
-       "y": -33,
+       "y": -4,
        "text": "1",
-       "size": 46,
-       "color": "none",
-       "outline": [
-        {
-         "color": "accent",
-         "wide": 0.6
-        }
-       ],
+       "size": 112,
+       "color": "#ffffff/7",
+       "behind": true,
        "arrive": "zoom",
        "by": "all",
        "stay": "float",
@@ -1916,16 +1895,11 @@
        "id": "number",
        "type": "text",
        "x": 0,
-       "y": -33,
+       "y": -4,
        "text": "2",
-       "size": 46,
-       "color": "none",
-       "outline": [
-        {
-         "color": "text",
-         "wide": 0.6
-        }
-       ],
+       "size": 112,
+       "color": "text/16",
+       "behind": true,
        "arrive": "zoom",
        "by": "all",
        "stay": "float",
@@ -1947,16 +1921,11 @@
        "id": "number",
        "type": "text",
        "x": 0,
-       "y": -33,
+       "y": -4,
        "text": "3",
-       "size": 46,
-       "color": "none",
-       "outline": [
-        {
-         "color": "accent",
-         "wide": 0.6
-        }
-       ],
+       "size": 112,
+       "color": "#ffffff/7",
+       "behind": true,
        "arrive": "zoom",
        "by": "all",
        "stay": "float",
@@ -1988,16 +1957,15 @@
      "duration": 2.8,
      "objects": [
       {
-       "id": "heart",
-       "type": "icon",
+       "id": "hearts",
+       "type": "pieces",
        "x": 0,
-       "y": -32,
-       "shape": "heart",
-       "w": 20,
-       "color": "#1b0f0a",
-       "arrive": "draw",
-       "arriveLen": 0.8,
-       "stay": "beat"
+       "y": 0,
+       "shape": "hearts",
+       "amount": 22,
+       "color": "accent, #ffffff",
+       "size": 6,
+       "behind": true
       }
      ]
     }
@@ -2191,7 +2159,7 @@
    },
    "transition": "rise",
    "captions": {
-    "style": "plain"
+    "style": "box"
    },
    "scenes": [
     {
@@ -2231,8 +2199,8 @@
       {
        "id": "who",
        "type": "icon",
-       "x": -30,
-       "y": 24,
+       "x": -33,
+       "y": 19,
        "shape": "user",
        "w": 16,
        "color": "accent",
@@ -2358,7 +2326,7 @@
    },
    "transition": "fade",
    "captions": {
-    "style": "plain"
+    "style": "box"
    },
    "scenes": [
     {
@@ -2481,7 +2449,7 @@
     "background": "#12061f",
     "text": "#fff2fb",
     "accent": "#ff3fa4",
-    "font": "Monoton",
+    "font": "Archivo Black",
     "bodyFont": "Poppins",
     "logo": "",
     "ground": "rays"
@@ -2507,6 +2475,7 @@
      },
      "fx": {
       "text.title": {
+       "font": "Monoton",
        "color": "#ffe6f6",
        "outline": [
         {
@@ -2531,12 +2500,7 @@
       "[Act 1] | | star",
       "[Act 2] | | cup",
       "[Act 3] | | clock"
-     ],
-     "fx": {
-      "text.title": {
-       "font": "Poppins"
-      }
-     }
+     ]
     },
     {
      "id": "free",
@@ -2547,11 +2511,6 @@
       "title": "[Tickets]"
      },
      "tone": "accent",
-     "fx": {
-      "text.title": {
-       "font": "Archivo Black"
-      }
-     },
      "objects": [
       {
        "id": "confetti",
@@ -2574,11 +2533,6 @@
       "title": "[Place]",
       "address": "[Address]",
       "hours": "[Date]"
-     },
-     "fx": {
-      "text.title": {
-       "font": "Poppins"
-      }
      }
     }
    ]
@@ -2634,7 +2588,7 @@
    },
    "transition": "rise",
    "captions": {
-    "style": "plain"
+    "style": "box"
    },
    "scenes": [
     {
@@ -2785,7 +2739,7 @@
     {
      "id": "get",
      "layout": "list",
-     "say": "You get [Get 1], [Get 2], and [Get 3].",
+     "say": "This is what you get. [Get 1]. [Get 2]. [Get 3].",
      "media": "",
      "text": {
       "title": "What you get"
@@ -2936,12 +2890,15 @@
        "id": "pin",
        "type": "icon",
        "x": 0,
-       "y": -34,
+       "y": -4,
        "shape": "pin",
-       "w": 20,
-       "color": "#ffffff",
-       "arrive": "bounce",
-       "stay": "float"
+       "w": 100,
+       "color": "#ffffff/28",
+       "behind": true,
+       "arrive": "draw",
+       "arriveLen": 1,
+       "stay": "float",
+       "stayMuch": 0.5
       }
      ]
     },
@@ -3242,16 +3199,11 @@
        "id": "number",
        "type": "text",
        "x": 0,
-       "y": -33,
+       "y": -4,
        "text": "1",
-       "size": 46,
-       "color": "none",
-       "outline": [
-        {
-         "color": "accent",
-         "wide": 0.6
-        }
-       ],
+       "size": 112,
+       "color": "text/16",
+       "behind": true,
        "arrive": "zoom",
        "by": "all",
        "stay": "float",
@@ -3273,16 +3225,11 @@
        "id": "number",
        "type": "text",
        "x": 0,
-       "y": -33,
+       "y": -4,
        "text": "2",
-       "size": 46,
-       "color": "none",
-       "outline": [
-        {
-         "color": "text",
-         "wide": 0.6
-        }
-       ],
+       "size": 112,
+       "color": "text/16",
+       "behind": true,
        "arrive": "zoom",
        "by": "all",
        "stay": "float",
@@ -3303,16 +3250,11 @@
        "id": "number",
        "type": "text",
        "x": 0,
-       "y": -33,
+       "y": -4,
        "text": "3",
-       "size": 46,
-       "color": "none",
-       "outline": [
-        {
-         "color": "accent",
-         "wide": 0.6
-        }
-       ],
+       "size": 112,
+       "color": "text/16",
+       "behind": true,
        "arrive": "zoom",
        "by": "all",
        "stay": "float",
@@ -3390,11 +3332,6 @@
     "sample": "Window table | Free"
    },
    {
-    "name": "Row 3",
-    "ask": "One more",
-    "sample": "Reminder | On"
-   },
-   {
     "name": "Button",
     "ask": "The button on the screen",
     "sample": "Book it"
@@ -3411,7 +3348,7 @@
    }
   ],
   "project": {
-   "brief": "App: \nPromise: \nAddress: \nRow 1: \nRow 2: \nRow 3: \nButton: \nPoint 1: \nPoint 2: ",
+   "brief": "App: \nPromise: \nAddress: \nRow 1: \nRow 2: \nButton: \nPoint 1: \nPoint 2: ",
    "brand": {
     "background": "#0e1b3d",
     "text": "#eef3ff",
@@ -3455,8 +3392,7 @@
      },
      "items": [
       "[Row 1] | calendar",
-      "[Row 2] | check",
-      "[Row 3] | bell"
+      "[Row 2] | check"
      ],
      "duration": 4
     },
@@ -3472,8 +3408,7 @@
      },
      "items": [
       "[Row 1] | calendar",
-      "[Row 2] | check",
-      "[Row 3] | bell"
+      "[Row 2] | check"
      ],
      "duration": 4
     },
@@ -3582,12 +3517,12 @@
       {
        "id": "q",
        "type": "text",
-       "x": 30,
-       "y": 32,
+       "x": 0,
+       "y": -4,
        "text": "?",
-       "size": 60,
-       "color": "#ffffff/22",
-       "turn": 14,
+       "size": 130,
+       "color": "#ffffff/16",
+       "turn": 10,
        "behind": true,
        "stay": "swing"
       }
@@ -3612,32 +3547,7 @@
       "title": "[Like]",
       "icon": "chart"
      },
-     "tone": "ink",
-     "objects": [
-      {
-       "id": "ball",
-       "type": "shape",
-       "x": -34,
-       "y": -40,
-       "shape": "circle",
-       "w": 8,
-       "color": "#ffffff",
-       "move": [
-        {
-         "at": 0,
-         "x": 0,
-         "y": 0,
-         "s": 0.6
-        },
-        {
-         "at": 2.6,
-         "x": 66,
-         "y": 78,
-         "s": 3
-        }
-       ]
-      }
-     ]
+     "tone": "ink"
     },
     {
      "id": "numbers",
@@ -3983,9 +3893,9 @@
        "x": 0,
        "y": 0,
        "text": "[Line]",
-       "size": 12.5,
-       "w": 80,
-       "mark": "accent",
+       "size": 14.5,
+       "w": 78,
+       "mark": "#ffe98a",
        "stay": "wave",
        "stayMuch": 0.25,
        "stayLen": 4
@@ -4055,53 +3965,64 @@
      "duration": 8,
      "objects": [
       {
+       "id": "halo",
+       "type": "shape",
+       "x": 0,
+       "y": -3,
+       "shape": "circle",
+       "w": 78,
+       "color": "radial(#7b5cff/70, #7b5cff/0 70%)",
+       "stay": "pulse",
+       "stayMuch": 1.4,
+       "stayLen": 4,
+       "behind": true
+      },
+      {
        "id": "ring",
        "type": "shape",
        "x": 0,
        "y": -3,
        "shape": "circle",
-       "w": 92,
+       "w": 80,
        "color": "corners(#5ce1e6, #7b5cff, #ff5fa2, #ffd05a)",
-       "hole": 0.94,
+       "hole": 0.95,
        "stay": "spin",
-       "stayLen": 8,
-       "glow": 0.5
+       "stayLen": 8
       },
       {
-       "id": "dash",
+       "id": "dot1",
        "type": "shape",
        "x": 0,
        "y": -3,
-       "shape": "burst",
-       "w": 76,
-       "color": "#ffffff/18",
-       "sides": 48,
-       "hole": 0.93,
-       "stay": "pulse",
+       "shape": "circle",
+       "w": 90,
+       "color": "corners(#5ce1e6/60, #7b5cff/10, #ff5fa2/60, #ffd05a/10)",
+       "hole": 0.985,
+       "stay": "spin",
        "stayLen": 4
       },
       {
        "id": "name",
        "type": "text",
        "x": 0,
-       "y": -4,
+       "y": -5,
        "text": "[Name]",
-       "size": 17,
-       "w": 82,
+       "size": 15,
+       "w": 62,
+       "color": "#ffffff",
        "stay": "float",
        "stayMuch": 0.4,
-       "stayLen": 4,
-       "color": "linear(180, #ffffff 0%, #9fb4c8 45%, #2b3a4a 50%, #dfe9f2 62%, #ffffff 100%)",
-       "shine": 0.7
+       "stayLen": 4
       },
       {
        "id": "line",
        "type": "text",
        "x": 0,
-       "y": 9,
+       "y": 7,
        "text": "[Line]",
-       "size": 4.6,
+       "size": 3.8,
        "face": "bold",
+       "w": 58,
        "color": "accent",
        "spacing": 0.12,
        "caps": "upper"
@@ -4169,10 +4090,11 @@
        "id": "dot",
        "type": "shape",
        "x": 0,
-       "y": 34,
+       "y": 0,
        "shape": "circle",
-       "w": 18,
-       "color": "accent",
+       "w": 92,
+       "color": "#2b5cff/20",
+       "behind": true,
        "becomes": "star",
        "becomesAt": 0.7,
        "becomesLen": 0.7,
@@ -4196,10 +4118,11 @@
        "id": "up",
        "type": "shape",
        "x": 0,
-       "y": -34,
+       "y": 0,
        "shape": "arrow",
-       "w": 26,
-       "color": "#ffffff",
+       "w": 92,
+       "color": "#ffffff/18",
+       "behind": true,
        "turn": -90,
        "stay": "float",
        "stayMuch": 2,
@@ -4228,10 +4151,11 @@
        "id": "air",
        "type": "shape",
        "x": 0,
-       "y": 34,
+       "y": 0,
        "shape": "flower",
-       "w": 24,
-       "color": "accent",
+       "w": 92,
+       "color": "#ffffff/7",
+       "behind": true,
        "hole": 0.5,
        "stay": "pulse",
        "stayMuch": 2,

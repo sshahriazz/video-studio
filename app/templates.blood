@@ -245,12 +245,14 @@ fn film_template(res: str, dir: str, out: str) needs { ui.WindowHost, std.sys.Fs
     let f = film_of(res, dir, d)?
     let at: Vec<f64> = []
     let each = std.num.max<f64>(8.5 / f.spans.len().to_f64(), 1.1)
-    // One that loops is shown whole, so its picture loops too.
+    // A longer scene plays a little faster, so that its last things are seen too. One that loops is shown whole, so its picture loops too.
     if d.flag("loop", false) && f.dur < 12.0 { let n = (f.dur * PREVIEW_RATE).to_u64(); for i in 0..n { at.push(i.to_f64() / PREVIEW_RATE) } }
-    else { for s in f.spans { let n = (std.num.min<f64>(each, s.end - s.start) * PREVIEW_RATE).to_u64(); for i in 0..n { at.push(s.start + i.to_f64() / PREVIEW_RATE) } } }
-    let live = open_live(job_engine(res, dir), f.path, 324u32)?
+    else { for s in f.spans { let (full, n) = (s.end - s.start, (std.num.min<f64>(each, s.end - s.start) * PREVIEW_RATE).to_u64()); let fast = std.num.min<f64>(full / (n.to_f64() / PREVIEW_RATE), 1.8); for i in 0..n { at.push(s.start + i.to_f64() / PREVIEW_RATE * fast) } } }
+    // The encoder needs even sides, and 4:5 at 324 is 405 high.
+    let short: u32 = if d.text("format") == "4:5" { 320 } else { 324 }
+    let live = open_live(job_engine(res, dir), f.path, short)?
     let part = "$out.part.mp4"
-    let (w, h) = temp_size(d.text("format"), 324)
+    let (w, h) = temp_size(d.text("format"), short.to_u64())
     let cmd = std.sys.command("$res/bin/ffmpeg")
     cmd.args = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x$h", "-r", "10", "-i", "-", "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", part.clone()]
     let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => { live.done(); fail Trouble { why: "The video encoder could not be started." } } }

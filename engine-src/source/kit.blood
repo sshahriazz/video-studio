@@ -258,10 +258,15 @@ fn device(f: Film, s: SceneFile, n: Now, mut p: Pen, phone: bool) {
         let pad = w * 0.07
         let top = screen.y + (if phone { w * 0.2 } else { pad })
         let _ = p.text(f, "text.screen", line_or(s, "screen", s.line("title")), ui.Rect.new(screen.x + pad, top, screen.w - 2.0 * pad, 0.0), Text { size: w * 0.085, ink: dark, align: 0.0, max_h: w * 0.2 }, Motion {})
-        let (y, each) = (top + w * 0.26, w * 0.23)
+        // The rows share what is left above the button; in an upright video the captions stand over a phone's lower end.
+        let has_button = !s.line("button").is_empty()
+        let y = top + w * 0.26
+        let low = std.num.min<f32>(screen.y + screen.h, if tall_w > 0.0 { safe.y + safe.h } else { screen.y + screen.h }) - w * (if has_button { 0.24 } else { 0.04 })
+        let each = std.num.max<f32>(std.num.min<f32>(w * 0.23, (low - y) / std.num.max<f32>(s.items.len().to_f32(), 1.0)), w * 0.15)
+        let k = each / (w * 0.23)
         let last: f32 = 0.5
         for i in 0..s.items.len() {
-            if y + each > screen.y + screen.h { break }
+            if y + each * 0.86 > low + w * 0.01 { break }
             last = cue(s, part(s.items[i], 0), last, 0.35)
             let row = ui.Rect.new(screen.x + pad, y, screen.w - 2.0 * pad, each * 0.86)
             let e = n.enter(f, last, From.Up)
@@ -272,11 +277,11 @@ fn device(f: Film, s: SceneFile, n: Now, mut p: Pen, phone: bool) {
             p.art("items.$i", ui.Rect.new(row.x + side * 0.5, row.y + (row.h - side) * 0.5, side, side), ink, icon(if pic.is_empty() { "check" } else { pic }), e)
             let x = row.x + side * 1.8
             let about = part(s.items[i], 1)
-            let _ = p.text(f, "items.$i", part(s.items[i], 0), ui.Rect.new(x, row.y + row.h * (if about.is_empty() { 0.0 } else { 0.14 }), row.x + row.w - x - side * 0.3, if about.is_empty() { row.h } else { 0.0 }), Text { size: w * 0.058, face: Face.Bold, ink, align: 0.0, valign: 0.5, leading: 1.1, max_h: row.h * 0.4 }, e)
-            if !about.is_empty() { let _ = p.text(f, "items.$i", about, ui.Rect.new(x, row.y + row.h * 0.53, row.x + row.w - x - side * 0.3, 0.0), Text { size: w * 0.045, face: Face.Body, ink, align: 0.0, leading: 1.1, max_h: row.h * 0.32 }, e) }
+            let _ = p.text(f, "items.$i", part(s.items[i], 0), ui.Rect.new(x, row.y + row.h * (if about.is_empty() { 0.0 } else { 0.14 }), row.x + row.w - x - side * 0.3, if about.is_empty() { row.h } else { 0.0 }), Text { size: w * 0.058 * k, face: Face.Bold, ink, align: 0.0, valign: 0.5, leading: 1.1, max_h: row.h * 0.4 }, e)
+            if !about.is_empty() { let _ = p.text(f, "items.$i", about, ui.Rect.new(x, row.y + row.h * 0.53, row.x + row.w - x - side * 0.3, 0.0), Text { size: w * 0.045 * k, face: Face.Body, ink, align: 0.0, leading: 1.1, max_h: row.h * 0.32 }, e) }
             y += each
         }
-        if !s.line("button").is_empty() {
+        if has_button {
             let e = n.enter(f, last + 0.4, From.Small)
             p.panel("text.button", ui.Rect.new(screen.x + pad, y + w * 0.03, screen.w - 2.0 * pad, w * 0.16), t.accent, w * 0.08, 0.0, e)
             let _ = p.text(f, "text.button", s.line("button"), ui.Rect.new(screen.x + pad, y + w * 0.03, screen.w - 2.0 * pad, w * 0.16), Text { size: w * 0.065, face: Face.Bold, ink: t.on_accent, valign: 0.5, leading: 1.0 }, e)

@@ -248,8 +248,11 @@ fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodsh
     let own_blur = if has { f.live(s, shot.now, rich, std.num.min<f32>(e.rect.h, 24.0 * f.u), e.what is What.Words { .. } && rich.by != "all").blur } else { 0.0 }
     let x = e.look.with(st_of.fx)
     let mask = if shot.wipe < 1.0 { (1i32 << 2) } else { 0i32 }
+    let white = ui.Color.from_rgb(0xffffffu32, 1.0)
+    // The strokes of a drawing lie over each other, so a colour that lets light through is laid on the whole drawing.
+    let thin: f32 = if e.what is What.Mesh { .. } && rich.lines.len() == 0 && !st_of.color.contains("(") && !st_of.color.contains(",") { if f.shade(st_of.color) is .Some(c) { if c.a > 0.0 { c.a } else { 1.0 } } else { 1.0 } } else { 1.0 }
     let to = bloodshot.gpu.LayerTransform {
-        tx: pose.x, ty: pose.y, sx: pose.s, sy: pose.s, rotate_deg: pose.r * 57.29578, opacity: pose.a, matte_route: mask
+        tx: pose.x, ty: pose.y, sx: pose.s, sy: pose.s, rotate_deg: pose.r * 57.29578, opacity: pose.a * thin, matte_route: mask
         blur_px: f.px(own_blur + e.motion.blur + x.blur.to_f32() * f.u), blend: blend_of(if st_of.blend.is_empty() { e.blend } else { st_of.blend })
     }
     // What lies under words and panels: a soft shadow of the same shape.
@@ -290,7 +293,7 @@ fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodsh
                 let all: Vec<Glyphs> = []
                 for b in bits { all.push(Glyphs { alpha: 1.0, kind: if many { all.len().to_u8() } else { 0u8 }, tiles: b.tiles.clone() }) }
                 let inks: Vec<Paint> = []
-                if many { for b in bits { inks.push(Paint.Flat(b.ink ?? ink)) } } else { inks.push(f.paint_of(st_of.color, ink)) }
+                if many { for b in bits { inks.push(Paint.Flat(b.ink ?? ink)) } } else if thin < 1.0 { inks.push(Paint.Flat(bloodshot.with_alpha(f.shade(st_of.color) ?? ink, 1.0))) } else { inks.push(f.paint_of(st_of.color, ink)) }
                 if all.len() > 0 { f.dress(mut st, all.view_of(), rich, inks.view_of(), e.rect, shot.now) }
             }
         }
@@ -318,7 +321,7 @@ fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodsh
         st.layer_effect(bloodshot.gpu.LayerEffect.grade(bloodshot.gpu.LayerGrade { stops: x.exposure.to_f32(), contrast: x.contrast.to_f32(), saturation: x.saturation.to_f32(), tint: x.tint.to_f32(), kelvin: 6500.0 + w * (if w > 0.0 { 3500.0 } else { 2700.0 }) }))
     }
     if x.round > 0.0 && e.what is What.Picture { .. } { st.layer_effect(bloodshot.gpu.LayerEffect.frame(bloodshot.gpu.LayerFrame { rect_px: ui.Rect.new(e.rect.x, e.rect.y, e.rect.w, e.rect.h), radius_px: x.round.to_f32() * f.u })) }
-    if x.glow > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.glow(if e.what is What.Picture { .. } { bloodshot.gpu.Glow { threshold: 0.6, knee: 0.3, intensity: x.glow.to_f32() * 1.2, radius_px: 6.0 * f.u } } else { bloodshot.gpu.Glow { threshold: 0.1, knee: 0.1, intensity: x.glow.to_f32() * 6.0, radius_px: 9.0 * f.u, tint: f.shade(rich.glow_color) ?? ui.Color.from_rgb(0xffffffu32, 1.0) } })) }
+    if x.glow > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.glow(if e.what is What.Picture { .. } { bloodshot.gpu.Glow { threshold: 0.6, knee: 0.3, intensity: x.glow.to_f32() * 1.2, radius_px: 6.0 * f.u } } else { bloodshot.gpu.Glow { threshold: 0.1, knee: 0.1, intensity: x.glow.to_f32() * 6.0, radius_px: 9.0 * f.u, tint: f.shade(rich.glow_color) ?? (if e.key.starts_with("objects.") { f.shade(st_of.color) ?? white } else { white }) } })) }
     if rich.wobble > 0.0 { let k = rich.wobble.to_f32() * f.u * 1.6; st.layer_effect(bloodshot.gpu.LayerEffect.turbulent_displace(bloodshot.gpu.NoiseField { scale_x_px: 9.0 * f.u, scale_y_px: 9.0 * f.u, evolution: std.f32.floor(shot.now.film * 8.0) * 0.7, octaves: 2u32 }, k, k, .Transparent)) }
     if rich.streak > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.directional_blur(bloodshot.gpu.DirectionalBlur { length_px: std.num.min<f32>(rich.streak.to_f32() * f.u, 160.0), angle_deg: rich.streak_turn.to_f32() - 90.0, edge: .Transparent })) }
     if rich.noise > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.film_grain(bloodshot.gpu.FilmGrain { luma: rich.noise.to_f32() * 0.16, size_px: std.num.max<f32>(f.u / 7.0, 0.5) }, 1u64)) }

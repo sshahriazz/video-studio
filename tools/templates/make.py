@@ -30,7 +30,7 @@ def words(id, text, x, y, size, **k): return thing(id, "text", x, y, text=text, 
 def icon(id, kind, x, y, w, color="accent", **k): return thing(id, "icon", x, y, shape=kind, w=w, color=color, **k)
 def line(id, points, **k): return thing(id, "line", points=points, **k)
 def pieces(kind, amount, color, **k): return thing(kind, "pieces", shape=kind, amount=amount, color=color, **k)
-def number(n, color="accent", **k): return words("number", str(n), 0, -33, 46, color="none", outline=[{"color": color, "wide": 0.6}], arrive="zoom", by="all", stay="float", stayMuch=0.5, **k)
+def number(n, color="accent", part=16): return words("number", str(n), 0, -4, 112, color=f"{color}/{part}", behind=True, arrive="zoom", by="all", stay="float", stayMuch=0.5)
 CHROME = {"color": "linear(180, #ffffff 0%, #9fb4c8 45%, #2b3a4a 50%, #dfe9f2 62%, #ffffff 100%)", "shine": 0.7}
 
 templates = [
@@ -112,7 +112,7 @@ templates = [
          ("Date", "When it is out", "12 May"), ("Contact", "Website or phone", "yourshop.com")],
   brand=brand("#0b0f1e", "#f4f7ff", "#7cf5d0", "rings", font="Righteous", body="Poppins"), voice="am_michael", transition="zoom", captions={"style": "plain"}, pictures={"reveal": "lamp.jpg"},
   scenes=[
-   scene("hook", "words", "Something new is coming.", title="Something new is coming", highlight="new", fx={"text.title": CHROME}, objects=[pieces("sparkles", 26, "accent, #ffffff", size=4, behind=True)]),
+   scene("hook", "words", "Something new is coming.", title="Something new is coming", fx={"text.title": CHROME}, objects=[pieces("sparkles", 26, "accent, #ffffff", size=4, behind=True)]),
    scene("reveal", "product", "Meet the [Product]. [Tagline].", title="[Product]", subtitle="[Tagline]", objects=[pieces("burst", 70, "accent, #ffffff, #ff7ab8", size=4, w=60, h=60, y=-16)]),
    scene("features", "steps", "[Feature 1]. [Feature 2]. And [Feature 3].", title="Why you will love it", items=["[Feature 1] | | star", "[Feature 2] | | bulb", "[Feature 3] | | check"]),
    scene("date", "words", "Out on [Date].", tone="accent", title="Out [Date]", highlight="[Date]"),
@@ -131,18 +131,18 @@ templates = [
   facts=[("Question", "What the viewer wonders", "Which plan fits you?"), ("Plan 1", "Name, price and what they get", "Start | $9 | One website"), ("Plan 2", "The one most people need", "Grow | $19 | Five websites"), ("Plan 3", "The largest one", "Studio | $49 | No limit"), ("Best", "The name of the plan to pick", "Grow"), ("Reason", "Why that one", "Most teams never need more"), ("Contact", "Website or phone", "yourcompany.com")],
   brand=brand("#f5f3ff", "#1e1548", "#6d3df5", "dots", font="Poppins", body="Poppins"), voice="af_heart", transition="slide", captions={"style": "box"},
   scenes=[
-   scene("hook", "words", "[Question]", tone="accent", title="[Question]", objects=[icon("ask", "bulb", 0, -34, 20, color="#ffffff", arrive="draw", arriveLen=0.9, stay="wiggle", stayMuch=0.4)]),
+   scene("hook", "words", "[Question]", tone="accent", title="[Question]", objects=[icon("ask", "bulb", 0, -2, 96, color="#ffffff/22", behind=True, arrive="draw", arriveLen=1.1, stay="wiggle", stayMuch=0.3)]),
    scene("plans", "plans", "Here are all of them.", title="Side by side", best="[Best]", items=["[Plan 1]", "[Plan 2]", "[Plan 3]"], duration=5),
    scene("pick", "idea", "Most people pick [Best]. [Reason].", title="Pick [Best]", subtitle="[Reason]", icon="check"),
    scene("action", "cta", "Start today.", tone="ink", title="Start today", button="Choose your plan", contact="[Contact]", duration=2.8)]),
 
  dict(id="review", group="Build trust", title="Customer review", about="One happy customer, in their own words",
   facts=[("Quote", "What they said", "They answered in an hour and fixed it the same day."), ("Customer", "Who said it", "Mara, Lisbon"), ("Result", "What came of it", "Booked again within a week"), ("Business", "Your name", "Your business"), ("Contact", "Website or phone", "yourbusiness.com")],
-  brand=brand("#fff6ee", "#3a1420", "#e0476b", "", font="Instrument Serif"), voice="af_bella", transition="fade", captions={"style": "plain"},
+  brand=brand("#fff6ee", "#3a1420", "#e0476b", "", font="Instrument Serif"), voice="af_bella", transition="fade", captions={"style": "box"},
   scenes=[
    scene("hook", "words", "This made our day.", tone="accent", title="This made our day", highlight="our day", objects=[pieces("hearts", 20, "#ffffff, #ffd1dc", size=6, behind=True)]),
-   scene("quote", "quote", "[Quote]", quote="[Quote]", author="[Customer]", stars="5", objects=[words("mark", "\u201c", -32, -34, 70, color="accent/25", behind=True, arrive="fade", by="all", stay="float", stayMuch=0.6)]),
-   scene("result", "words", "And then? [Result].", title="[Result]", objects=[line("under", [[-30, 30], [-10, 27], [12, 31], [30, 27]], wide=1.4, bend=True, color="accent", arrive="draw", arriveAt=0.6, arriveLen=0.8)]),
+   scene("quote", "quote", "[Quote]", quote="[Quote]", author="[Customer]", stars="5"),
+   scene("result", "words", "And then? [Result].", title="[Result]", objects=[line("under", [[-30, 21], [-10, 18.5], [12, 22], [30, 18.5]], wide=1.4, bend=True, color="accent", arrive="draw", arriveAt=0.6, arriveLen=0.8)]),
    scene("action", "cta", "Your turn. [Business].", tone="ink", title="Your turn", button="Talk to us", contact="[Contact]", duration=2.8)]),
 
  dict(id="case", group="Build trust", title="Case study", about="The problem, what you did, and the numbers",
@@ -150,7 +150,7 @@ templates = [
   brand=brand("#10231d", "#eefaf3", "#ffb02e", "grid", font="Archivo Black"), voice="am_michael", transition="wipe", captions={"style": "box"},
   scenes=[
    scene("hook", "words", "[Client] had a problem.", title="[Client] had a problem", highlight="problem"),
-   scene("problem", "verdict", "[Problem].", tone="ink", title="[Problem]", stamp="Before"),
+   scene("problem", "words", "[Problem].", tone="ink", title="[Problem]", subtitle="Before"),
    scene("did", "steps", "So we did three things. [Did 1]. [Did 2]. [Did 3].", title="What we did", items=["[Did 1]", "[Did 2]", "[Did 3]"]),
    scene("numbers", "numbers", "And this is what happened.", tone="accent", title="What happened", items=["[Number 1]", "[Number 2]"], duration=4, objects=[pieces("bubbles", 18, "#ffffff/40", size=5, behind=True)]),
    scene("action", "cta", "Want the same?", title="Want the same?", button="Let us talk", contact="[Contact]", duration=2.8)]),
@@ -171,10 +171,10 @@ templates = [
   brand=brand("#ff5d3b", "#1b0f0a", "#ffe14d", "", font="Anton", body="Poppins"), voice="am_fenrir", transition="slide", captions={"style": "box"},
   scenes=[
    scene("hook", "words", "Three tips for [Topic].", title="3 tips for [Topic]", highlight="3 tips", objects=[shape("sun", "burst", 0, 0, 120, "#ff7a52", sides=26, stay="spin", stayLen=30, behind=True)]),
-   scene("one", "words", "One. [Tip 1].", tone="ink", title="[Tip 1]", objects=[number(1)]),
+   scene("one", "words", "One. [Tip 1].", tone="ink", title="[Tip 1]", objects=[number(1, "#ffffff", 7)]),
    scene("two", "words", "Two. [Tip 2].", tone="accent", title="[Tip 2]", objects=[number(2, "text")]),
-   scene("three", "words", "And three. [Tip 3].", tone="ink", title="[Tip 3]", objects=[number(3), pieces("sparkles", 18, "accent, #ffffff", size=4, behind=True)]),
-   scene("action", "cta", "Save this, and follow for more.", title="Save this for later", button="Follow for more", contact="[Page]", duration=2.8, objects=[icon("heart", "heart", 0, -32, 20, color="#1b0f0a", arrive="draw", arriveLen=0.8, stay="beat")])]),
+   scene("three", "words", "And three. [Tip 3].", tone="ink", title="[Tip 3]", objects=[number(3, "#ffffff", 7), pieces("sparkles", 18, "accent, #ffffff", size=4, behind=True)]),
+   scene("action", "cta", "Save this, and follow for more.", title="Save this for later", button="Follow for more", contact="[Page]", duration=2.8, objects=[pieces("hearts", 22, "accent, #ffffff", size=6, behind=True)])]),
 
  dict(id="mistakes", group="Get followers", title="Common mistakes", about="What people get wrong, and what to do instead",
   facts=[("Topic", "What it is about", "house plants"), ("Mistake 1", "Something people do wrong", "Watering every day"), ("Fix 1", "What to do instead", "Wait until the soil is dry"), ("Mistake 2", "Another mistake", "Hiding them in a dark corner"), ("Fix 2", "What to do instead", "Put them near a window"), ("Mistake 3", "One more", "Throwing out a bare plant"), ("Fix 3", "What to do instead", "Cut it back and wait"), ("Page", "Your name on social media", "@yourshop")],
@@ -188,9 +188,9 @@ templates = [
 
  dict(id="answer", group="Get followers", title="Question and answer", about="A question people really ask, answered fast",
   facts=[("Question", "The question", "Do I need a permit for a shed?"), ("Answer", "The short answer", "Usually not"), ("Because", "Why", "Small ones are exempt"), ("Example", "An example", "Under 10 m\u00b2 and not near the road"), ("Page", "Your name on social media", "@yourcompany")],
-  brand=brand("#dff5e1", "#0e2a1a", "#1fab54", "", font="Poppins", body="Poppins"), voice="am_michael", transition="rise", captions={"style": "plain"},
+  brand=brand("#dff5e1", "#0e2a1a", "#1fab54", "", font="Poppins", body="Poppins"), voice="am_michael", transition="rise", captions={"style": "box"},
   scenes=[
-   scene("question", "media", "[Question]", title="", objects=[shape("bubble", "bubble", 0, -8, 86, "#ffffff", h=58, corner=7, arrive="pop", shadow=0.3), words("ask", "[Question]", 0, -11, 8.4, w=72, color="#0e2a1a", arrive="rise", arriveAt=0.25), icon("who", "user", -30, 24, 16, arrive="draw", arriveAt=0.4, arriveLen=0.7)]),
+   scene("question", "media", "[Question]", title="", objects=[shape("bubble", "bubble", 0, -8, 86, "#ffffff", h=58, corner=7, arrive="pop", shadow=0.3), words("ask", "[Question]", 0, -11, 8.4, w=72, color="#0e2a1a", arrive="rise", arriveAt=0.25), icon("who", "user", -33, 19, 16, arrive="draw", arriveAt=0.4, arriveLen=0.7)]),
    scene("answer", "words", "[Answer].", tone="accent", title="[Answer]"),
    scene("because", "idea", "[Because].", title="[Because]", icon="bulb"),
    scene("example", "words", "For example: [Example].", tone="ink", title="[Example]", subtitle="For example"),
@@ -198,7 +198,7 @@ templates = [
 
  dict(id="tour", group="Local business", title="Property tour", about="Walk through a home in twenty seconds",
   facts=[("Headline", "What it is, in a few words", "Bright flat by the park"), ("Room 1", "The best room", "Living room with oak floor"), ("Room 2", "Another", "A corner for your plants"), ("Room 3", "One more", "New kitchen"), ("Fact 1", "A number and what it is", "84 | square metres"), ("Fact 2", "Another", "3 | rooms"), ("Price", "What it costs", "$1,850 a month"), ("Address", "Street or area", "Park Street 8"), ("Contact", "Website or phone", "youragency.com")],
-  brand=brand("#f4efe8", "#20262b", "#b0793a", "", font="Instrument Serif"), voice="bf_emma", transition="fade", captions={"style": "plain"}, pictures={"hook": "livingroom.jpg", "one": "livingroom.jpg", "two": "greenroom.jpg", "three": "kitchen.jpg"},
+  brand=brand("#f4efe8", "#20262b", "#b0793a", "", font="Instrument Serif"), voice="bf_emma", transition="fade", captions={"style": "box"}, pictures={"hook": "livingroom.jpg", "one": "livingroom.jpg", "two": "greenroom.jpg", "three": "kitchen.jpg"},
   scenes=[
    scene("hook", "title", "[Headline].", title="[Headline]", subtitle="[Address]"),
    scene("one", "media", "[Room 1].", title="[Room 1]"),
@@ -209,16 +209,16 @@ templates = [
 
  dict(id="event", group="Local business", title="Event invite", about="What, when, where, and why to come",
   facts=[("Event", "Its name", "Night Market"), ("Date", "When", "Friday 20:00"), ("Act 1", "Something to look forward to", "Live music"), ("Act 2", "Another", "Street food"), ("Act 3", "One more", "Open until late"), ("Place", "Where", "Old harbour hall"), ("Address", "Street and number", "12 Harbour Street"), ("Tickets", "What it costs", "Free entry")],
-  brand=brand("#12061f", "#fff2fb", "#ff3fa4", "rays", font="Monoton", body="Poppins"), voice="am_fenrir", transition="zoom", captions={"style": "plain"}, pictures={"hook": "concert.jpg"},
+  brand=brand("#12061f", "#fff2fb", "#ff3fa4", "rays", font="Archivo Black", body="Poppins"), voice="am_fenrir", transition="zoom", captions={"style": "plain"}, pictures={"hook": "concert.jpg"},
   scenes=[
-   scene("hook", "title", "[Event]. [Date].", title="[Event]", subtitle="[Date]", fx={"text.title": {"color": "#ffe6f6", "outline": [{"color": "#ff3fa4", "wide": 0.25}], "glow": 0.7, "glowColor": "#ff3fa4"}}),
-   scene("acts", "steps", "[Act 1]. [Act 2]. [Act 3].", title="Tonight", items=["[Act 1] | | star", "[Act 2] | | cup", "[Act 3] | | clock"], fx={"text.title": {"font": "Poppins"}}),
-   scene("free", "words", "[Tickets].", tone="accent", title="[Tickets]", fx={"text.title": {"font": "Archivo Black"}}, objects=[pieces("confetti", 60, "#ffffff, #ffe14d, #12061f", size=4)]),
-   scene("place", "place", "See you at [Place].", title="[Place]", address="[Address]", hours="[Date]", fx={"text.title": {"font": "Poppins"}})]),
+   scene("hook", "title", "[Event]. [Date].", title="[Event]", subtitle="[Date]", fx={"text.title": {"font": "Monoton", "color": "#ffe6f6", "outline": [{"color": "#ff3fa4", "wide": 0.25}], "glow": 0.7, "glowColor": "#ff3fa4"}}),
+   scene("acts", "steps", "[Act 1]. [Act 2]. [Act 3].", title="Tonight", items=["[Act 1] | | star", "[Act 2] | | cup", "[Act 3] | | clock"]),
+   scene("free", "words", "[Tickets].", tone="accent", title="[Tickets]", objects=[pieces("confetti", 60, "#ffffff, #ffe14d, #12061f", size=4)]),
+   scene("place", "place", "See you at [Place].", title="[Place]", address="[Address]", hours="[Date]")]),
 
  dict(id="opening", group="Local business", title="Opening day", about="We are open, and here is a reason to come",
   facts=[("Business", "Its name", "Corner Coffee"), ("Date", "The day it opens", "Saturday"), ("Offer", "A treat for the first guests", "Your first cup is free"), ("Address", "Street and number", "4 Mill Lane"), ("Hours", "When it is open", "Every day, 7 to 18")],
-  brand=brand("#3b1f14", "#fff4e4", "#ffb347", "", font="Pacifico", body="Poppins"), voice="af_bella", transition="rise", captions={"style": "plain"}, pictures={"hook": "cafe.jpg", "offer": "coffee.jpg"},
+  brand=brand("#3b1f14", "#fff4e4", "#ffb347", "", font="Pacifico", body="Poppins"), voice="af_bella", transition="rise", captions={"style": "box"}, pictures={"hook": "cafe.jpg", "offer": "coffee.jpg"},
   scenes=[
    scene("hook", "title", "[Business] opens on [Date]!", title="[Business]", subtitle="Opens [Date]", objects=[pieces("confetti", 70, "accent, #ffffff, #ff6f59, #6fd3c7", size=4)]),
    scene("open", "words", "We are open!", tone="accent", title="We are open!", fx={"text.title": {"stay": "wave", "stayMuch": 0.6}}),
@@ -231,7 +231,7 @@ templates = [
   scenes=[
    scene("problem", "words", "[Problem]", title="[Problem]"),
    scene("service", "idea", "We make that easy. [Service].", tone="accent", title="[Service]", icon="calendar"),
-   scene("get", "list", "You get [Get 1], [Get 2], and [Get 3].", title="What you get", items=["[Get 1]", "[Get 2]", "[Get 3]"]),
+   scene("get", "list", "This is what you get. [Get 1]. [Get 2]. [Get 3].", title="What you get", items=["[Get 1]", "[Get 2]", "[Get 3]"]),
    scene("price", "offer", "[Price].", title="All of it", price="[Price]", duration=3),
    scene("action", "cta", "Shall we talk?", title="Shall we talk?", button="Book a call", contact="[Contact]", duration=2.8)]),
 
@@ -242,7 +242,7 @@ templates = [
    scene("hook", "rows", "We are hiring!", title="Join us", subtitle="[Company]", rows="We are hiring", duration=2.6),
    scene("role", "words", "We look for a [Role].", tone="ink", title="[Role] wanted", highlight="wanted"),
    scene("perks", "steps", "[Perk 1]. [Perk 2]. [Perk 3].", title="What you get", items=["[Perk 1] | | calendar", "[Perk 2] | | globe", "[Perk 3] | | heart"]),
-   scene("place", "words", "[Place].", tone="accent", title="[Place]", objects=[icon("pin", "pin", 0, -34, 20, color="#ffffff", arrive="bounce", stay="float")]),
+   scene("place", "words", "[Place].", tone="accent", title="[Place]", objects=[icon("pin", "pin", 0, -4, 100, color="#ffffff/28", behind=True, arrive="draw", arriveLen=1, stay="float", stayMuch=0.5)]),
    scene("action", "cta", "Is it you? Apply today.", title="Is it you?", button="Apply today", contact="[Contact]", duration=2.8)]),
 
  dict(id="news", group="Agency", title="Announcement", about="One piece of news for clients, said clearly",
@@ -259,19 +259,19 @@ templates = [
   brand=brand("#fff8e7", "#23312a", "#2f8f5b", "", font="Caveat Brush", body="Poppins"), voice="af_heart", transition="slide", captions={"style": "box"}, pictures={"hook": "greenroom.jpg"},
   scenes=[
    scene("hook", "title", "How to [Task].", title="How to [Task]", subtitle="In three steps"),
-   scene("one", "words", "First: [Step 1].", title="[Step 1]", objects=[number(1)]),
+   scene("one", "words", "First: [Step 1].", title="[Step 1]", objects=[number(1, "text")]),
    scene("two", "words", "Then: [Step 2].", tone="accent", title="[Step 2]", objects=[number(2, "text")]),
-   scene("three", "words", "And last: [Step 3].", title="[Step 3]", objects=[number(3)]),
+   scene("three", "words", "And last: [Step 3].", title="[Step 3]", objects=[number(3, "text")]),
    scene("result", "idea", "That is it. [Result].", tone="ink", title="[Result]", icon="check", objects=[pieces("confetti", 40, "accent, #ffd05a, #ffffff", size=4)]),
    scene("action", "cta", "Save this for later.", title="Save this for later", button="Follow for more", contact="[Page]", duration=2.8)]),
 
  dict(id="walkthrough", group="Explain", title="App walkthrough", about="Show your app or website and what it does",
-  facts=[("App", "Its name", "Tablebook"), ("Promise", "What it does for them", "A table in ten seconds"), ("Address", "The web address", "tablebook.com"), ("Row 1", "Something on the screen and a detail", "Tonight, 19:30 | 2 seats"), ("Row 2", "Another", "Window table | Free"), ("Row 3", "One more", "Reminder | On"), ("Button", "The button on the screen", "Book it"), ("Point 1", "A thing it does well", "No phone calls"), ("Point 2", "Another", "Change it any time")],
+  facts=[("App", "Its name", "Tablebook"), ("Promise", "What it does for them", "A table in ten seconds"), ("Address", "The web address", "tablebook.com"), ("Row 1", "Something on the screen and a detail", "Tonight, 19:30 | 2 seats"), ("Row 2", "Another", "Window table | Free"), ("Button", "The button on the screen", "Book it"), ("Point 1", "A thing it does well", "No phone calls"), ("Point 2", "Another", "Change it any time")],
   brand=brand("#0e1b3d", "#eef3ff", "#4d8dff", "grid", font="Poppins", body="Poppins"), voice="af_heart", transition="slide", captions={"style": "box"},
   scenes=[
    scene("hook", "words", "[Promise]. This is [App].", tone="accent", title="[Promise]", subtitle="[App]"),
-   scene("web", "browser", "Open [App] on the web.", title="On your computer", address="[Address]", screen="[App]", button="[Button]", items=["[Row 1] | calendar", "[Row 2] | check", "[Row 3] | bell"], duration=4),
-   scene("phone", "phone", "Or on your phone.", title="On your phone", screen="[App]", button="[Button]", items=["[Row 1] | calendar", "[Row 2] | check", "[Row 3] | bell"], duration=4),
+   scene("web", "browser", "Open [App] on the web.", title="On your computer", address="[Address]", screen="[App]", button="[Button]", items=["[Row 1] | calendar", "[Row 2] | check"], duration=4),
+   scene("phone", "phone", "Or on your phone.", title="On your phone", screen="[App]", button="[Button]", items=["[Row 1] | calendar", "[Row 2] | check"], duration=4),
    scene("points", "list", "[Point 1]. [Point 2].", title="Why people stay", items=["[Point 1]", "[Point 2]"]),
    scene("action", "cta", "Try it now.", title="Try it now", button="[Button]", contact="[Address]", duration=2.8)]),
 
@@ -279,9 +279,9 @@ templates = [
   facts=[("Term", "The word to explain", "compound interest"), ("Plain", "What it means, in plain words", "Your interest earns interest"), ("Like", "What it is like", "A snowball rolling downhill"), ("Start", "A starting number and what it is", "$100 | in year one"), ("End", "A later number and what it is", "$673 | in year twenty"), ("So", "Why it matters to them", "Start early, even small"), ("Page", "Your name on social media", "@yourbank")],
   brand=brand("#ffe8d6", "#2a1a3e", "#7b2cbf", "dots", font="Bricolage Grotesque", body="Poppins"), voice="am_michael", transition="rise", captions={"style": "box"},
   scenes=[
-   scene("hook", "words", "What is [Term]?", tone="accent", title="What is [Term]?", highlight="What is", objects=[words("q", "?", 30, 32, 60, color="#ffffff/22", turn=14, behind=True, stay="swing")]),
+   scene("hook", "words", "What is [Term]?", tone="accent", title="What is [Term]?", highlight="What is", objects=[words("q", "?", 0, -4, 130, color="#ffffff/16", turn=10, behind=True, stay="swing")]),
    scene("plain", "words", "In plain words: [Plain].", title="[Plain]", subtitle="In plain words"),
-   scene("like", "idea", "It is like this: [Like].", tone="ink", title="[Like]", icon="chart", objects=[shape("ball", "circle", -34, -40, 8, "#ffffff", move=[{"at": 0, "x": 0, "y": 0, "s": 0.6}, {"at": 2.6, "x": 66, "y": 78, "s": 3}])]),
+   scene("like", "idea", "It is like this: [Like].", tone="ink", title="[Like]", icon="chart"),
    scene("numbers", "numbers", "Look at the numbers.", title="For example", items=["[Start]", "[End]"], duration=3.6),
    scene("so", "words", "So: [So].", tone="accent", title="[So]"),
    scene("action", "cta", "More like this every week.", title="More like this", button="Follow for more", contact="[Page]", duration=2.8)]),
@@ -306,21 +306,21 @@ templates = [
   facts=[("Line", "The words. Put *stars* round the ones that matter", "Small steps *still* get you there"), ("Author", "Who said it, or your name", "@yourpage")],
   brand=brand("#1c1033", "#fff7ea", "#ffb86b", "blobs", font="Instrument Serif", body="Poppins"), voice="af_heart", transition="fade", captions={"on": False},
   scenes=[
-   scene("quote", "media", title="", duration=8, objects=[shape("sun", "circle", 0, 0, 92, "radial(#ff7a59, #7b2cbf 70%, #1c1033)", stay="pulse", stayMuch=0.5, stayLen=4), words("mark", "\u201c", 0, -27, 40, color="#ffffff/35", stay="float", stayLen=4), words("line", "[Line]", 0, 0, 12.5, w=80, mark="accent", stay="wave", stayMuch=0.25, stayLen=4), words("author", "[Author]", 0, 24, 4.4, face="bold", color="#fff7ea/80")])]),
+   scene("quote", "media", title="", duration=8, objects=[shape("sun", "circle", 0, 0, 92, "radial(#ff7a59, #7b2cbf 70%, #1c1033)", stay="pulse", stayMuch=0.5, stayLen=4), words("mark", "\u201c", 0, -27, 40, color="#ffffff/35", stay="float", stayLen=4), words("line", "[Line]", 0, 0, 14.5, w=78, mark="#ffe98a", stay="wave", stayMuch=0.25, stayLen=4), words("author", "[Author]", 0, 24, 4.4, face="bold", color="#fff7ea/80")])]),
 
  dict(id="loop-name", group="Loop", title="Name loop", about="Your name or logo in the light, for screens and endings", loop=True,
   facts=[("Name", "Your name", "Harbour"), ("Line", "What you do", "Coffee and bread")],
   brand=brand("#07090f", "#ffffff", "#5ce1e6", "", font="Righteous", body="Poppins"), voice="af_heart", transition="fade", captions={"on": False},
   scenes=[
-   scene("name", "media", title="", duration=8, objects=[shape("ring", "circle", 0, -3, 92, "corners(#5ce1e6, #7b5cff, #ff5fa2, #ffd05a)", hole=0.94, stay="spin", stayLen=8, glow=0.5), shape("dash", "burst", 0, -3, 76, "#ffffff/18", sides=48, hole=0.93, stay="pulse", stayLen=4), words("name", "[Name]", 0, -4, 17, w=82, stay="float", stayMuch=0.4, stayLen=4, **CHROME), words("line", "[Line]", 0, 9, 4.6, face="bold", color="accent", spacing=0.12, caps="upper")])]),
+   scene("name", "media", title="", duration=8, objects=[shape("halo", "circle", 0, -3, 78, "radial(#7b5cff/70, #7b5cff/0 70%)", stay="pulse", stayMuch=1.4, stayLen=4, behind=True), shape("ring", "circle", 0, -3, 80, "corners(#5ce1e6, #7b5cff, #ff5fa2, #ffd05a)", hole=0.95, stay="spin", stayLen=8), shape("dot1", "circle", 0, -3, 90, "corners(#5ce1e6/60, #7b5cff/10, #ff5fa2/60, #ffd05a/10)", hole=0.985, stay="spin", stayLen=4), words("name", "[Name]", 0, -5, 15, w=62, color="#ffffff", stay="float", stayMuch=0.4, stayLen=4), words("line", "[Line]", 0, 7, 3.8, face="bold", w=58, color="accent", spacing=0.12, caps="upper")])]),
 
  dict(id="loop-words", group="Loop", title="Word loop", about="Only words, large and in motion", loop=True,
   facts=[("Word 1", "First word or two", "Slow down"), ("Word 2", "Second", "Look up"), ("Word 3", "Third", "Breathe")],
   brand=brand("#ffffff", "#0a0a0a", "#2b5cff", "", font="Archivo Black", body="Poppins"), voice="af_heart", transition="slide", captions={"on": False},
   scenes=[
-   scene("one", "words", title="[Word 1]", duration=2, objects=[shape("dot", "circle", 0, 34, 18, becomes="star", becomesAt=0.7, becomesLen=0.7, stay="beat", stayLen=1)]),
-   scene("two", "words", tone="accent", title="[Word 2]", duration=2, objects=[shape("up", "arrow", 0, -34, 26, "#ffffff", turn=-90, stay="float", stayMuch=2, stayLen=1)]),
-   scene("three", "words", tone="ink", title="[Word 3]", duration=2, fx={"text.title": {"stay": "pulse", "stayLen": 2}}, objects=[shape("air", "flower", 0, 34, 24, hole=0.5, stay="pulse", stayMuch=2, stayLen=2)])]),
+   scene("one", "words", title="[Word 1]", duration=2, objects=[shape("dot", "circle", 0, 0, 92, "#2b5cff/20", behind=True, becomes="star", becomesAt=0.7, becomesLen=0.7, stay="beat", stayLen=1)]),
+   scene("two", "words", tone="accent", title="[Word 2]", duration=2, objects=[shape("up", "arrow", 0, 0, 92, "#ffffff/18", behind=True, turn=-90, stay="float", stayMuch=2, stayLen=1)]),
+   scene("three", "words", tone="ink", title="[Word 3]", duration=2, fx={"text.title": {"stay": "pulse", "stayLen": 2}}, objects=[shape("air", "flower", 0, 0, 92, "#ffffff/7", behind=True, hole=0.5, stay="pulse", stayMuch=2, stayLen=2)])]),
 ]
 
 def project(t):
