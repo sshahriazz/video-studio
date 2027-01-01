@@ -52,5 +52,5 @@ __pycache__/
 # The website's own videos are part of it
 !/site/media/*.mp4
 
-# The recording that the golden tests use.
-!tests/golden/voice/voice/talk.wav
+# The recordings that the golden tests use.
+!tests/golden/*/voice/talk.wav
