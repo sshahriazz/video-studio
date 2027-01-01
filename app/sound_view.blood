@@ -92,7 +92,7 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
         for i in 0..a.sound.notes.len() { wrapped(a.look, mut v, "note$i", a.sound.notes[i], w, true) }
         side_section(a, mut v, "sound-mixer", "Tracks", true) { mut v =>
             sound_strip(a, mut v, "mix/voice", "Voice", 1.0, a.sound.voice, "Write what each scene says, then press Record voice below.")
-            sound_strip(a, mut v, "music", "Music", 0.35, !a.doc.text("music/file").is_empty(), "Pick or compose music below.")
+            sound_strip(a, mut v, "music", "Music", 0.35, !a.doc.text("music/file").is_empty(), "Compose or pick music below.")
             sound_strip(a, mut v, "mix/clips", "Video sound", 1.0, a.sound.clips, "In a scene with a video, turn on its own sound.")
             sound_strip(a, mut v, "mix/effects", "Effects", 1.0, a.sound.effects, "Add short sounds below.")
         }
@@ -101,12 +101,9 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
             let all: Vec<SideChoice> = [SideChoice { value: "", name: "No music" }]
             for f in sound_files(a) { all.push(SideChoice { value: f.path.clone(), name: f.name.clone() }) }
             let now = a.doc.text("music/file")
+            if song_used(now) > 0 { all.push(SideChoice { value: now.clone(), name: "Composed for this video" }) }
+            view_music(a, mut v)
             side_pick(a, mut v, "music/file", "Play this file", now, all)
-            if a.busy("music") { small(a.look, mut v, "busy", "Composing. This takes a few seconds.") }
-            else { v.row("new", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                push_button(a.look, mut v, "up", "Compose upbeat", .Secondary, act("sound.compose", "upbeat"))
-                push_button(a.look, mut v, "calm", "Compose calm", .Secondary, act("sound.compose", "calm"))
-            } }
             v.row("add", ui.Box { gap: 8.0 }) { mut v => push_button(a.look, mut v, "b", "Add a sound file", .Ghost, act("side.add", "")) }
             if !now.is_empty() {
                 num_row(a, mut v, "music/duck", "Quieter while someone speaks", 0.0, 24.0, 1.0, 10.0, " dB")
@@ -170,10 +167,9 @@ fn sound_effects(a: App, mut v: ui.View<Msg>) {
     } }
 }
 
-/// `sound.compose|STYLE`, `sound.effect|FILE` (put at the playhead), `sound.again` (mix once more).
+/// `sound.effect|FILE` (put at the playhead), `sound.again` (mix once more).
 pub fn do_sound(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     match what {
-        "compose" => a.start_job("music", "Composing music", ["music", arg.clone()])
         "effect" => {
             let at: Option<Span> = .None
             for s in a.film.spans { if a.t >= s.start && (a.t < s.end || at is .None) { at = .Some(s.clone()) } }

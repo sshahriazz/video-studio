@@ -17,6 +17,7 @@ rm -rf "$new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 clang -std=c17 -O2 -arch arm64 -mmacosx-version-min=26.0 -framework AudioToolbox -framework CoreAudio files-src/sound_player.c -o files/bin/.player && mv files/bin/.player files/bin/player
 # -L: the working copy links to its tools; the app has to carry them.
 cp -RL files/. "$new/Contents/Resources/"
+find "$new/Contents/Resources" -name __pycache__ -type d -prune -exec rm -r {} +
 cp icon.icns "$new/Contents/Resources/icon.icns"
 cp LICENSE "$new/Contents/Resources/licenses/VideoStudio-LICENSE.txt"
 cat > "$new/Contents/Info.plist" <<P

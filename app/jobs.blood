@@ -117,7 +117,7 @@ pub fn tick_jobs(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
 }
 fn past_file() -> str needs { std.sys.Env } { "${engines_dir()}/cache/job-times.json" }
 @derive(std.Json, Eq) pub struct JobTime { kind: str = "", took: f64 = 0.0 }
-fn goes_by_past(kind: str) -> bool { kind == "layouts" || kind == "music" || kind == "stills" }
+fn goes_by_past(kind: str) -> bool { kind == "layouts" || kind == "stills" }
 /// Remembers how long a finished job took. A few kinds only, so the list stays short.
 fn note_time(mut a: App, j: Job) needs { std.sys.Fs, std.sys.Env } {
     if j.state != "done" || !goes_by_past(j.kind) || j.ended < j.started + 1000000000 { return }
@@ -592,7 +592,8 @@ const HELP: str = "Commands, all run in this folder:
                                       problems to fix before an export; --quick reads only project.json
   ./studio voice [SCENE ...] [--again]  record voice lines that changed
   ./studio voice SCENE --take N       use an earlier take of an Expressive line
-  ./studio music upbeat|calm          compose music as long as the video
+  ./studio music MOOD | \"WORDS\" [--takes N]   compose music as long as the video, three takes by default
+  ./studio music --take N             use another take
   ./studio stills [SECONDS ...] [--format 16:9] [--with SCENE]
                                       pictures side by side in .studio/sheet.jpg
   ./studio layouts                    build the scene layouts in scenes.blood
@@ -648,7 +649,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "status" => status_command(res, dir, args)?
             "check" => code = check_command(res, dir, args)?
             "voice" => voice_command(res, dir, args)?
-            "music" => code = music_command(res, dir, args)
+            "music" => music_command(res, dir, args)?
             "brand" => brand_command(dir, args)?
             "object" => object_command(res, dir, args)?
             "set" => set_command(res, dir, args)?

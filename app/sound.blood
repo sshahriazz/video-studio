@@ -215,36 +215,3 @@ fn sound_plan(res: str, dir: str, doc: Doc, spans: Vec<Span>, wait: bool) -> Sou
 pub fn sound_pieces(res: str, dir: str, doc: Doc, spans: Vec<Span>) -> str needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     std.json.encode(sound_plan(res, dir, doc, spans, sound_waits()).pieces)
 }
-
-/// `./studio music upbeat` or `calm`: composes a track as long as the video and makes it the music.
-pub fn music_command(res: str, dir: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
-    try { sound_compose(res, dir, if args.is_empty() { "" } else { args[0].clone() })?; 0u8 } catch { e => { tell(e.why); 1u8 } }
-}
-fn sound_compose(res: str, dir: str, style: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
-    if style != "upbeat" && style != "calm" { fail Trouble { why: "Pick a music style: upbeat or calm." } }
-    let dur = std.num.max<f64>(make_film(res, dir, load_doc(dir)?).dur, 12.0)
-    if !is_there(voice_home()) { install_command(res, "voice")? }
-    tell_part(0.1, "Composing $style music")
-    let file = "assets/music-$style.wav"
-    let _ = try { std.sys.Fs.make_dir_all("$dir/assets")?; std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }
-    let log = "$dir/.studio/voice-error.txt"
-    let part = "$dir/.studio/music-new.wav"
-    let w = open_voice(res, log)?
-    let o = std.json.object()
-    o.push("id", std.json.Value.from_u64(2)); o.push("cmd", json_text("music")); o.push("style", json_text(style)); o.push("dur", std.json.Value.from_f64(dur)); o.push("out", json_text(part))
-    let bad: Option<Trouble> = try { let _ = w.ask(o.finish())?; .None } catch { e => .Some(e) }
-    let VoiceWorker { kid, got: _ } = move w
-    kid.abort()
-    if bad is .Some(e) { fail Trouble { why: "${e.why} ${last_words(log)}" } }
-    // The project may have changed while it was composing, so it is read again just before it is written.
-    let d = load_doc(dir)?
-    d.set("music/file", json_text(file), 1)
-    if !d.has("music/volume") { d.set("music/volume", std.json.Value.from_f64(0.35), 1) }
-    try {
-        std.sys.Fs.rename(part, "$dir/$file")?
-        std.sys.Fs.write_atomic("$dir/project.json", std.bytes.of_str(home_pretty(d.root)).view_of())?
-    } catch { _ => fail Trouble { why: "The music could not be saved in this project." } }
-    let _ = try { std.sys.Fs.remove(log)?; true } catch { _ => false }
-    tell_file(file)
-    tell_part(1.0, "Composed $style music and set it as the music")
-}

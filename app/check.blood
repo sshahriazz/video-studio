@@ -251,7 +251,7 @@ const QUIET: f64 = 2.5
 /// Stretches without voice, music, effects or the sound of a video. `heard` is from and to, in film seconds.
 fn silence_issues(heard: Vec<(f64, f64)>, spans: Vec<Span>, dur: f64) -> Vec<Issue> {
     if dur <= 0.0 { return [] }
-    if heard.is_empty() { return [Issue { code: "no_sound", level: "advice", message: "The whole video is silent.", fix: "Record the voice, or add music with ./studio music upbeat." }] }
+    if heard.is_empty() { return [Issue { code: "no_sound", level: "advice", message: "The whole video is silent.", fix: "Record the voice, or compose music with ./studio music." }] }
     let out: Vec<Issue> = []
     let t: f64 = 0.0
     loop {
@@ -302,6 +302,11 @@ pub fn all_issues(res: str, dir: str, d: Doc) -> (Vec<Issue>, FilmState) needs {
     for x in p.notes { if !x.contains(" was not found.") && !x.contains(" is not in this project.") { bad.push(Issue { code: "sound", level: "problem", message: x.clone(), fix: "" }) } }
     for x in picture_issues(res, dir, d, f)? { bad.push(x.clone()) }
     for x in silence_issues(heard_in(p, f), f.spans, f.dur) { bad.push(x.clone()) }
+    let used = song_used(d.text("music/file"))
+    if used > 0 { for s in songs_of(dir) { if s.n == used {
+        let odd = song_length(s, f.dur, d.flag("loop", false))
+        if !odd.is_empty() { bad.push(Issue { code: "music_length", level: "advice", message: odd, fix: "Compose again with ./studio music, which uses the same description." }) }
+    } } }
     let out: Vec<Issue> = []
     for level in ["problem", "advice"] { for x in bad { if x.level == level && !out.contains(x) { out.push(x.clone()) } } }
     (out, move f)

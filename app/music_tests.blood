@@ -1,0 +1,26 @@
+namespace studio
+
+test "takes to choose among are those of the same description and length" {
+    let all: Vec<Song> = [Song { n: 1, about: "a", seconds: 20.0 }, Song { n: 2, about: "b", seconds: 20.0 }, Song { n: 3, about: "b", seconds: 20.0 }, Song { n: 4, about: "b", seconds: 31.0 }]
+    assert songs_like(all, 2).len() == 2
+    assert songs_like(all, 1).len() == 1
+    // Music from elsewhere is in use, so the last ones are offered.
+    assert songs_like(all, 0).len() == 1 && songs_like(all, 0)[0].n == 4
+    assert songs_like([], 3).is_empty()
+}
+test "the number of a take comes from its file" {
+    assert song_used("music/12.wav") == 12
+    assert song_used("assets/music/12.wav") == 0 && song_used("") == 0 && song_used("music/theme.wav") == 0
+}
+test "music that no longer fits the video says so" {
+    let s = Song { n: 1, about: "a", seconds: 20.0 }
+    assert song_length(s, 20.2, false).is_empty()
+    assert song_length(s, 24.0, false).contains("24.0")
+    assert song_length(s, 20.0, true).contains("loop")
+    // A video longer than any piece hears it again.
+    assert song_length(Song { n: 1, about: "a", seconds: SONG_MOST }, 500.0, false).is_empty()
+}
+test "every mood names a speed, and no two share an id" {
+    let seen: Vec<str> = []
+    for m in moods() { assert m.words.contains(" BPM") && !seen.contains(m.id); seen.push(m.id.clone()) }
+}

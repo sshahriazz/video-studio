@@ -114,7 +114,7 @@ fn review_label(path: str) -> str {
     match path {
         "say" => "Voice line", "items" => "Points", "media" => "Picture or video", "duration" => "Length in seconds", "mediaStart" => "Video starts at", "mediaSound" => "Sound of the video"
         "sounds" => "Sound effects", "brief" => "Brief", "captions/on" => "Captions", "brand/bodyFont" => "Font of the text", "brand/font" => "Font of the titles", "voice/name" => "Voice", "voice/engine" => "Kind of voice"
-        "transitionLen" => "Length of the transition", "instead" => "Another version of", "music/file" => "Music", "fps" => "Pictures a second"
+        "transitionLen" => "Length of the transition", "instead" => "Another version of", "music/file" => "Music", "music/about" => "What the music sounds like", "fps" => "Pictures a second"
         _ => if p.len() > 1 { "${side_title(p[0])}, ${review_words(p[p.len() - 1])}" } else { side_title(review_words(path)) }
     }
 }

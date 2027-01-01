@@ -1,4 +1,4 @@
-"""Voice and music worker. Reads one JSON request per line, writes one JSON reply per line.
+"""Voice worker. Reads one JSON request per line, writes one JSON reply per line.
 
 `voice.py serve SOCKET` stays open for a few minutes after its last request, so the next line does not wait for the
 models again. It leaves by itself: after a quiet time, when the app is gone, when the Mac runs short of memory, or when
@@ -327,74 +327,6 @@ def trim(x, sr, words):
     return x, [dict(w=w["w"], s=round(min(dur, max(0, w["s"] - d)), 3), e=round(min(dur, max(0.05, w["e"] - d)), 3)) for w in words]
 
 
-def music(style, dur, out):
-    """A small synthesised band: marimba, pad, bass and drums. Original, so nothing to license."""
-    from scipy.signal import butter, sosfilt, fftconvolve
-    R, rng = 44100, np.random.default_rng(7)
-    up = style == "upbeat"
-    B = 60 / (108 if up else 76)
-    bars = int(np.ceil(dur / (4 * B) / 4) * 4)
-    N = int(bars * 4 * B * R)
-    T = lambda d: np.arange(int(d * R)) / R
-    hz = lambda n: 440 * 2 ** ((n - 69) / 12)
-    flt = lambda x, f, k: sosfilt(butter(2, f, k, fs=R, output="sos"), x)
-    dry, wet = np.zeros((2, N)), np.zeros((2, N))
-
-    def add(b, t, x, g, pan=0.0):
-        i = int(t * R)
-        x = x[:max(0, N - i)]
-        b[0, i:i + len(x)] += x * g * np.cos((pan + 1) * np.pi / 4) * 1.414
-        b[1, i:i + len(x)] += x * g * np.sin((pan + 1) * np.pi / 4) * 1.414
-
-    def mar(n, d):
-        t, f = T(d), hz(n)
-        return (np.sin(2 * np.pi * f * t) * np.exp(-t * (5.5 if up else 2.6)) + .3 * np.sin(2 * np.pi * f * 3.93 * t) * np.exp(-t * 20)) * np.minimum(1, t / .003)
-
-    def pad(ns, d):
-        t, o = T(d), 0
-        for n in ns:
-            for det in (-.06, .02, .06):
-                o = o + 2 * ((hz(n + det) * t + rng.random()) % 1) - 1
-        return flt(o, 1300 if up else 900, "low") * np.minimum(1, t / .2) * np.minimum(1, (d - t) / .2) / len(ns)
-
-    def bass(n, d):
-        t = T(d)
-        return np.tanh(1.5 * (np.sin(2 * np.pi * hz(n) * t) + .3 * np.sin(4 * np.pi * hz(n) * t))) * np.minimum(1, t / .006) * np.minimum(1, (d - t) / .03) * np.exp(-t * 1.5)
-
-    t = T(.32)
-    kick = np.sin(2 * np.pi * (48 * t + 2.7 * (1 - np.exp(-38 * t)))) * np.exp(-t * 11)
-    t = T(.2)
-    clap = flt(flt(rng.normal(size=len(t)), 900, "high"), 5200, "low") * np.exp(-t * 24) * .5
-    t = T(.18)
-    hat = flt(rng.normal(size=len(t)), 7500, "high") * np.exp(-t * 34)
-    chords = [(50, [62, 66, 69, 73]), (45, [61, 64, 69, 73]), (47, [62, 66, 71, 74]), (43, [62, 67, 71, 74])]
-    riff = [(0, 2), (1.5, 3), (3, 1), (4, 2), (5.5, 3), (6.5, 1), (7, 2)] if up else [(0, 0), (2, 1), (4, 2), (6, 3)]
-    for bar in range(bars):
-        root, c = chords[bar % 4]
-        t0, full = bar * 4 * B, up and bar >= 1
-        add(wet, t0, pad([root + 12] + c[:3], 4 * B), .05 if up else .08)
-        for st, ix in riff:
-            add(wet, t0 + st * B / 2, mar(c[ix] + 12, .9 if up else 2.0), .1, .3)
-        if not up:
-            add(dry, t0, bass(root - 12, 3.6 * B), .16)
-            continue
-        for q in range(4):
-            tq = t0 + q * B
-            if full:
-                add(dry, tq, kick, .5)
-                add(dry, tq, bass(root - 12, B * .6), .2)
-                add(dry, tq + .75 * B, bass(root - (0 if q % 2 else 12), B * .25), .15)
-                for h in (.25, .5, .75):
-                    add(dry, tq + h * B, hat, .08 if h == .5 else .045, .25)
-                if q % 2:
-                    add(dry, tq, clap, .3)
-    ir = np.stack([flt(rng.normal(size=int(1.6 * R)), 300, "high") * np.exp(-T(1.6) * 4.2) for _ in (0, 1)])
-    ir /= np.sqrt((ir ** 2).sum(1, keepdims=True))
-    x = dry + wet + .35 * np.stack([fftconvolve(wet[c], ir[c])[:N] for c in (0, 1)])
-    x = np.tanh(x * .8 / np.abs(x).max() * 1.2)
-    sf.write(out, (x * .85 / np.abs(x).max()).T, R, subtype="PCM_16")
-
-
 def handle(m):
     if m["cmd"] == "hello":
         return {}
@@ -404,9 +336,6 @@ def handle(m):
         return {}
     if m["cmd"] == "warm":
         say_fast("Ready.", "af_heart", 1.0)
-        return {}
-    if m["cmd"] == "music":
-        music(m["style"], m["dur"], m["out"])
         return {}
     if m["engine"] == "expressive":
         x, sr, words = say_expressive(m["text"], m["voice"], int(m["seed"]))

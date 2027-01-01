@@ -114,8 +114,12 @@
    "properties": {
     "file": {
      "type": "string",
-     "description": "A sound in assets, or empty",
+     "description": "A sound in assets, a composed take such as music/2.wav, or empty",
      "format": "file"
+    },
+    "about": {
+     "type": "string",
+     "description": "What composed music should sound like: style, instruments, feeling and speed in BPM. Used by ./studio music"
     },
     "volume": {
      "type": "number",

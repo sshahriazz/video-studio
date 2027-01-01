@@ -58,7 +58,7 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     else if !is_there("$res/bin/player") { engine.state = "broken"; engine.note = "The part that plays sound is missing, so previews are silent. Download Video Studio again and replace the app." }
     c.needs_of.push(engine)
 
-    let voice = Need { id: "voice", name: "Voice", why: "Speaks your lines and composes music on this Mac. Nothing you write is sent to a voice service.", expect: 1500000000, size: disk_size(below(root, ["voice", "python", "models/huggingface", "cache/uv"])) }
+    let voice = Need { id: "voice", name: "Voice", why: "Speaks your lines on this Mac. Nothing you write is sent to a voice service.", expect: 1500000000, size: disk_size(below(root, ["voice", "python", "models/huggingface", "cache/uv"])) }
     if !is_there("$root/voice/bin/python") { voice.state = "missing"; voice.act = "install" }
     else {
         let look = "import sys, importlib.util as u; sys.exit(any(u.find_spec(m) is None for m in ('kokoro', 'soundfile', 'chatterbox', 'en_core_web_sm', 'torch')))"
@@ -72,6 +72,10 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     for f in ["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt", "torch"] { if !is_there("$root/models/expressive/$f") { whole = false } }
     if whole { more.act = "remove" } else if more.size > 1000000 { more.state = "broken"; more.note = "The download is not complete."; more.act = "repair" } else { more.state = "optional"; more.act = "install" }
     c.needs_of.push(more)
+
+    let song = Need { id: "music", name: "Music", why: "Composes music for your video on this Mac. Powered by Stability AI. $COMPOSER_TERMS", expect: 5300000000, size: disk_size(below(root, ["models/music", "music"])) }
+    if composer_there() { song.act = "remove" } else if song.size > 400000000 { song.state = "broken"; song.note = "The download is not complete. It goes on where it stopped."; song.act = "repair" } else { song.state = "optional"; song.act = "install" }
+    c.needs_of.push(song)
 
     let tools = Need { id: "tools", name: "Apple Command Line Tools", why: "Bloodshot needs them to build 3D shots and your own scene layouts. Free, from Apple, and shared with other apps." }
     let has_tools = ask_tool("/usr/bin/xcode-select", ["-p"], "", [], 10).ok
@@ -114,10 +118,10 @@ fn plain_trouble(why: str) -> str {
     for l in why.split("\n") { parts.push(l.clone()) }
     "Setup did not finish. Try again. (${parts[parts.len() - 1]})"
 }
-/// `install voice`, `expressive`, `bloodshot` or `shaders`. Doing it again repairs what is there and keeps what is good.
+/// `install voice`, `expressive`, `music`, `bloodshot` or `shaders`. Doing it again repairs what is there and keeps what is good.
 pub fn install_command(res: str, part: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let root = engines_dir()
-    let want: u64 = match part { "voice" => 3000000000, "expressive" => 5000000000, "bloodshot" => 2000000000, "shaders" => 100000000, _ => fail Trouble { why: "Parts are voice, expressive, bloodshot and shaders." } }
+    let want: u64 = match part { "voice" => 3000000000, "expressive" => 5000000000, "music" => 7000000000, "bloodshot" => 2000000000, "shaders" => 100000000, _ => fail Trouble { why: "Parts are voice, expressive, music, bloodshot and shaders." } }
     let _ = try { std.sys.Fs.make_dir_all(root)?; true } catch { _ => false }
     let have = free_space(root)
     if have > 0 && have < want { fail Trouble { why: "This needs about ${gb(want)} of free space while it installs, and ${gb(have)} is free. Free some space, then try again." } }
@@ -130,6 +134,7 @@ pub fn install_command(res: str, part: str) needs { std.sys.Fs, std.sys.Env, std
                 run_tool("$root/voice/bin/python", ["-u", "$res/voice.py", "get-expressive"], root, tool_env(res, []), .Quiet)?
                 mark("$root/models/expressive/.ready-1")
             }
+            "music" => install_composer(res, root)?
             "bloodshot" => install_bloodshot(res, root)?
             _ => prepare_shaders(res, root)?
         }
@@ -137,7 +142,8 @@ pub fn install_command(res: str, part: str) needs { std.sys.Fs, std.sys.Env, std
     tell_part(1.0, "Ready")
 }
 fn mark(path: str) needs { std.sys.Fs } { let none: [u8] = []; let _ = try { std.sys.Fs.write_atomic(path, none)?; true } catch { _ => false } }
-fn install_voice(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+/// The installer of Python programs: the one on this Mac, or our own.
+fn get_uv(res: str, root: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let env = tool_env(res, [])
     let uv = find_tool(login_path(), "uv")
     if uv.is_empty() { uv = "$root/uv" }
@@ -146,6 +152,11 @@ fn install_voice(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys.C
         run_tool("/usr/bin/curl", ["-fsSL", "https://astral.sh/uv/install.sh", "-o", "$root/uv-install.sh"], root, env, .Quiet)?
         run_tool("/bin/sh", ["$root/uv-install.sh"], root, tool_env(res, ["UV_INSTALL_DIR=$root", "UV_NO_MODIFY_PATH=1"]), .Quiet)?
     }
+    uv
+}
+fn install_voice(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let env = tool_env(res, [])
+    let uv = get_uv(res, root)?
     let py = "$root/voice/bin/python"
     tell_part(0.05, "Preparing Python")
     if !ask_tool(py, ["--version"], "", env, 30).ok { run_tool(uv, ["venv", "--clear", "--python", "3.11", "$root/voice"], root, env, .Quiet)? }
@@ -208,9 +219,14 @@ fn prepare_shaders(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys
     tell_part(0.6, "Preparing 3D shaders by building a sample. This takes a few minutes.")
     run_tool("$root/bloodshot/scripts/bloodshot", ["verify", "copper_relay"], "$root/bloodshot", tool_env(res, []), .Quiet)?
 }
-/// Frees the space of the one part that is a choice.
+/// Frees the space of a part that is a choice.
 pub fn remove_command(part: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Trouble } {
-    if part != "expressive" { fail Trouble { why: "Only the Expressive voice can be removed." } }
+    if part == "music" {
+        for p in ["models/music", "music"] { if is_there("${engines_dir()}/$p") { try { std.sys.Fs.remove_tree("${engines_dir()}/$p")? } catch { _ => fail Trouble { why: "The composer could not be removed." } } } }
+        tell("Removed the composer. Music that was made stays in your videos")
+        return
+    }
+    if part != "expressive" { fail Trouble { why: "Only the Expressive voice and Music can be removed." } }
     try { std.sys.Fs.remove_tree("${engines_dir()}/models/expressive")? } catch { _ => fail Trouble { why: "The Expressive voice could not be removed." } }
     tell("Removed the Expressive voice")
 }

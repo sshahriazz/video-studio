@@ -97,9 +97,9 @@ pub fn do_health(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost,
         "close" => { a.health.opened = false; a.health.sure = "" }
         "check" => start_check(mut a)
         "look" => pick_look(mut a, arg)
-        "install" => a.start_job("install:$arg", match arg { "voice" => "Installing the voice", "expressive" => "Installing the Expressive voice", "bloodshot" => "Installing Bloodshot 3D", _ => "Preparing 3D shaders" }, ["install", arg.clone()])
+        "install" => a.start_job("install:$arg", match arg { "voice" => "Installing the voice", "expressive" => "Installing the Expressive voice", "music" => "Downloading the composer", "bloodshot" => "Installing Bloodshot 3D", _ => "Preparing 3D shaders" }, ["install", arg.clone()])
         "sure" => a.health.sure = arg.clone()
-        "remove" => { a.health.sure = ""; a.start_job("install:$arg", "Removing the Expressive voice", ["remove", arg.clone()]) }
+        "remove" => { a.health.sure = ""; a.start_job("install:$arg", if arg == "music" { "Removing the composer" } else { "Removing the Expressive voice" }, ["remove", arg.clone()]) }
         "apple" => { let _ = ask_tool("/usr/bin/xcode-select", ["--install"], "", [], 5); a.say("macOS is asking to install its Command Line Tools. Accept that, then press Check again.") }
         "guide" => { let _ = try { ui.desktop.open_url("https://code.claude.com/docs/en/setup")?; true } catch { _ => false } }
         "signin" => {

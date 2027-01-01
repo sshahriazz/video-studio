@@ -233,7 +233,7 @@ fn home_brief(a: App) needs { std.sys.Fs, std.sys.Env } {
         else { "The \"${d.text("template")}\" template. Follow its scene order, and replace or remove every [placeholder]." }
     let files = ""
     for x in a.home.files { files.push("- ${x.path} (${x.kind})\n") }
-    let text = "# Brief for \"${d.text("name")}\"\n\n${home_or(d.text("brief"), "(empty)")}\n\n## Starting point\n\n$start\n\n## Settings chosen in the app\n\n- Format: ${d.text("format")}\n- Voice: ${home_or(d.text("voice/name"), "af_heart")}, ${home_or(d.text("voice/engine"), "fast")}\n- Music: ${home_or(d.text("music/file"), "none yet")}\n- Captions: ${if d.flag("captions/on", true) { "on" } else { "off" }}\n\n## Files provided\n\n${home_or(files, "None yet")}\n"
+    let text = "# Brief for \"${d.text("name")}\"\n\n${home_or(d.text("brief"), "(empty)")}\n\n## Starting point\n\n$start\n\n## Settings chosen in the app\n\n- Format: ${d.text("format")}\n- Voice: ${home_or(d.text("voice/name"), "af_heart")}, ${home_or(d.text("voice/engine"), "fast")}\n- Music: ${home_or(d.text("music/file"), "none yet")}${if d.text("music/about").is_empty() { "" } else { ", to sound like: ${d.text("music/about")}" }}\n- Captions: ${if d.flag("captions/on", true) { "on" } else { "off" }}\n\n## Files provided\n\n${home_or(files, "None yet")}\n"
     let _ = try { home_refresh("${a.dir}/brief.md", text)?; true } catch { _ => false }
 }
 

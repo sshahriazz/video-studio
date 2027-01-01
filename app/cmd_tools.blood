@@ -103,7 +103,7 @@ pub fn ask_tool(program: str, args: Vec<str>, cwd: str, env: Vec<str>, seconds: 
     try { let o = std.sys.Process.run_status(cmd)?; Said { ok: ends_well(o.status), text: "${o.stdout}${o.stderr}" } } catch { _ => Said { ok: false, text: "$program could not be started." } }
 }
 /// How the lines of a long run are passed on.
-@derive(Copy) pub enum Pass { Quiet, Echo, Film { pace: Pace } }
+@derive(Copy) pub enum Pass { Quiet, Echo, Parts, Film { pace: Pace } }
 /// Runs a long program, passing its lines on while it works. Fails with the end of what it said.
 pub fn run_tool(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pass) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Trouble } { run_long(program, args, cwd, env, pass, 14)? }
 /// The same, keeping the last `keep` lines for when it fails.
@@ -130,6 +130,8 @@ pub fn run_long(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pas
             match pass {
                 .Quiet => {}
                 .Echo => tell(s)
+                // `part 0.4 words`, as our own programs say it. It is not what went wrong, so it is not kept.
+                .Parts => if s.starts_with("part ") && s.len() > 11 { tell_part(std.num.parse_f64(s[5..10]) ?? 0.0, s[11..s.len()].clone()); continue }
                 .Film { pace } => film_line(s, pace)
             }
             tail.push(s.clone())
@@ -161,7 +163,7 @@ fn time_left(spent: f64, part: f64) -> str {
 
 /// Commands that hold a lot of memory while they work. One of them works at a time on this Mac, whether the app started
 /// it or someone in a terminal. A quick one (`voice`, `import`) may work beside a big one when there is room for both.
-fn is_heavy(cmd: str) -> bool { match cmd { "export" | "clip" | "clip-check" | "layouts" | "import" | "voice" | "voice-expressive" | "setup-3d" => true, _ => false } }
+fn is_heavy(cmd: str) -> bool { match cmd { "export" | "clip" | "clip-check" | "layouts" | "import" | "voice" | "voice-expressive" | "music" | "setup-3d" => true, _ => false } }
 fn is_quick(cmd: str) -> bool { cmd == "voice" || cmd == "import" }
 fn heavy_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/busy.lock" }
 fn quick_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/quick.lock" }
@@ -213,7 +215,7 @@ const WAITS: str = "Waiting until"
 fn heavy_now() -> str needs { std.sys.Fs, std.sys.Env } {
     match try { std.sys.Fs.try_lock_path(heavy_lock())? } catch { _ => return "" } { .Some(l) => { l.release(); "" }, .None => try { std.sys.Fs.read_text("${heavy_lock()}.what")? } catch { _ => "export" } }
 }
-fn heavy_name(cmd: str) -> str { match cmd { "export" => "the export", "clip" | "clip-check" => "the 3D shot", "layouts" => "the build of the layouts", "import" => "adding files", "voice" | "voice-expressive" => "the voice recording", "setup-3d" => "the setup of Bloodshot 3D", _ => "another job" } }
+fn heavy_name(cmd: str) -> str { match cmd { "export" => "the export", "clip" | "clip-check" => "the 3D shot", "layouts" => "the build of the layouts", "import" => "adding files", "voice" | "voice-expressive" => "the voice recording", "music" => "the music", "setup-3d" => "the setup of Bloodshot 3D", _ => "another job" } }
 
 /// The most a command may hold together with everything it starts. Above that the Mac itself would come to a stop.
 const MOST_MB: str = "4096"
