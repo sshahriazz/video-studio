@@ -245,6 +245,8 @@ fn sound_play(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sy
         else if c.len > 0.0 && a.t < c.len - 0.3 && since > 1.5 { a.sound.led = false }
     }
     a.t = next
+    // A video that loops goes round and round here too.
+    if a.t >= a.film.dur && fk_flag(a.doc.root, "loop", false) { a.t = 0.0; a.sound.t = -1.0; a.sound.last = now; a.dirty = true; return }
     if a.t >= a.film.dur { a.t = a.film.dur; a.playing = false; a.sound.on = false; a.sound.led = false; sound_order(mut a, "pause"); a.dirty = true }
     a.sound.t = a.t; a.sound.last = now
     // The rest of the window moves with the pictures, not with the main loop.

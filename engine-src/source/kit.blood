@@ -1,0 +1,596 @@
+/// The layouts that templates are made of: full-width words, before and after, charts, steps, devices, prices, maps and
+/// things that run round for ever. They take every colour from `Film.tone`, so they fit any brand.
+///
+/// An item of a list may have parts, with a bar between them: `January | 120`.
+namespace bloodshot.studio
+
+fn part(item: str, n: u64) -> str { let x = item.split("|"); if n < x.len() { x[n].trim().clone() } else { "" } }
+fn line_or(s: SceneFile, key: str, other: str) -> str { let t = s.line(key); if t.is_empty() { other.clone() } else { t } }
+/// When the voice says `text`, or a moment after the one before it.
+fn cue(s: SceneFile, text: str, last: f32, step: f32) -> f32 {
+    let long = first_word(text)
+    for w in split_words(text) { if w.len() > 3 { long = w.clone(); break } }
+    let said = s.word(long) ?? -1.0
+    if said > last { said - 0.08 } else { last + step }
+}
+/// The ground of a scene: its picture under a shade when it has one, or the design's moving ground.
+fn stand(mut p: Pen, f: Film, s: SceneFile, n: Now, pictured: bool) -> Tone {
+    let t = f.tone(s)
+    if pictured && has_media(s) { p.behind(f, s, n, 0.12, 0.2); return Tone { ink: ui.Color.srgb(255u8, 255u8, 255u8, 1.0), ..t } }
+    p.scenery(f, n, t, f.file.brand.ground)
+    t
+}
+fn head_line(mut p: Pen, f: Film, s: SceneFile, t: Tone, key: str, size: f32, max: f32, align: f32) {
+    if s.line(key).is_empty() { return }
+    let _ = p.text(f, "text.$key", s.line(key), ui.Rect { h: 0.0, ..f.safe() }, Text { size: size * f.u, ink: t.ink, max_h: max * f.h, align, from: 0.1 }, Motion {})
+}
+fn small_line(mut p: Pen, f: Film, s: SceneFile, n: Now, t: Tone, key: str, at: f32, align: f32) { mid_line(mut p, f, s, n, t, key, at, align, 5.4, Face.Body) }
+fn mid_line(mut p: Pen, f: Film, s: SceneFile, n: Now, t: Tone, key: str, at: f32, align: f32, size: f32, face: Face) {
+    if s.line(key).is_empty() { return }
+    let _ = p.text(f, "text.$key", s.line(key), ui.Rect { h: 0.0, ..f.safe() }, Text { size: size * f.u, face, ink: t.ink, leading: 1.3, align }, n.enter(f, at, From.Up))
+}
+/// Where a picture goes when there is none yet: a tinted field with a small sign on it.
+fn empty_picture(mut p: Pen, key: str, r: ui.Rect, t: Tone, m: Motion) {
+    p.panel(key, r, ui.Color.mix_srgb(t.back, t.accent, 0.3), 0.0, 0.0, m)
+    let side = std.num.min<f32>(r.w, r.h) * 0.2
+    p.art(key, ui.Rect.new(r.x + (r.w - side) * 0.5, r.y + (r.h - side) * 0.5, side, side), t.ink, icon("photo"), m)
+}
+fn picture_or(mut p: Pen, f: Film, key: str, file: str, r: ui.Rect, at: f32, t: Tone, m: Motion) -> bool {
+    if f.info(file) is .Some(_) { p.picture(f, key, file, r, at, m); return true }
+    empty_picture(mut p, key, r, t, m)
+    false
+}
+
+// ---------- words
+
+/// Words as large as the frame allows: every line is set to the full width, and the line with `highlight` stands on a block of colour.
+fn words_wall(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, true)
+    let (safe, u) = (f.safe(), f.u)
+    let ws = split_words(s.line("title"))
+    if ws.len() == 0 { return }
+    let room = safe.h * (if s.line("subtitle").is_empty() { 1.0 } else { 0.82 })
+    let most: f32 = if f.wide() { 30.0 * u } else { 36.0 * u }
+    let widths: Vec<f32> = []
+    let breaks: Vec<bool> = []
+    for l in s.line("title").split("\n") { let first = true; for w in split_words(l) { widths.push(f.width(Face.Display, w)); breaks.push(first && widths.len() > 1); first = false } }
+    // Of all ways to break the words, the one that fills the most of the frame.
+    let (best, lines, scale): (f32, Vec<(u64, u64, f32)>, f32) = (-1.0, [], 1.0)
+    for want in 1..std.num.min<u64>(ws.len(), 6) + 1 {
+        let (lo, hi): (f32, f32) = (0.0, 200.0)
+        for _ in 0..18 { let mid = (lo + hi) * 0.5; if set_lines(widths.view_of(), breaks.view_of(), 0.26, mid).lines.len() <= want { hi = mid } else { lo = mid } }
+        let set = set_lines(widths.view_of(), breaks.view_of(), 0.26, hi * 1.0001)
+        let (high, area): (f32, f32) = (0.0, 0.0)
+        for l in set.lines { let z = std.num.min<f32>(safe.w / l.2, most); high += z * 1.02 }
+        let k = std.num.min<f32>(1.0, room / high)
+        for l in set.lines { let z = std.num.min<f32>(safe.w / l.2, most) * k; area += z * z * l.2 }
+        if area > best * 1.02 { best = area; lines = set.lines.clone(); scale = k }
+    }
+    let mark = s.line("highlight")
+    let m = p.mark()
+    p.join()
+    let y = safe.y
+    let last: f32 = -0.1
+    for i in 0..lines.len() {
+        let (a, b, w) = lines[i]
+        let text = ""
+        for k in a..b { if k > a { text.push(" ") }; text.push(ws[k]) }
+        let size = std.num.min<f32>(safe.w / w, most) * scale
+        let lit = false
+        for q in split_words(mark) { for k in a..b { if plain(ws[k]) == plain(q) && !plain(q).is_empty() { lit = true } } }
+        last = cue(s, text, last, 0.14)
+        if last > 0.25 + i.to_f32() * 0.6 { last = 0.25 + i.to_f32() * 0.6 }
+        let from = if i % 2 == 0 { From.Left } else { From.Right }
+        let pad = if lit { 0.1 * size } else { 0.0 }
+        let look = Text { size: size * 0.985, ink: if lit { t.on_accent } else { t.ink }, leading: 1.02, align: 0.5, fill: if lit { t.accent } else { ui.Color.clear() }, pad_x: pad, radius: 0.08 * size, shadow: if has_media(s) { 2.0 * u } else { 0.0 } }
+        let got = p.text(f, "text.title", text, ui.Rect.new(safe.x - pad, y, safe.w + 2.0 * pad, 0.0), look, n.enter(f, last, from))
+        y += got.h + (if lit { 1.4 * u } else { 0.0 })
+    }
+    p.part()
+    small_line(mut p, f, s, n, t, "subtitle", last + 0.35, 0.5)
+    p.column(m, safe, 4.0 * u, 0.5)
+}
+/// Rows of words that run past each other without end, with a sticker in the middle.
+fn words_rows(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, true)
+    let u = f.u
+    let text = line_or(s, "rows", s.line("title"))
+    let size: f32 = if f.wide() { 15.0 * u } else { 19.0 * u }
+    let one = (f.width(Face.Display, text) + 0.5) * size
+    if one > size && !text.is_empty() {
+        let high = size * 1.16
+        let rows = (f.h / high).to_u64() + 2
+        for r in 0..rows {
+            let y = f.h * 0.5 + (r.to_f32() - rows.to_f32() * 0.5) * high
+            let q = f.turn(n, 7.0 + (r % 3).to_f32() * 2.0)
+            let x = (if r % 2 == 0 { q - 1.0 } else { 0.0 - q }) * one - (if r % 4 < 2 { 0.0 } else { one * 0.5 })
+            let ink = if r % 2 == 0 { ui.Color.mix_srgb(t.back, t.ink, 0.92) } else { ui.Color.mix_srgb(t.back, t.accent, 0.95) }
+            for k in 0..(f.w * 1.6 / one).to_u64() + 3 { let _ = p.text(f, "rows", text, ui.Rect.new(x + k.to_f32() * one, y, one * 2.0, 0.0), Text { size, ink, align: 0.0, leading: 1.0 }, Motion {}) }
+        }
+        for e in mut p.all { if e.key == "rows" { e.back = true; e.key = "" } }
+    }
+    let side: f32 = 62.0 * u
+    let c = ui.Rect.new((f.w - side) * 0.5, (f.h - side) * 0.5, side, side)
+    let q = f.turn(n, 3.5) * 6.2831855
+    sticker(mut p, f, s.line("title"), s.line("subtitle"), c, t, f.turn(n, 30.0), Motion { scale: 1.0 + 0.03 * std.f32.sin(q), turn: -6.0 + 2.0 * std.f32.sin(q) })
+}
+/// A star-shaped sticker with one or two lines on it.
+fn sticker(mut p: Pen, f: Film, big: str, low: str, r: ui.Rect, t: Tone, turn: f32, m: Motion) {
+    let over = p.within
+    p.art("sticker", r, t.accent, burst(18, turn, t.accent), Motion {})
+    let n = p.all.len() - 1
+    p.all[n].motion = m
+    p.within = n.to_i64()
+    let k = r.w / 100.0
+    if !big.is_empty() && !low.is_empty() {
+        let a = p.text(f, "text.title", big, ui.Rect.new(r.x + 14.0 * k, r.y + 22.0 * k, 72.0 * k, 36.0 * k), Text { size: 30.0 * k, ink: t.on_accent, leading: 0.98, max_h: 36.0 * k, valign: 0.5 }, Motion {})
+        let _ = p.text(f, "text.subtitle", low, ui.Rect.new(r.x + 20.0 * k, a.y + a.h + 1.5 * k, 60.0 * k, 0.0), Text { size: 9.0 * k, face: Face.Bold, ink: t.on_accent, leading: 1.15, max_h: 20.0 * k }, Motion {})
+    } else if !big.is_empty() { let _ = p.text(f, "text.title", big, ui.Rect.new(r.x + 14.0 * k, r.y + 20.0 * k, 72.0 * k, 60.0 * k), Text { size: 30.0 * k, ink: t.on_accent, leading: 0.98, max_h: 58.0 * k, valign: 0.5 }, Motion {}) }
+    p.within = over
+}
+
+// ---------- pictures
+
+/// Two pictures in one place: a line sweeps over the first and leaves the second. `data.before` is the first picture.
+fn before_after(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = f.tone(s)
+    p.ground(f, t.back)
+    let x = if f.file.loops && f.file.scenes.len() == 1 { 0.5 + 0.47 * std.f32.cos(f.turn(n, 6.0) * 6.2831855) }
+        else { let go = smooth((n.t - n.dur * 0.28) / std.num.max<f32>(n.dur * 0.36, 0.6)); let back = smooth((n.t - n.dur * 0.74) / std.num.max<f32>(n.dur * 0.2, 0.4)); mix(mix(0.93, 0.07, go), 0.5, back) + 0.012 * std.f32.sin(n.t * 2.2) }
+    let _ = picture_or(mut p, f, "media", s.media, f.frame(), s.moment(n.t), t, Motion {})
+    let old = s.value("before") ?? ""
+    if f.info(old) is .Some(_) { p.picture(f, "before", old, f.frame(), n.t, Motion {}); p.cut(0.0, x) }
+    else { empty_picture(mut p, "before", ui.Rect.new(0.0, 0.0, f.w * x, f.h), Tone { back: t.ink, ink: t.back, ..t }, Motion {}) }
+    let u = f.u
+    let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    p.shade(ui.Rect.new(0.0, 0.0, f.w, f.h * 0.34), black(0.6), black(0.0))
+    let line = f.w * x
+    p.panel("handle", ui.Rect.new(line - 0.5 * u, 0.0, 1.0 * u, f.h), white, 0.0, 2.0 * u, Motion {})
+    let knob = ui.Rect.new(line - 6.5 * u, f.h * 0.5 - 6.5 * u, 13.0 * u, 13.0 * u)
+    p.panel("handle", knob, white, 6.5 * u, 2.0 * u, Motion {})
+    p.art("handle", knob, black(1.0), [Part { pts: [(0.4, 0.34), (0.24, 0.5), (0.4, 0.66)], wide: 0.06 }, Part { pts: [(0.6, 0.34), (0.76, 0.5), (0.6, 0.66)], wide: 0.06 }], Motion {})
+    let safe = f.safe()
+    let m = p.mark()
+    if !s.line("title").is_empty() { let _ = p.text(f, "text.title", s.line("title"), ui.Rect { h: 0.0, ..safe }, Text { size: 11.0 * u, ink: white, max_h: 0.2 * f.h, from: 0.1, shadow: 2.5 * u }, Motion {}) }
+    p.column(m, safe, 0.0, 0.0)
+    let pill = Text { size: 5.0 * u, face: Face.Bold, ink: ui.Color.srgb(20u8, 20u8, 20u8, 1.0), fill: white, pad_x: 3.6 * u, pad_y: 1.8 * u, radius: 9.0 * u, leading: 1.1, align: 0.0 }
+    let y = safe.y + safe.h - 9.5 * u
+    let seen: fn(f32) -> f32 = { gap => clamp01((gap - 0.28) * 9.0) }
+    let _ = p.text(f, "text.before", line_or(s, "before", "Before"), ui.Rect.new(safe.x, y, safe.w * 0.5, 0.0), pill, Motion { alpha: seen(x) })
+    let _ = p.text(f, "text.after", line_or(s, "after", "After"), ui.Rect.new(safe.x + safe.w * 0.5, y, safe.w * 0.5, 0.0), Text { align: 1.0, fill: t.accent, ink: t.on_accent, ..pill }, Motion { alpha: seen(1.0 - x) })
+}
+/// One thing to sell: its picture on a card, its name, and its price on a sticker.
+fn product(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, false)
+    let (safe, u) = (f.safe(), f.u)
+    // Side by side in a wide frame, and in a square one, which has no height for both.
+    let wide = f.h < f.w * 1.15
+    let names = !s.line("title").is_empty() || !s.line("subtitle").is_empty()
+    // The words first: the picture takes what they leave.
+    let a = p.mark()
+    let box = if wide && names { ui.Rect.new(safe.x + safe.w * 0.52 + 9.0 * u, safe.y, safe.w * 0.48 - 9.0 * u, safe.h) } else { safe }
+    if !s.line("title").is_empty() { let _ = p.text(f, "text.title", s.line("title"), ui.Rect { h: 0.0, ..box }, Text { size: 14.5 * u, ink: t.ink, align: 0.0, max_h: if wide { box.h * 0.6 } else { safe.h * 0.24 }, from: 0.2 }, Motion {}) }
+    if !s.line("subtitle").is_empty() { let _ = p.text(f, "text.subtitle", s.line("subtitle"), ui.Rect { h: 0.0, ..box }, Text { size: 5.4 * u, face: Face.Body, ink: t.ink, leading: 1.3, align: 0.0 }, n.enter(f, 0.55, From.Up)) }
+    p.column(a, box, 2.4 * u, if wide { 0.5 } else { 1.0 })
+    let took = if names { p.bounds(a, p.all.len()).h + 6.0 * u } else { 0.0 }
+    let r = if wide && names { ui.Rect.new(safe.x, safe.y, safe.w * 0.52, safe.h) } else { ui.Rect.new(safe.x, safe.y, safe.w, safe.h - took) }
+    let q = f.turn(n, 7.0) * 6.2831855
+    let m = Motion { turn: -1.6 + 0.9 * std.f32.sin(q), ..n.enter(f, 0.0, From.Up) }
+    let ok = picture_or(mut p, f, "media", s.media, r, s.moment(n.t), t, m)
+    if ok { p.look(Fx { round: 5.0, shadow: 0.9 }) }
+    if s.line("price").is_empty() { return }
+    let side: f32 = if f.wide() { 34.0 * u } else if wide { 28.0 * u } else { 42.0 * u }
+    let at = ui.Rect.new(if wide { r.x + r.w - side * 0.8 } else { safe.x + safe.w - side * 0.94 }, r.y + r.h - side * 0.9, side, side)
+    let over = p.mark()
+    p.art("text.price", at, t.accent, burst(16, f.turn(n, 24.0), t.accent), Motion { turn: 8.0, ..n.enter(f, 0.45, From.Small) })
+    p.within = over.to_i64()
+    let k = side / 100.0
+    let _ = p.text(f, "text.price", s.line("price"), ui.Rect.new(at.x + 15.0 * k, at.y + 15.0 * k, 70.0 * k, 70.0 * k), Text { size: 38.0 * k, ink: t.on_accent, leading: 1.0, max_h: 46.0 * k, valign: 0.5 }, Motion {})
+    p.within = -1
+}
+/// Names that point at parts of the picture. An item is `Name | across | down`, in percent of the frame.
+fn labels(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = f.tone(s)
+    p.ground(f, t.back)
+    let u = f.u
+    let zoom = mix(1.0, 1.06, n.p)
+    let _ = picture_or(mut p, f, "media", s.media, f.frame(), s.moment(n.t), t, Motion { scale: zoom })
+    if has_media(s) { p.shade(ui.Rect.new(0.0, 0.0, f.w, f.h * 0.36), black(0.62), black(0.0)); p.shade(ui.Rect.new(0.0, f.h * 0.6, f.w, f.h * 0.4), black(0.0), black(0.55)) }
+    let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    let safe = f.safe()
+    let a = p.mark()
+    if !s.line("title").is_empty() { let _ = p.text(f, "text.title", s.line("title"), ui.Rect { h: 0.0, ..safe }, Text { size: 11.0 * u, ink: if has_media(s) { white } else { t.ink }, max_h: 0.2 * f.h, from: 0.1, shadow: 2.5 * u, align: 0.0 }, Motion {}) }
+    p.column(a, safe, 0.0, 0.0)
+    let taken: Vec<ui.Rect> = [p.bounds(a, p.all.len())]
+    let last: f32 = 0.35
+    for i in 0..s.items.len() {
+        let name = part(s.items[i], 0)
+        last = cue(s, name, last, 0.5)
+        let px = (std.num.parse_f64(part(s.items[i], 1)) ?? 50.0).to_f32() / 100.0
+        let py = (std.num.parse_f64(part(s.items[i], 2)) ?? (35.0 + 14.0 * i.to_f64())).to_f32() / 100.0
+        // The point stays on its place in the picture while that moves closer.
+        let (x, y) = (f.w * (0.5 + (px - 0.5) * zoom), f.h * (0.5 + (py - 0.5) * zoom))
+        let look = Text { size: 4.8 * u, face: Face.Bold, ink: ui.Color.srgb(20u8, 20u8, 20u8, 1.0), fill: white, pad_x: 3.2 * u, pad_y: 1.7 * u, radius: 9.0 * u, leading: 1.1, align: 0.0, shadow: 0.0 }
+        let w = f.width(Face.Bold, name) * look.size + 2.0 * look.pad_x
+        let right = px < 0.5
+        let bx = std.num.clamp<f32>(if right { x + 9.0 * u } else { x - 9.0 * u - w }, safe.x, safe.x + safe.w - w)
+        // A name never lies on the title or on another name.
+        let by = y - 15.0 * u
+        for r in taken { if bx < r.x + r.w && bx + w > r.x && by < r.y + r.h + 1.5 * u && by + 9.5 * u > r.y { by = r.y + r.h + 1.5 * u } }
+        taken.push(ui.Rect.new(bx, by, w, 9.0 * u))
+        let to = (if right { bx + w * 0.18 } else { bx + w * 0.82 }, by + 8.0 * u)
+        let (l, h) = (std.num.max<f32>((to.0 - x).abs(), 1.0), std.num.max<f32>((to.1 - y).abs(), 1.0))
+        let box = ui.Rect.new(std.num.min<f32>(x, to.0), std.num.min<f32>(y, to.1), l, h)
+        let k = n.since(last, 0.35)
+        if k > 0.0 { p.art("items.$i", box, white, [Part { pts: [((x - box.x) / l, (y - box.y) / h), ((to.0 - box.x) / l, (to.1 - box.y) / h)], wide: 0.7 * u / l, k: slow(k) }], Motion {}) }
+        let pulse = 1.0 + 0.16 * std.f32.sin((n.t - last) * 4.5)
+        let d: f32 = 5.0 * u
+        p.art("items.$i", ui.Rect.new(x - d * 0.5, y - d * 0.5, d, d), t.accent, [disc(0.5, 0.5, 0.5, white), Part { pts: arc(0.5, 0.5, 0.33, 0.0, 0.98) }], Motion { scale: n.enter(f, last, From.Small).scale * pulse, alpha: n.since(last, 0.12) })
+        let _ = p.text(f, "items.$i", name, ui.Rect.new(bx, by, w + 2.0, 0.0), look, n.enter(f, last + 0.22, From.Small))
+    }
+}
+/// A phone or a browser window with the scene's picture or video in it. Without one, the items stand there as rows.
+fn device(f: Film, s: SceneFile, n: Now, mut p: Pen, phone: bool) {
+    let t = stand(mut p, f, s, n, false)
+    let (safe, u) = (f.safe(), f.u)
+    let wide = f.wide()
+    let named = !s.line("title").is_empty()
+    let text_h = if wide || !named { 0.0 } else { safe.h * 0.24 }
+    // A phone in an upright video is large, and its lower end may lie under the captions: what it shows stands above them.
+    let tall_w = if wide || !phone { 0.0 } else { std.num.min<f32>(66.0 * u, (safe.h - text_h) / 1.2) }
+    let area = if wide && named { ui.Rect.new(safe.x + safe.w * 0.44, safe.y * 0.6, safe.w * 0.56, f.h - safe.y * 1.2) } else { ui.Rect.new(safe.x, safe.y + text_h, safe.w, safe.h - text_h) }
+    let (w, h) = if phone { let h = std.num.min<f32>(area.h, area.w * 1.9); (h / 1.9, h) } else { let w = std.num.min<f32>(area.w, area.h * 1.25); (w, if wide { w * 0.64 } else { std.num.min<f32>(w * 1.1, area.h) }) }
+    if tall_w > w { w = tall_w; h = tall_w * 1.9 }
+    let box = ui.Rect.new(area.x + (area.w - w) * 0.5, if tall_w > 0.0 { area.y } else { area.y + (area.h - h) * 0.5 }, w, h)
+    let dark = ui.Color.srgb(18u8, 19u8, 23u8, 1.0)
+    let paper = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    let q = f.turn(n, 7.0) * 6.2831855
+    let enter = n.enter(f, 0.1, From.Up)
+    let m = p.mark()
+    p.panel(if phone { "phone" } else { "browser" }, box, if phone { dark } else { ui.Color.mix_srgb(paper, dark, 0.08) }, if phone { w * 0.13 } else { 2.6 * u }, 6.0 * u, Motion { dy: enter.dy + 0.5 * u * std.f32.sin(q), turn: if phone { -2.0 + 0.6 * std.f32.sin(q) } else { 0.0 }, ..enter })
+    p.within = m.to_i64()
+    let edge = if phone { w * 0.035 } else { 0.0 }
+    let bar: f32 = if phone { 0.0 } else { 7.0 * u }
+    let screen = ui.Rect.new(box.x + edge, box.y + edge + bar, w - 2.0 * edge, h - 2.0 * edge - bar)
+    if f.info(s.media) is .Some(_) { p.picture(f, "media", s.media, screen, s.moment(n.t), Motion {}); p.aim(50.0, 0.0); p.look(Fx { round: if phone { (w * 0.1 / u).to_f64() } else { 2.0 } }) }
+    else {
+        p.panel("screen", screen, paper, if phone { w * 0.1 } else { 2.0 * u }, 0.0, Motion {})
+        let pad = w * 0.07
+        let top = screen.y + (if phone { w * 0.2 } else { pad })
+        let _ = p.text(f, "text.screen", line_or(s, "screen", s.line("title")), ui.Rect.new(screen.x + pad, top, screen.w - 2.0 * pad, 0.0), Text { size: w * 0.085, ink: dark, align: 0.0, max_h: w * 0.2 }, Motion {})
+        let (y, each) = (top + w * 0.26, w * 0.23)
+        let last: f32 = 0.5
+        for i in 0..s.items.len() {
+            if y + each > screen.y + screen.h { break }
+            last = cue(s, part(s.items[i], 0), last, 0.35)
+            let row = ui.Rect.new(screen.x + pad, y, screen.w - 2.0 * pad, each * 0.86)
+            let e = n.enter(f, last, From.Up)
+            p.panel("items.$i", row, if i == 0 { t.accent } else { ui.Color.mix_srgb(paper, t.accent, 0.12) }, w * 0.045, 0.0, e)
+            let ink = if i == 0 { t.on_accent } else { dark }
+            let side = each * 0.42
+            let pic = part(s.items[i], 2)
+            p.art("items.$i", ui.Rect.new(row.x + side * 0.5, row.y + (row.h - side) * 0.5, side, side), ink, icon(if pic.is_empty() { "check" } else { pic }), e)
+            let x = row.x + side * 1.8
+            let about = part(s.items[i], 1)
+            let _ = p.text(f, "items.$i", part(s.items[i], 0), ui.Rect.new(x, row.y + row.h * (if about.is_empty() { 0.0 } else { 0.14 }), row.x + row.w - x - side * 0.3, if about.is_empty() { row.h } else { 0.0 }), Text { size: w * 0.058, face: Face.Bold, ink, align: 0.0, valign: 0.5, leading: 1.1, max_h: row.h * 0.4 }, e)
+            if !about.is_empty() { let _ = p.text(f, "items.$i", about, ui.Rect.new(x, row.y + row.h * 0.53, row.x + row.w - x - side * 0.3, 0.0), Text { size: w * 0.045, face: Face.Body, ink, align: 0.0, leading: 1.1, max_h: row.h * 0.32 }, e) }
+            y += each
+        }
+        if !s.line("button").is_empty() {
+            let e = n.enter(f, last + 0.4, From.Small)
+            p.panel("text.button", ui.Rect.new(screen.x + pad, y + w * 0.03, screen.w - 2.0 * pad, w * 0.16), t.accent, w * 0.08, 0.0, e)
+            let _ = p.text(f, "text.button", s.line("button"), ui.Rect.new(screen.x + pad, y + w * 0.03, screen.w - 2.0 * pad, w * 0.16), Text { size: w * 0.065, face: Face.Bold, ink: t.on_accent, valign: 0.5, leading: 1.0 }, e)
+        }
+    }
+    if phone { p.panel("phone", ui.Rect.new(box.x + w * 0.35, box.y + edge + w * 0.035, w * 0.3, w * 0.075), dark, w * 0.04, 0.0, Motion {}) }
+    else {
+        for i in 0..3u64 { p.panel("browser", ui.Rect.new(box.x + 2.6 * u + i.to_f32() * 3.2 * u, box.y + 2.5 * u, 2.0 * u, 2.0 * u), [ui.Color.from_rgb(0xff5f57u32, 1.0), ui.Color.from_rgb(0xfebc2eu32, 1.0), ui.Color.from_rgb(0x28c840u32, 1.0)][i], 1.0 * u, 0.0, Motion {}) }
+        if !s.line("address").is_empty() { let _ = p.text(f, "text.address", s.line("address"), ui.Rect.new(box.x + w * 0.22, box.y + 1.2 * u, w * 0.56, 4.6 * u), Text { size: 2.6 * u, face: Face.Body, ink: ui.Color.mix_srgb(dark, paper, 0.25), fill: paper, pad_x: 4.0 * u, pad_y: 0.7 * u, radius: 2.0 * u, leading: 1.2, valign: 0.5 }, Motion {}) }
+    }
+    p.within = -1
+    if !named { return }
+    let side = if wide { ui.Rect.new(safe.x, safe.y, safe.w * 0.4, safe.h) } else { ui.Rect.new(safe.x, safe.y, safe.w, text_h - 4.0 * u) }
+    let a = p.mark()
+    let _ = p.text(f, "text.title", s.line("title"), ui.Rect { h: 0.0, ..side }, Text { size: 11.0 * u, ink: t.ink, align: if wide { 0.0 } else { 0.5 }, max_h: side.h * 0.74, from: 0.1 }, Motion {})
+    if !s.line("subtitle").is_empty() { let _ = p.text(f, "text.subtitle", s.line("subtitle"), ui.Rect { h: 0.0, ..side }, Text { size: 4.6 * u, face: Face.Body, ink: t.ink, align: if wide { 0.0 } else { 0.5 }, leading: 1.3 }, n.enter(f, 0.5, From.Up)) }
+    p.column(a, side, 2.4 * u, if wide { 0.5 } else { 0.0 })
+}
+
+// ---------- facts
+
+/// Bars that grow to their numbers. An item is `Name | number`; the last one is the one that counts.
+fn chart(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, false)
+    let (all, u) = (f.safe(), f.u)
+    let count = s.items.len()
+    // A wide frame has the words on the left and the bars on the right; else they stand under each other.
+    let wide = f.wide()
+    let left = if wide { ui.Rect.new(all.x, all.y, all.w * 0.38, all.h) } else { all }
+    let safe = if wide { ui.Rect.new(all.x + all.w * 0.44, all.y, all.w * 0.56, all.h) } else { all }
+    let m = p.mark()
+    if !s.line("title").is_empty() { let _ = p.text(f, "text.title", s.line("title"), ui.Rect { h: 0.0, ..left }, Text { size: 10.5 * u, ink: t.ink, align: 0.0, max_h: 0.18 * f.h, from: 0.1 }, Motion {}) }
+    if !s.line("number").is_empty() {
+        let size = std.num.min<f32>(21.0 * u, std.num.min<f32>(all.h * (if wide { 0.4 } else { 0.24 }), left.w * 0.97 / std.num.max<f32>(f.width(Face.Display, s.line("number")), 0.1)))
+        let look = Text { size, ink: t.accent, align: 0.0, leading: 1.0 }
+        let end = p.text(f, "text.number", s.line("number"), ui.Rect { h: 0.0, ..left }, look, n.enter(f, 0.4, From.Small))
+        let k = n.since(0.5, 1.2)
+        if k < 1.0 { p.retext(f, counted(s.line("number"), slow(k)), look, end) }
+    }
+    if !s.line("subtitle").is_empty() { let _ = p.text(f, "text.subtitle", s.line("subtitle"), ui.Rect { h: 0.0, ..left }, Text { size: 5.4 * u, face: Face.Body, ink: t.ink, leading: 1.3, align: 0.0 }, n.enter(f, 0.6, From.Up)) }
+    p.column(m, left, 1.6 * u, if wide { 0.5 } else { 0.0 })
+    if count == 0 { return }
+    let used = p.bounds(m, p.all.len())
+    let top = if wide || used.h <= 0.0 { safe.y + 8.0 * u } else { used.y + used.h + 9.0 * u }
+    let low = safe.y + safe.h - 7.0 * u
+    let most: f64 = 0.0
+    for x in s.items { most = std.num.max<f64>(most, number_in(part(x, 1))) }
+    if most <= 0.0 || low - top < 12.0 * u { return }
+    let gap = safe.w * 0.16 / count.to_f32()
+    let w = (safe.w - gap * (count - 1).to_f32()) / count.to_f32()
+    p.art("axis", ui.Rect.new(safe.x, low, safe.w, 0.6 * u), ui.Color.mix_srgb(t.back, t.ink, 0.35), [Part { pts: [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] }], Motion {})
+    for i in 0..count {
+        let (name, value) = (part(s.items[i], 0), part(s.items[i], 1))
+        let at = 0.35 + 0.16 * i.to_f32()
+        let k = settle(n.since(at, 0.8))
+        let best = i + 1 == count
+        let full = (low - top) * (number_in(value) / most).to_f32()
+        let high = std.num.max<f32>(full * k, 0.1)
+        let x = safe.x + i.to_f32() * (w + gap)
+        p.panel("items.$i", ui.Rect.new(x, low - high, w, high), if best { t.accent } else { ui.Color.mix_srgb(t.back, t.ink, 0.28) }, std.num.min<f32>(1.6 * u, w * 0.2), 0.0, Motion {})
+        let size = std.num.min<f32>(if best { 6.4 * u } else { 4.8 * u }, w * 0.95 / std.num.max<f32>(f.width(Face.Bold, value), 1.0))
+        if k > 0.0 { let _ = p.text(f, "items.$i", counted(value, slow(n.since(at, 0.9))), ui.Rect.new(x - gap, low - high - size * 1.5, w + 2.0 * gap, 0.0), Text { size, face: Face.Bold, ink: t.ink, leading: 1.2 }, Motion { alpha: clamp01(k * 3.0) }) }
+        let _ = p.text(f, "items.$i", name, ui.Rect.new(x - gap * 0.4, low + 2.0 * u, w + gap * 0.8, 0.0), Text { size: 3.9 * u, face: Face.Body, ink: t.ink, leading: 1.2, max_h: 5.0 * u }, Motion { alpha: n.since(at, 0.3) })
+    }
+}
+fn number_in(text: str) -> f64 {
+    let b = std.bytes.Bytes.new()
+    for i in 0..text.len() { let c = text.byte(i); if (c >= 48u8 && c <= 57u8) || c == 46u8 { b.push_byte(c) } }
+    std.num.parse_f64(b.to_str() ?? "") ?? 0.0
+}
+/// Large numbers that count up, one under the other. An item is `248 | new customers`.
+fn numbers(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, true)
+    let (safe, u) = (f.safe(), f.u)
+    let m = p.mark()
+    head_line(mut p, f, s, t, "title", 10.5, 0.16, 0.0)
+    let count = std.num.max<u64>(s.items.len(), 1)
+    // Next to each other in a wide frame.
+    let across = f.wide() && count > 1
+    let col = if across { safe.w / count.to_f32() } else { safe.w }
+    let size = if across { 30.0 * u } else { std.num.min<f32>(if count == 1 { 44.0 * u } else { 27.0 * u }, safe.h * 0.72 / count.to_f32() * 0.74) }
+    // All on one line each, and across the frame all as large as the widest allows.
+    for x in s.items { let most = col * (if across { 0.86 } else { 0.97 }) / std.num.max<f32>(f.width(Face.Display, part(x, 0)), 0.1); if across { size = std.num.min<f32>(size, most) } }
+    let last: f32 = 0.1
+    let y = safe.y + safe.h
+    for i in 0..s.items.len() {
+        let (value, name) = (part(s.items[i], 0), part(s.items[i], 1))
+        last = cue(s, name, last, 0.35)
+        let fits = std.num.min<f32>(size, col * 0.97 / std.num.max<f32>(f.width(Face.Display, value), 0.1))
+        let look = Text { size: fits, ink: if i == 0 { t.accent } else { t.ink }, align: 0.0, leading: 0.98 }
+        let x = if across { safe.x + col * i.to_f32() } else { safe.x }
+        let from = if across { From.Up } else { From.Left }
+        if !across || i == 0 { p.join() }
+        let end = p.text(f, "items.$i", value, ui.Rect.new(x, y, col * 1.01, 0.0), look, n.enter(f, last, from))
+        let k = n.since(last, 1.0)
+        if k < 1.0 { p.retext(f, counted(value, slow(k)), look, end) }
+        let _ = p.text(f, "items.$i", name, ui.Rect.new(x, end.y + end.h + 0.6 * u, col * 0.92, 0.0), Text { size: 5.2 * u, face: Face.Bold, ink: t.ink, align: 0.0, leading: 1.2 }, n.enter(f, last + 0.12, from))
+        if !across { p.part() }
+    }
+    p.part()
+    p.column(m, safe, if across { 9.0 * u } else { 5.0 * u }, 0.5)
+}
+/// Numbered steps on a line that draws itself from one to the next. An item is `Step | a few words | icon`.
+fn steps(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, true)
+    let (safe, u) = (f.safe(), f.u)
+    let m = p.mark()
+    head_line(mut p, f, s, t, "title", 10.5, 0.2, 0.0)
+    p.column(m, safe, 0.0, 0.0)
+    let count = s.items.len()
+    if count == 0 { return }
+    let used = p.bounds(m, p.all.len())
+    let top = if used.h > 0.0 { used.y + used.h + 7.0 * u } else { safe.y }
+    let box = ui.Rect.new(safe.x, top, safe.w, safe.y + safe.h - top)
+    let flat = f.wide()
+    let times: Vec<f32> = []
+    let last: f32 = 0.15
+    // The first one does not wait for its word: a scene never starts with an empty line.
+    for x in s.items { last = cue(s, part(x, 0), last, 0.55); if times.is_empty() { last = std.num.min<f32>(last, 0.5) }; times.push(last) }
+    let side = if flat { 15.0 * u } else { std.num.min<f32>(17.0 * u, box.h / count.to_f32() * 0.66) }
+    let each = if flat { box.w / count.to_f32() } else { std.num.min<f32>(box.h / count.to_f32(), 34.0 * u) }
+    // Fewer steps than fit stand in the middle.
+    let y0 = if flat { box.y } else { box.y + (box.h - each * count.to_f32()) * 0.35 }
+    for i in 0..count {
+        let (x, y) = if flat { (box.x + each * i.to_f32(), box.y) } else { (box.x, y0 + each * i.to_f32()) }
+        if i + 1 < count {
+            let k = slow(n.since(times[i + 1] - 0.4, 0.45))
+            let r = if flat { ui.Rect.new(x + side, y + side * 0.5 - 0.5 * u, (each - side) * k, 1.0 * u) } else { ui.Rect.new(x + side * 0.5 - 0.5 * u, y + side, 1.0 * u, (each - side) * k) }
+            if k > 0.0 { p.panel("line", r, t.accent, 0.5 * u, 0.0, Motion {}) }
+        }
+        let e = n.enter(f, times[i], From.Small)
+        p.panel("items.$i", ui.Rect.new(x, y, side, side), t.accent, side * 0.5, 0.0, e)
+        let pic = part(s.items[i], 2)
+        if pic.is_empty() { let _ = p.text(f, "items.$i", "${i + 1}", ui.Rect.new(x, y, side, side), Text { size: side * 0.56, ink: t.on_accent, valign: 0.5, leading: 1.0 }, e) }
+        else { p.art("items.$i", ui.Rect.new(x + side * 0.24, y + side * 0.24, side * 0.52, side * 0.52), t.on_accent, icon(pic), e) }
+        let about = part(s.items[i], 1)
+        let go = n.enter(f, times[i] + 0.1, if flat { From.Up } else { From.Left })
+        let words = if flat { ui.Rect.new(x, y + side + 3.0 * u, each - 4.0 * u, 0.0) } else { ui.Rect.new(x + side + 5.0 * u, y, box.w - side - 5.0 * u, 0.0) }
+        let a = p.mark()
+        let _ = p.text(f, "items.$i", part(s.items[i], 0), words, Text { size: if flat { 7.0 * u } else { 8.4 * u }, ink: t.ink, align: 0.0, leading: 1.08, max_h: if flat { 24.0 * u } else { each * 0.62 } }, go)
+        if !about.is_empty() { let _ = p.text(f, "items.$i", about, words, Text { size: 4.3 * u, face: Face.Body, ink: t.ink, align: 0.0, leading: 1.28, max_h: if flat { 20.0 * u } else { each * 0.42 } }, go) }
+        p.column(a, if flat { ui.Rect { h: 50.0 * u, ..words } } else { ui.Rect { h: side, y, ..words } }, 1.0 * u, if flat { 0.0 } else { 0.5 })
+    }
+}
+/// A sentence people believe, and whether it is true: a stamp lands on it, and a false one is struck out.
+fn verdict(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, false)
+    let (safe, u) = (f.safe(), f.u)
+    let stamp = line_or(s, "stamp", "Myth")
+    let no = match s.value("answer") ?? "" { "no" => true, "yes" => false, _ => match plain(stamp) { "fact" | "true" | "yes" | "right" | "do" | "good" => false, _ => true } }
+    let paper = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    let dark = ui.Color.srgb(24u8, 24u8, 27u8, 1.0)
+    let color = if no { ui.Color.from_rgb(0xd92d20u32, 1.0) } else { ui.Color.from_rgb(0x12804au32, 1.0) }
+    let w = if f.wide() { std.num.min<f32>(130.0 * u, safe.w) } else { safe.w }
+    let x = safe.x + (safe.w - w) * 0.5
+    let land = std.num.min<f32>(n.dur * 0.42, 2.2)
+    if s.word(stamp) is .Some(k) { land = k }
+    let hit = n.since(land, 0.16)
+    let shake = if n.t > land + 0.1 { std.num.max<f32>(1.0 - (n.t - land - 0.1) * 3.0, 0.0) * std.f32.sin(n.t * 60.0) } else { 0.0 }
+    let m = p.mark()
+    let enter = n.enter(f, 0.0, From.Up)
+    let card = p.open("card", paper, 4.0 * u, 6.0 * u, Motion { dx: shake * 0.9 * u, turn: -1.5 + shake * 0.5, ..enter })
+    let q = p.text(f, "text.title", s.line("title"), ui.Rect.new(x + 7.0 * u, safe.y, w - 14.0 * u, 0.0), Text { size: 12.0 * u, ink: dark, align: 0.0, leading: 1.1, max_h: 0.34 * f.h }, Motion {})
+    let low = q.y + q.h
+    let mark: f32 = 24.0 * u
+    p.panel("card", ui.Rect.new(x + 7.0 * u, low + 3.0 * u, 1.0, mark), ui.Color.clear(), 0.0, 0.0, Motion {})
+    if no {
+        // A line through every line of the sentence, one after the other.
+        let puts = p.lines_of(card + 1)
+        for i in 0..puts.len() { let r = puts[i]; let k = slow(n.since(land + 0.15 + 0.14 * i.to_f32(), 0.25)); if k > 0.0 { p.panel("strike", ui.Rect.new(r.x, r.y, r.w * k, 1.1 * u), color, 0.5 * u, 0.0, Motion {}) } }
+    }
+    if hit > 0.0 {
+        let size: f32 = 11.5 * u
+        let sw = f.width(Face.Display, stamp) * size + 21.0 * u
+        let sx = x + w - 7.0 * u - sw
+        let box = ui.Rect.new(sx, low + 6.5 * u, sw, 17.0 * u)
+        let over = p.mark()
+        p.panel("text.stamp", box, color, 2.6 * u, 0.0, Motion { scale: mix(2.4, 1.0, slow(hit)), turn: -7.0, alpha: hit })
+        let inner = p.within
+        p.within = over.to_i64()
+        p.art("text.stamp", ui.Rect.new(sx + 4.0 * u, box.y + 4.0 * u, 9.0 * u, 9.0 * u), paper, icon(if no { "cross" } else { "check" }), Motion {})
+        let _ = p.text(f, "text.stamp", stamp, ui.Rect.new(sx + 15.5 * u, box.y, sw - 17.0 * u, box.h), Text { size, ink: paper, align: 0.0, valign: 0.5, leading: 1.0 }, Motion {})
+        p.within = inner
+    }
+    p.close(card, 7.0 * u, w)
+    mid_line(mut p, f, s, n, t, "subtitle", land + 0.45, 0.5, 7.0, Face.Bold)
+    p.column(m, safe, 7.0 * u, 0.5)
+}
+/// The space each line of the words in element `i` takes, for a line through its middle.
+fn Pen.lines_of(p: Pen, i: u64) -> Vec<ui.Rect> {
+    let out: Vec<ui.Rect> = []
+    if i >= p.all.len() { return out }
+    let e = p.all[i]
+    if e.what is What.Words { puts, scale, style, .. } {
+        let size = scale * SHAPED_PT
+        let count = ((e.rect.h / (style.leading * size)) + 0.5).to_u64()
+        for k in 0..count {
+            let base = e.rect.y + style.leading * size * (k.to_f32() + 0.5) + 0.35 * size
+            let (a, b): (f32, f32) = (1000000.0, -1000000.0)
+            for q in puts { if (q.y - base).abs() < size * 0.3 { a = std.num.min<f32>(a, q.x - q.half); b = std.num.max<f32>(b, q.x + q.half) } }
+            if b > a { out.push(ui.Rect.new(a - 0.06 * size, base - 0.31 * size, b - a + 0.12 * size, 1.0)) }
+        }
+    }
+    out
+}
+/// Prices next to each other. An item is `Name | price | what you get`, and `best` names the one to pick.
+fn plans(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, false)
+    let (safe, u) = (f.safe(), f.u)
+    let m = p.mark()
+    head_line(mut p, f, s, t, "title", 10.5, 0.18, 0.5)
+    let paper = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+    let dark = ui.Color.srgb(24u8, 24u8, 27u8, 1.0)
+    let last: f32 = 0.1
+    let best = s.line("best")
+    for i in 0..s.items.len() {
+        let (name, price, about) = (part(s.items[i], 0), part(s.items[i], 1), part(s.items[i], 2))
+        last = cue(s, name, last, 0.3)
+        let top = if best.is_empty() { s.items.len() == 3 && i == 1 } else { plain(best) == plain(name) }
+        let ink = if top { t.on_accent } else { dark }
+        let w = if f.wide() { std.num.min<f32>(120.0 * u, safe.w) } else { safe.w }
+        let x = safe.x + (safe.w - w) * 0.5
+        let e = n.enter(f, last, From.Up)
+        let grow = if top { 1.0 + 0.045 * smooth(n.since(last + 0.5, 0.5)) } else { 1.0 }
+        let card = p.open("items.$i", if top { t.accent } else { paper }, 3.4 * u, if top { 5.0 * u } else { 2.0 * u }, Motion { scale: e.scale * grow, ..e })
+        let cost = f.width(Face.Display, price) * 10.0 * u + 1.0
+        let a = p.text(f, "items.$i", name, ui.Rect.new(x + 5.0 * u, safe.y, w - 14.0 * u - cost, 0.0), Text { size: 7.0 * u, ink, align: 0.0, leading: 1.1, max_h: 8.0 * u }, Motion {})
+        if !about.is_empty() { let _ = p.text(f, "items.$i", about, ui.Rect.new(x + 5.0 * u, a.y + 9.0 * u, w - 14.0 * u - cost, 0.0), Text { size: 4.2 * u, face: Face.Body, ink, align: 0.0, leading: 1.25 }, Motion {}) }
+        let _ = p.text(f, "items.$i", price, ui.Rect.new(x + w - 5.0 * u - cost, safe.y + 1.0 * u, cost, 13.0 * u), Text { size: 10.0 * u, ink, align: 1.0, valign: 0.5, leading: 1.0 }, Motion {})
+        p.close(card, 5.0 * u, w)
+    }
+    small_line(mut p, f, s, n, t, "subtitle", last + 0.5, 0.5)
+    p.column(m, safe, 3.6 * u, 0.5)
+}
+/// Where to find the place: a drawn street map, a pin that drops on it, and the address.
+fn place_map(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = f.tone(s)
+    let u = f.u
+    p.ground(f, ui.Color.mix_srgb(t.back, t.ink, 0.06))
+    let tall = f.h / f.w
+    let (road, park) = (ui.Color.mix_srgb(t.back, t.ink, 0.17), ui.Color.mix_srgb(t.back, t.accent, 0.3))
+    let streets: Vec<Part> = []
+    for b in [(0.02f32, 0.05f32, 0.3f32, 0.17f32), (0.68, 0.5, 0.4, 0.16)] { streets.push(Part { pts: [(b.0, b.1), (b.0 + b.2, b.1 - 0.04), (b.0 + b.2 + 0.05, b.1 + b.3 - 0.04), (b.0 + 0.05, b.1 + b.3)], ink: .Some(park) }) }
+    for i in 0..9u64 { let y = i.to_f32() * 0.14 - 0.08; streets.push(Part { pts: [(-0.2, y + 0.06), (1.2, y - 0.08)], wide: if i % 3 == 1 { 0.05 } else { 0.022 }, ink: .Some(road) }) }
+    for i in 0..6u64 { let x = i.to_f32() * 0.24 - 0.2; streets.push(Part { pts: [(x, -0.1), (x + 0.16 * tall * 0.6, 1.1)], wide: if i % 3 == 2 { 0.05 } else { 0.022 }, ink: .Some(road) }) }
+    p.add("", f.frame(), Motion { scale: mix(1.12, 1.24, slow(n.p)) }, What.Art { parts: move streets, ink: road }, true)
+    let safe = f.safe()
+    let short = !f.wide() && f.h < f.w * 1.15
+    let (cx, cy) = if f.wide() { (f.w * 0.72, f.h * 0.5) } else if short { (f.w * 0.5, 21.0 * u) } else { (f.w * 0.5, safe.y + safe.h * 0.32) }
+    let drop = n.enter(f, 0.35, From.Drop)
+    let ring = (n.t - 0.8) * 0.7
+    if ring > 0.0 { let q = ring - std.f32.floor(ring); let d = (10.0 + 40.0 * q) * u; p.art("ring", ui.Rect.new(cx - d * 0.5, cy - d * 0.5, d, d), t.accent, [Part { pts: arc(0.5, 0.5, 0.48, 0.0, 1.0), wide: 0.03 }], Motion { alpha: (1.0 - q) * 0.7 }) }
+    let (pw, ph): (f32, f32) = if short { (13.5 * u, 18.0 * u) } else { (24.0 * u, 32.0 * u) }
+    let body = arc(0.5, 0.375, 0.5, 0.0, 0.98)
+    let shape: Vec<(f32, f32)> = []
+    for q in body { shape.push((q.0, 0.375 + (q.1 - 0.375) * 0.75)) }
+    p.art("pin", ui.Rect.new(cx - pw * 0.5, cy - ph, pw, ph), t.accent, [Part { pts: shape }, Part { pts: [(0.06, 0.55), (0.94, 0.55), (0.5, 1.0)] }, Part { pts: { let w: Vec<(f32, f32)> = []; for q in arc(0.5, 0.375, 0.2, 0.0, 0.98) { w.push((q.0, 0.375 + (q.1 - 0.375) * 0.75)) }; w }, ink: .Some(t.on_accent) }], drop)
+    let w = if f.wide() { safe.w * 0.48 } else { safe.w }
+    let x = safe.x + 6.0 * u
+    let m = p.mark()
+    let card = p.open("card", t.ink, 4.0 * u, 6.0 * u, n.enter(f, 0.15, From.Up))
+    let y = safe.y
+    let back = t.back
+    for k in [("title", 9.5f32, 0u64), ("address", 5.0, 1), ("hours", 5.0, 2)] {
+        let line = s.line(k.0)
+        if line.is_empty() { continue }
+        let inset = if k.2 == 0 { 0.0 } else { 9.0 * u }
+        let r = p.text(f, "text.${k.0}", line, ui.Rect.new(x + inset, y, w - 12.0 * u - inset, 0.0), Text { size: k.1 * u, face: if k.2 == 0 { Face.Display } else { Face.Bold }, ink: back, align: 0.0, leading: if k.2 == 0 { 1.08 } else { 1.3 }, max_h: 24.0 * u }, n.enter(f, 0.2 + 0.12 * k.2.to_f32(), From.Up))
+        if k.2 > 0 { p.art("text.${k.0}", ui.Rect.new(x, y + 0.2 * u, 6.0 * u, 6.0 * u), back, icon(if k.2 == 1 { "pin" } else { "clock" }), n.enter(f, 0.2 + 0.12 * k.2.to_f32(), From.Up)) }
+        y = r.y + r.h + (if k.2 == 0 { 4.0 * u } else { 2.4 * u })
+    }
+    p.close(card, 6.0 * u, w)
+    p.column(m, safe, 0.0, if f.wide() { 0.5 } else { 1.0 })
+}
+/// One idea: a large drawn sign, and what it means. `icon` names the sign.
+fn idea(f: Film, s: SceneFile, n: Now, mut p: Pen) {
+    let t = stand(mut p, f, s, n, false)
+    let (safe, u) = (f.safe(), f.u)
+    let m = p.mark()
+    let side: f32 = if f.wide() { 34.0 * u } else { 44.0 * u }
+    let q = f.turn(n, 5.0) * 6.2831855
+    let e = n.enter(f, 0.0, From.Small)
+    p.join()
+    let r = ui.Rect.new(safe.x + (safe.w - side) * 0.5, safe.y, side, side)
+    let over = p.mark()
+    p.panel("icon", r, t.accent, side * 0.5, 0.0, Motion { scale: e.scale * (1.0 + 0.02 * std.f32.sin(q)), ..e })
+    p.within = over.to_i64()
+    let k = slow(n.since(0.15, 0.8))
+    let parts = icon(line_or(s, "icon", "bulb"))
+    if !n.first { for x in mut parts { x.k = k } }
+    p.art("icon", ui.Rect.new(r.x + side * 0.25, r.y + side * 0.25, side * 0.5, side * 0.5), t.on_accent, parts, Motion { turn: 3.0 * std.f32.sin(q) })
+    p.within = -1
+    p.part()
+    head_line(mut p, f, s, t, "title", 13.0, 0.32, 0.5)
+    small_line(mut p, f, s, n, t, "subtitle", 0.55, 0.5)
+    p.column(m, safe, 6.0 * u, 0.5)
+}
+fn kit(f: Film, s: SceneFile, n: Now, mut p: Pen) -> bool {
+    match s.layout {
+        "words" => words_wall(f, s, n, mut p)
+        "rows" => words_rows(f, s, n, mut p)
+        "before-after" => before_after(f, s, n, mut p)
+        "product" => product(f, s, n, mut p)
+        "labels" => labels(f, s, n, mut p)
+        "phone" => device(f, s, n, mut p, true)
+        "browser" => device(f, s, n, mut p, false)
+        "chart" => chart(f, s, n, mut p)
+        "numbers" => numbers(f, s, n, mut p)
+        "steps" => steps(f, s, n, mut p)
+        "verdict" => verdict(f, s, n, mut p)
+        "plans" => plans(f, s, n, mut p)
+        "place" => place_map(f, s, n, mut p)
+        "idea" => idea(f, s, n, mut p)
+        _ => return false
+    }
+    true
+}

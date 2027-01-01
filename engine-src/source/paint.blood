@@ -57,12 +57,16 @@ struct Shot { scene: u64, now: Now, pose: Pose, wipe: f32 }
 fn Film.shots(f: Film, t: f32) -> Vec<Shot> {
     let out: Vec<Shot> = []
     let n = f.file.scenes.len()
-    for i in 0..n {
+    let long = f.file.dur.to_f32()
+    let lead = f.lead()
+    // One more round when it loops: the first scene comes in over the end of the last, and its time began then.
+    for k in 0..(if f.file.loops && n > 0 { n + 1 } else { n }) {
+        let i = if k < n { k } else { 0 }
         let s = f.file.scenes[i]
-        let (start, end) = (s.start.to_f32(), s.end.to_f32())
+        let (start, end) = if k < n { (if i == 0 { 0.0 - lead } else { s.start.to_f32() }, s.end.to_f32()) } else { (long - lead, long + s.end.to_f32()) }
         let tail: f32 = if i + 1 < n { f.file.scenes[i + 1].transition_len.to_f32() } else { 9.0 }
         if t < start || t >= end + tail { continue }
-        let e = if i == 0 || s.transition == "cut" { 1.0 } else { smooth((t - start) / std.num.max<f32>(s.transition_len.to_f32(), 0.01)) }
+        let e = if k == 0 || s.transition == "cut" { 1.0 } else { smooth((t - start) / std.num.max<f32>(s.transition_len.to_f32(), 0.01)) }
         // Nothing under a picture that has fully arrived can be seen.
         if e >= 1.0 { out.clear() }
         let (pose, wipe): (Pose, f32) = if e >= 1.0 { (Pose {}, 1.0) }
@@ -72,10 +76,12 @@ fn Film.shots(f: Film, t: f32) -> Vec<Shot> {
             else if s.transition == "wipe" { (Pose {}, e) }
             else { (Pose { a: e }, 1.0) }
         let dur = end - start
-        out.push(Shot { scene: i, now: Now { t: t - start, dur, p: clamp01((t - start) / dur), first: i == 0 }, pose, wipe })
+        out.push(Shot { scene: i, now: Now { t: t - start, dur, p: clamp01((t - start) / dur), first: i == 0 && !f.file.loops, film: t, lead: if i == 0 { lead } else { 0.0 } }, pose, wipe })
     }
     out
 }
+/// How long the first scene takes to come in over the last one, when the film loops.
+fn Film.lead(f: Film) -> f32 { if !f.file.loops || f.file.scenes.len() == 0 || f.file.scenes[0].transition == "cut" { 0.0 } else { std.num.min<f32>(f.file.scenes[0].transition_len.to_f32(), f.file.dur.to_f32() * 0.5) } }
 fn Reel.write(r: Reel, shot: Shot) -> Pen {
     let p = Pen { all: [], block: 0, joined: false, within: -1, now: shot.now }
     let s = r.film.file.scenes[shot.scene]
@@ -109,7 +115,7 @@ fn Film.pose(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot) -> Pose {
         let k = at.s.to_f32()
         out = out.then(if at.aim { about(r.x + r.w * at.px.to_f32() / 100.0, r.y + r.h * at.py.to_f32() / 100.0, k, 0.0, 0.0, 0.0, 1.0) } else { about(cx, cy, k, 0.0, f.w * at.x.to_f32() / 100.0, f.h * at.y.to_f32() / 100.0, 1.0) })
     }
-    if s.moved(e.key, shot.now.t.to_f64()) is .Some(m) {
+    if s.moved(e.key, (shot.now.t - shot.now.lead).to_f64()) is .Some(m) {
         let (k, dx, dy, a) = (m.s.to_f32(), f.w * m.x.to_f32() / 100.0, f.h * m.y.to_f32() / 100.0, clamp01(m.opacity.to_f32()))
         if match e.what { What.Picture { full, .. } => full, _ => false } {
             // A picture that fills the frame never shows its edges.
@@ -226,19 +232,22 @@ fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodsh
             if style.fill.a > 0.0 { round_rect(mut st, e.rect, if x.round > 0.0 { x.round.to_f32() * f.u } else { style.radius }, colour(st_of.fill, style.fill)) }
             words(f, mut st, puts.view_of(), scale, style, now, u, colour(st_of.color, style.ink), false)
         }
-        What.Picture { file, at, ax: ax0, ay: ay0, .. } => {
+        What.Art { parts, ink } => art(mut st, e.rect, parts.view_of(), colour(st_of.color, ink))
+        What.Picture { file, at, ax: ax0, ay: ay0, cut, .. } => {
             let info = f.file.files[file]
             let (iw, ih) = (std.num.max<f32>(info.w.to_f32(), 1.0), std.num.max<f32>(info.h.to_f32(), 1.0))
             let k = std.num.max<f32>(e.rect.w / iw, e.rect.h / ih)
             let aim = s.placed(e.key)
             let (ax, ay): (f32, f32) = if aim is .Some(a) { if a.aim { (a.px.to_f32() / 100.0, a.py.to_f32() / 100.0) } else { (ax0, ay0) } } else { (ax0, ay0) }
             let to = ui.Rect.new(e.rect.x + (e.rect.w - iw * k) * ax, e.rect.y + (e.rect.h - ih * k) * ay, iw * k, ih * k)
+            if cut.1 <= cut.0 { st.layer_end(v); return }
+            let clip = ui.Rect.new(e.rect.x + e.rect.w * cut.0, e.rect.y, e.rect.w * (cut.1 - cut.0), e.rect.h)
             if info.video {
                 let long = std.num.max<f64>(info.dur, 0.05)
                 let t = std.num.max<f64>(at.to_f64(), 0.0)
                 let inside = t - std.f64.floor(t / long) * long
-                st.video_clipped(f.plates[f.slots[file].to_u64()], (inside * 1000000000.0).to_u64(), to, e.rect, 1.0, false)
-            } else { st.image_clipped(f.slots[file], to, e.rect, 1.0, false) }
+                st.video_clipped(f.plates[f.slots[file].to_u64()], (inside * 1000000000.0).to_u64(), to, clip, 1.0, false)
+            } else { st.image_clipped(f.slots[file], to, clip, 1.0, false) }
         }
     }
     if x.key > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.chroma_key(bloodshot.gpu.ChromaKey { screen: colour(st_of.screen, ui.Color.from_rgb(0x00ff00u32, 1.0)), tolerance: x.key.to_f32() * 0.3, feather: x.key_edge.to_f32() })) }

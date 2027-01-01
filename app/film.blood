@@ -49,7 +49,7 @@ const LONGEST: f64 = 3600.0
 /// Above this a film gets one engine at a time.
 const HEAVY: f64 = 500000000.0
 /// The layouts the app's own engine knows.
-fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" | "quote" | "offer" | "cta" => true, _ => false } }
+fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" | "quote" | "offer" | "cta" | "words" | "rows" | "before-after" | "product" | "labels" | "phone" | "browser" | "chart" | "numbers" | "steps" | "verdict" | "plans" | "place" | "idea" => true, _ => false } }
 
 // ---------- the film file: the same fields as `src/studio/film.blood` in the engine
 
@@ -67,15 +67,15 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 @derive(std.Json) struct FkScene {
     pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64, pub media: str, pub media_start: f64, pub captions: bool
     pub speed: f64, pub freeze: f64, pub transition_len: f64, pub vignette: f64, pub grain: f64
-    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>, pub moves: Vec<FkMove>
+    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>, pub moves: Vec<FkMove>, pub tone: str
 }
-@derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64 }
+@derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64, pub ground: str }
 @derive(std.Json) struct FkFonts { pub display: str, pub body: str, pub bold: str, pub more: Vec<str> }
 @derive(std.Json) struct FkFile { pub name: str, pub path: str, pub video: bool, pub w: f64, pub h: f64, pub dur: f64 }
 /// `loudness` and `sound` are added as text, because they never change the picture.
 @derive(std.Json) struct FkFilm {
     pub title: str, pub width: u32, pub height: u32, pub fps: u32, pub dur: f64, pub brand: FkBrand, pub fonts: FkFonts
-    pub captions: bool, pub caption_place: Vec<FkPlace>, pub caption_style: Vec<FkStyle>, pub caption_look: str, pub caption_lit: str, pub files: Vec<FkFile>, pub scenes: Vec<FkScene>
+    pub captions: bool, pub caption_place: Vec<FkPlace>, pub caption_style: Vec<FkStyle>, pub caption_look: str, pub caption_lit: str, pub loops: bool, pub files: Vec<FkFile>, pub scenes: Vec<FkScene>
 }
 /// A voice recording's own file, `voice/ID.json`.
 @derive(std.Json) struct FkVoice { pub key: str = "", pub text: str = "", pub dur: f64 = 0.0, pub words: Vec<FkSaid> = []
@@ -463,7 +463,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
                 id, layout, transition: fk_or(sc, "transition", usual), start: span.start, end: span.end
                 media, media_start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), captions: fk_flag(sc, "captions", true)
                 speed: std.num.clamp<f64>(fk_num(sc, "speed", 1.0), 0.05, 20.0), freeze: fk_num(sc, "freeze", -1.0), transition_len: std.num.clamp<f64>(fk_num(sc, "transitionLen", 0.45), 0.05, 3.0)
-                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone(), shown: fk_shown(said, caps), moves: fk_moves(fk_sub(sc, "move"))
+                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone(), shown: fk_shown(said, caps), moves: fk_moves(fk_sub(sc, "move")), tone: fk_str(sc, "tone")
             })
             s.words.push(said)
             s.spans.push(span)
@@ -484,9 +484,9 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
     let film = FkFilm {
         title: fk_str(doc.root, "name"), width: s.w, height: s.h, fps: s.fps, dur: s.dur
         // The app's own title font is drawn for letters a little closer together. Other fonts keep the spacing they came with.
-        brand: FkBrand { background: fk_or(brand, "background", "#f6f1e7"), text: fk_or(brand, "text", "#1d1b18"), accent: fk_or(brand, "accent", "#e4572e"), on_accent: "", logo, tracking: fk_num(brand, "tracking", if display.ends_with("/BricolageGrotesque-ExtraBold.ttf") { -0.03 } else { 0.0 }) }
+        brand: FkBrand { background: fk_or(brand, "background", "#f6f1e7"), text: fk_or(brand, "text", "#1d1b18"), accent: fk_or(brand, "accent", "#e4572e"), on_accent: "", logo, tracking: fk_num(brand, "tracking", if display.ends_with("/BricolageGrotesque-ExtraBold.ttf") { -0.03 } else { 0.0 }), ground: fk_str(brand, "ground") }
         fonts: FkFonts { display, body, bold, more }
-        captions: fk_flag(caps, "on", true), caption_place: fk_places(fk_sub(caps, "place")), caption_style, caption_look: fk_or(caps, "style", "box"), caption_lit: fk_str(caps, "lit"), files, scenes
+        captions: fk_flag(caps, "on", true), caption_place: fk_places(fk_sub(caps, "place")), caption_style, caption_look: fk_or(caps, "style", "box"), caption_lit: fk_str(caps, "lit"), loops: fk_flag(doc.root, "loop", false), files, scenes
     }
     let text = std.json.encode(film)
     let sound = sound_pieces(res, dir, doc, s.spans)

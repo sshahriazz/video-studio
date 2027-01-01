@@ -20,6 +20,8 @@ struct SoundPlan {
 const SOUND_DOWN: f64 = 0.05
 const SOUND_UP: f64 = 0.3
 const SOUND_PAUSE: f64 = 0.9
+/// How long the end of the music runs into its beginning in a video that loops.
+const SOUND_ROUND: f64 = 0.8
 /// A cut in a sound clicks without a fade of a few milliseconds.
 const SOUND_EDGE: f64 = 0.005
 
@@ -185,14 +187,24 @@ fn sound_plan(res: str, dir: str, doc: Doc, spans: Vec<Span>, wait: bool) -> Sou
     if file.is_empty() { return p }
     let Some(f) = sound_copy(mut p, res, dir, file, "Music", wait) else { return p }
     if song <= 0.001 { return p }
-    let c = SoundCurve { talk: sound_join(talk), depth: std.num.clamp<f64>(fk_num(music, "duck", 10.0), 0.0, 60.0), fade_in: std.num.clamp<f64>(fk_num(music, "fadeIn", 0.0), 0.0, dur), fade_out: std.num.clamp<f64>(fk_num(music, "fadeOut", 1.4), 0.0, dur), dur }
+    let loops = fk_flag(doc.root, "loop", false)
+    let c = SoundCurve { talk: sound_join(talk), depth: std.num.clamp<f64>(fk_num(music, "duck", 10.0), 0.0, 60.0), fade_in: if loops { 0.0 } else { std.num.clamp<f64>(fk_num(music, "fadeIn", 0.0), 0.0, dur) }, fade_out: if loops { 0.0 } else { std.num.clamp<f64>(fk_num(music, "fadeOut", 1.4), 0.0, dur) }, dur }
     let bends = c.bends()
     // Music shorter than the film starts again from its beginning, on the beat it ends on.
     let (t, from): (f64, f64) = (0.0, std.num.max<f64>(fk_num(music, "from", 0.0), 0.0))
     if from >= f.1 { from -= std.f64.floor(from / f.1) * f.1 }
+    if loops {
+        // The film ends on the music just before where it begins, so the next round carries on without a jump. That bit is
+        // laid over the end, where the music that played so far goes away.
+        let over = std.num.min<f64>(SOUND_ROUND, dur * 0.25)
+        let start = if from + over + 0.1 < f.1 { from } else { 0.0 }
+        p.pieces.push(SoundPiece { path: f.0.clone(), at: fk_ms(dur - over), gain: sound_db(song), from: fk_ms(start), to: fk_ms(start + over), fade_in: fk_ms(over), fade_out: 0.0, keys: c.keys(bends, dur - over, dur) })
+        from = start + over
+    }
     while t < dur - 0.001 && p.pieces.len() < 2000 {
         let end = std.num.min<f64>(t + f.1 - from, dur)
-        if end > t + 0.002 { p.pieces.push(SoundPiece { path: f.0.clone(), at: fk_ms(t), gain: sound_db(song), from: fk_ms(from), to: fk_ms(from + end - t), fade_in: SOUND_EDGE, fade_out: SOUND_EDGE, keys: c.keys(bends, t, end) }) }
+        let (first, last) = (loops && t <= 0.0, loops && end >= dur - 0.001)
+        if end > t + 0.002 { p.pieces.push(SoundPiece { path: f.0.clone(), at: fk_ms(t), gain: sound_db(song), from: fk_ms(from), to: fk_ms(from + end - t), fade_in: if first { 0.0 } else { SOUND_EDGE }, fade_out: if last { fk_ms(std.num.min<f64>(SOUND_ROUND, std.num.min<f64>(dur * 0.25, end - t))) } else { SOUND_EDGE }, keys: c.keys(bends, t, end) }) }
         t = end
         from = 0.0
     }

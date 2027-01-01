@@ -13,7 +13,7 @@ done
 less=(src/host/capture/{mip_cache,capture_post}.blood src/mac/{video_reader_mac.m,video_reader_internal.h,pathtrace_oidn_mac.m})
 (cd $src && git checkout -q HEAD -- $less && git apply $here/source/bloodshot-memory.patch) || { print "ERROR This version of Bloodshot is laid out differently. Use the commit named in apply.sh."; exit 1 }
 mkdir -p $src/src/studio $src/src/examples/studies
-cp $here/source/{film,layouts,mix,paint,run}.blood $src/src/studio/
+cp $here/source/{art,film,kit,layouts,mix,paint,run}.blood $src/src/studio/
 cp $here/source/live.blood $src/src/host/commands/
 cp $here/source/studio_emoji_mac.m $src/src/mac/
 cp $here/source/{studio,project_main}.blood $src/src/examples/studies/

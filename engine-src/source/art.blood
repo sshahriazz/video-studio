@@ -1,0 +1,211 @@
+/// Drawn things: icons, badges, frames and the slow shapes behind the words. All of it is flat shapes and lines, so it is
+/// sharp at every size, takes the brand's colours and needs no picture files.
+namespace bloodshot.studio
+
+/// One flat shape or line. Points are shares of the element's box, 0 to 1. `wide` is the line's width as a share of the
+/// box's width; 0 fills the shape, which has to bulge outwards everywhere. `k` is how much of the line is drawn so far.
+pub struct Part { pub pts: Vec<(f32, f32)>, pub ink: Option<ui.Color> = .None, pub wide: f32 = 0.0, pub k: f32 = 1.0 }
+/// A drawing of your own in `rect`. Parts without an ink take `ink`, which the person can change.
+pub fn Pen.art(mut p: Pen, key: str, rect: ui.Rect, ink: ui.Color, move parts: Vec<Part>, motion: Motion) { p.add(key, rect, motion, What.Art { parts: move parts, ink }, false) }
+
+fn art(mut st: bloodshot.Stage, r: ui.Rect, parts: [Part], ink: ui.Color) {
+    for x in parts {
+        let c = x.ink ?? ink
+        let pts: Vec<ui.canvas.Pt> = []
+        for q in x.pts { pts.push(pt(r.x + q.0 * r.w, r.y + q.1 * r.h)) }
+        if x.wide <= 0.0 { st.fill_polygon(pts.view_of(), bloodshot.with_alpha(c, 1.0), c.a); continue }
+        stroke(mut st, pts.view_of(), x.wide * r.w, x.k, c)
+    }
+}
+/// A line with round ends and corners, drawn up to the share `k` of its length.
+fn stroke(mut st: bloodshot.Stage, pts: [ui.canvas.Pt], wide: f32, k: f32, ink: ui.Color) {
+    if pts.len < 2 || k <= 0.0 { return }
+    let all: f32 = 0.0
+    for i in 1..pts.len { all += far(pts[i - 1], pts[i]) }
+    let left = all * clamp01(k)
+    let h = wide * 0.5
+    dot(mut st, pts[0], h, ink)
+    for i in 1..pts.len {
+        let (a, b) = (pts[i - 1], pts[i])
+        let len = far(a, b)
+        if len < 0.01 { continue }
+        let to = if len > left { pt(a.x + (b.x - a.x) * left / len, a.y + (b.y - a.y) * left / len) } else { b }
+        let (nx, ny) = ((a.y - b.y) / len * h, (b.x - a.x) / len * h)
+        st.fill_polygon([pt(a.x + nx, a.y + ny), pt(to.x + nx, to.y + ny), pt(to.x - nx, to.y - ny), pt(a.x - nx, a.y - ny)], bloodshot.with_alpha(ink, 1.0), ink.a)
+        dot(mut st, to, h, ink)
+        left -= len
+        if left <= 0.0 { return }
+    }
+}
+fn far(a: ui.canvas.Pt, b: ui.canvas.Pt) -> f32 { let (x, y) = (b.x - a.x, b.y - a.y); std.f32.sqrt(x * x + y * y) }
+fn dot(mut st: bloodshot.Stage, c: ui.canvas.Pt, r: f32, ink: ui.Color) {
+    let pts: Vec<ui.canvas.Pt> = []
+    for j in 0..16u64 { let a = j.to_f32() * 0.3926991; pts.push(pt(c.x + r * std.f32.cos(a), c.y + r * std.f32.sin(a))) }
+    st.fill_polygon(pts.view_of(), bloodshot.with_alpha(ink, 1.0), ink.a)
+}
+
+// ---------- shapes for a drawing
+
+/// Points round a centre, from the angle `a` to `b` in turns: 0 is right, 0.25 is down.
+pub fn arc(x: f32, y: f32, r: f32, a: f32, b: f32) -> Vec<(f32, f32)> {
+    let n = std.num.clamp<f32>((b - a).abs() * 48.0, 6.0, 48.0).to_u64()
+    let out: Vec<(f32, f32)> = []
+    for i in 0..n + 1 { let t = (a + (b - a) * i.to_f32() / n.to_f32()) * 6.2831855; out.push((x + r * std.f32.cos(t), y + r * std.f32.sin(t))) }
+    out
+}
+pub fn disc(x: f32, y: f32, r: f32, ink: ui.Color) -> Part { Part { pts: arc(x, y, r, 0.0, 0.98), ink: .Some(ink) } }
+fn round_at(a: f32, r: f32) -> (f32, f32) { (0.5 + r * std.f32.cos(a), 0.5 + r * std.f32.sin(a)) }
+/// A star with many short points, as on a price sticker: a disc, and its points laid over the edge of it.
+pub fn burst(points: u64, turn: f32, ink: ui.Color) -> Vec<Part> {
+    let out: Vec<Part> = [disc(0.5, 0.5, 0.445, ink)]
+    let n = points.to_f32()
+    for i in 0..points {
+        let a = (i.to_f32() / n + turn) * 6.2831855
+        let h = 3.1415927 / n
+        out.push(Part { pts: [round_at(a - h, 0.44), round_at(a, 0.5), round_at(a + h, 0.44), round_at(a, 0.36)], ink: .Some(ink) })
+    }
+    out
+}
+fn ln(pts: Vec<(f32, f32)>) -> Part { Part { pts: pts.clone(), wide: 0.085 } }
+fn rect_line(x: f32, y: f32, w: f32, h: f32) -> Part { ln([(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]) }
+/// Lines on a square of 24 by 24, as icons are usually drawn. An unknown name gives a dot.
+pub fn icon(name: str) -> Vec<Part> {
+    let g: Vec<Part> = match name {
+        "check" => [ln([(4.0, 13.0), (9.5, 18.5), (20.0, 6.5)])]
+        "cross" => [ln([(6.0, 6.0), (18.0, 18.0)]), ln([(18.0, 6.0), (6.0, 18.0)])]
+        "plus" => [ln([(12.0, 5.0), (12.0, 19.0)]), ln([(5.0, 12.0), (19.0, 12.0)])]
+        "arrow" => [ln([(4.0, 12.0), (20.0, 12.0)]), ln([(13.5, 5.5), (20.0, 12.0), (13.5, 18.5)])]
+        "up" => [ln([(4.0, 17.0), (10.0, 11.0), (14.0, 15.0), (21.0, 7.0)]), ln([(15.0, 7.0), (21.0, 7.0), (21.0, 13.0)])]
+        "clock" => [ln(arc(12.0, 12.0, 9.0, 0.0, 1.0)), ln([(12.0, 6.5), (12.0, 12.0), (16.0, 14.5)])]
+        "pin" => [ln(pin_line()), ln(arc(12.0, 9.8, 2.6, 0.0, 1.0))]
+        "phone" => [rect_line(7.0, 2.5, 10.0, 19.0), ln([(11.0, 18.4), (13.0, 18.4)])]
+        "star" => [ln(star_line(9.5, 4.2))]
+        "bolt" => [ln([(13.0, 2.5), (5.0, 13.5), (11.5, 13.5), (11.0, 21.5), (19.0, 10.5), (12.5, 10.5), (13.0, 2.5)])]
+        "calendar" => [rect_line(4.0, 5.0, 16.0, 15.5), ln([(4.0, 10.0), (20.0, 10.0)]), ln([(8.5, 2.8), (8.5, 6.5)]), ln([(15.5, 2.8), (15.5, 6.5)])]
+        "chat" => [ln([(4.0, 4.5), (20.0, 4.5), (20.0, 16.0), (11.0, 16.0), (6.5, 20.0), (6.5, 16.0), (4.0, 16.0), (4.0, 4.5)])]
+        "cart" => [ln([(2.5, 4.0), (5.5, 4.0), (8.0, 15.0), (18.5, 15.0), (20.8, 7.0), (6.3, 7.0)]), ln(arc(9.5, 19.3, 0.8, 0.0, 1.0)), ln(arc(17.0, 19.3, 0.8, 0.0, 1.0))]
+        "heart" => [ln(heart_line())]
+        "user" => [ln(arc(12.0, 8.0, 4.0, 0.0, 1.0)), ln(arc(12.0, 21.5, 8.0, 0.52, 0.98))]
+        "home" => [ln([(3.0, 11.5), (12.0, 3.5), (21.0, 11.5)]), ln([(5.5, 9.8), (5.5, 20.5), (18.5, 20.5), (18.5, 9.8)])]
+        "chart" => [ln([(5.0, 20.0), (5.0, 13.0)]), ln([(12.0, 20.0), (12.0, 8.5)]), ln([(19.0, 20.0), (19.0, 4.0)])]
+        "search" => [ln(arc(10.5, 10.5, 6.5, 0.0, 1.0)), ln([(15.3, 15.3), (20.5, 20.5)])]
+        "play" => [ln([(7.0, 4.5), (19.0, 12.0), (7.0, 19.5), (7.0, 4.5)])]
+        "lock" => [rect_line(5.0, 10.5, 14.0, 10.0), ln([(8.0, 10.5), (8.0, 7.5)]), ln(arc(12.0, 7.5, 4.0, 0.5, 1.0)), ln([(16.0, 7.5), (16.0, 10.5)])]
+        "tag" => [ln([(3.5, 3.5), (12.0, 3.5), (21.0, 12.5), (12.5, 21.0), (3.5, 12.0), (3.5, 3.5)]), ln(arc(8.0, 8.0, 0.9, 0.0, 1.0))]
+        "gift" => [rect_line(4.0, 11.0, 16.0, 9.5), rect_line(3.0, 7.0, 18.0, 4.0), ln([(12.0, 7.0), (12.0, 20.5)]), ln([(12.0, 7.0), (7.5, 2.8), (6.0, 5.5), (12.0, 7.0), (16.5, 2.8), (18.0, 5.5), (12.0, 7.0)])]
+        "globe" => [ln(arc(12.0, 12.0, 9.0, 0.0, 1.0)), ln([(3.0, 12.0), (21.0, 12.0)]), ln([(12.0, 3.0), (8.5, 7.5), (8.5, 16.5), (12.0, 21.0), (15.5, 16.5), (15.5, 7.5), (12.0, 3.0)])]
+        "cup" => [ln([(4.0, 8.0), (17.0, 8.0), (16.0, 20.0), (5.0, 20.0), (4.0, 8.0)]), ln([(17.0, 10.5), (20.5, 11.0), (20.0, 15.5), (16.4, 16.0)]), ln([(8.0, 2.8), (8.0, 5.0)]), ln([(12.5, 2.8), (12.5, 5.0)])]
+        "mail" => [rect_line(3.0, 5.0, 18.0, 14.0), ln([(3.0, 6.0), (12.0, 13.0), (21.0, 6.0)])]
+        "photo" => [rect_line(3.0, 4.5, 18.0, 15.0), ln([(3.0, 16.5), (8.5, 11.0), (13.0, 15.5), (16.0, 12.5), (21.0, 17.0)]), ln(arc(15.8, 8.8, 1.1, 0.0, 1.0))]
+        "bulb" => [ln(arc(12.0, 9.5, 6.5, 0.36, 1.14)), ln([(7.8, 14.5), (9.2, 17.5), (14.8, 17.5), (16.2, 14.5)]), ln([(10.0, 21.0), (14.0, 21.0)])]
+        "team" => [ln(arc(8.5, 8.5, 3.4, 0.0, 1.0)), ln(arc(8.5, 20.0, 6.2, 0.52, 0.98)), ln(arc(16.8, 9.5, 2.6, 0.72, 1.3)), ln(arc(16.0, 20.0, 5.6, 0.78, 0.98))]
+        "bell" => [ln([(4.0, 17.0), (6.0, 14.5), (6.0, 10.0), (8.0, 5.8), (12.0, 4.0), (16.0, 5.8), (18.0, 10.0), (18.0, 14.5), (20.0, 17.0), (4.0, 17.0)]), ln([(10.5, 20.5), (13.5, 20.5)])]
+        "wallet" => [rect_line(3.0, 6.0, 18.0, 13.5), ln([(3.0, 6.0), (16.0, 3.0), (16.0, 6.0)]), ln([(16.5, 12.8), (17.0, 12.8)])]
+        _ => [ln(arc(12.0, 12.0, 3.0, 0.0, 1.0))]
+    }
+    for x in mut g { for q in mut x.pts { q = (q.0 / 24.0, q.1 / 24.0) } }
+    g
+}
+fn pin_line() -> Vec<(f32, f32)> { let out = arc(12.0, 9.8, 7.2, 0.42, 1.08); out.push((12.0, 22.0)); out.push(out[0]); out }
+fn star_line(big: f32, small: f32) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    for j in 0..11u64 { let a = j.to_f32() * 0.62831855 - 1.5707964; let r = if j % 2 == 0 { big } else { small }; out.push((12.0 + r * std.f32.cos(a), 12.6 + r * std.f32.sin(a))) }
+    out
+}
+fn heart_line() -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    for j in 0..37u64 {
+        let a = j.to_f32() / 36.0 * 6.2831855
+        let s = std.f32.sin(a)
+        out.push((12.0 + 9.4 * s * s * s, 11.2 - 0.6 * (13.0 * std.f32.cos(a) - 5.0 * std.f32.cos(2.0 * a) - 2.0 * std.f32.cos(3.0 * a) - std.f32.cos(4.0 * a))))
+    }
+    out
+}
+
+// ---------- the colours a scene stands on
+
+/// The four colours of a scene. They always come from the brand, so a template takes any brand's colours and stays readable.
+@derive(Copy) pub struct Tone { pub back: ui.Color, pub ink: ui.Color, pub accent: ui.Color, pub on_accent: ui.Color }
+fn light_of(c: ui.Color) -> f32 { c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 }
+/// How well two colours stand apart, from 1, the same, to 21.
+pub fn apart(a: ui.Color, b: ui.Color) -> f32 { let (x, y) = (light_of(a) + 0.05, light_of(b) + 0.05); if x > y { x / y } else { y / x } }
+fn tone_with(back: ui.Color, ink: ui.Color, first: ui.Color, other: ui.Color) -> Tone {
+    let accent = if apart(first, back) >= 3.2 { first } else if apart(other, back) >= 3.2 { other } else { ink }
+    Tone { back, ink, accent, on_accent: wide_white(accent) }
+}
+pub fn Film.tone(f: Film, s: SceneFile) -> Tone {
+    match s.tone {
+        "accent" => tone_with(f.accent, f.on_accent, f.back, f.ink)
+        "ink" => tone_with(f.ink, f.back, f.accent, f.back)
+        _ => Tone { back: f.back, ink: f.ink, accent: f.accent, on_accent: f.on_accent }
+    }
+}
+
+// ---------- what moves behind the words
+
+/// A turn from 0 to 1 that takes about `len` seconds. In a video that loops it comes out even at the end.
+pub fn Film.turn(f: Film, n: Now, len: f32) -> f32 {
+    let dur = std.num.max<f32>(f.file.dur.to_f32(), 0.1)
+    let each = if f.file.loops { dur / std.num.max<f32>(std.f32.floor(dur / len + 0.5), 1.0) } else { len }
+    let x = n.film / each
+    x - std.f32.floor(x)
+}
+/// The ground of a scene without a picture: its colour, and the slow shapes the video's design asks for.
+/// `rays`, `dots`, `grid`, `rings`, `blobs` or `stripes`; any other name is the plain colour.
+pub fn Pen.scenery(mut p: Pen, f: Film, n: Now, t: Tone, name: str) {
+    p.ground(f, t.back)
+    let (low, high) = (ui.Color.mix_srgb(t.back, t.accent, 0.13), ui.Color.mix_srgb(t.back, t.accent, 0.22))
+    let tall = f.h / f.w
+    let parts: Vec<Part> = []
+    match name {
+        "rays" => {
+            let q = f.turn(n, 40.0) / 14.0
+            for i in 0..14u64 { let a = (i.to_f32() / 14.0 + q) * 6.2831855; let r: f32 = 3.0; let b = a + 0.2243995; parts.push(Part { pts: [(0.5, 0.42), (0.5 + r * std.f32.cos(a), 0.42 + r * std.f32.sin(a) / tall), (0.5 + r * std.f32.cos(b), 0.42 + r * std.f32.sin(b) / tall)], ink: .Some(low) }) }
+        }
+        "dots" => {
+            let q = f.turn(n, 8.0) * 6.2831855
+            let step: f32 = if f.wide() { 0.04 } else { 0.07 }
+            let rows = (1.0 * tall / step).to_u64() + 2
+            let cols = (1.0 / step).to_u64() + 2
+            for y in 0..rows { for x in 0..cols {
+                let (px, py) = ((x.to_f32() + (if y % 2 == 0 { 0.0 } else { 0.5 })) * step, y.to_f32() * step / tall)
+                // Large in two corners, nothing in the middle where the words are.
+                let far = ((px - 0.5) * 0.9 - (py - 0.5) * 1.1).abs()
+                let r = step * 0.46 * clamp01((far - 0.34) * 2.1 + 0.1 * std.f32.sin(q + px * 5.0 + py * 4.0))
+                if r > 0.0015 { let d: Vec<(f32, f32)> = []; for a in arc(0.0, 0.0, r, 0.0, 0.93) { d.push((px + a.0, py + a.1 / tall)) }; parts.push(Part { pts: d, ink: .Some(high) }) }
+            } }
+        }
+        "grid" => {
+            let step: f32 = if f.wide() { 0.0625 } else { 0.1111 }
+            let q = f.turn(n, 9.0) * step
+            for i in 0..(1.0 / step).to_u64() + 3 { let x = (i.to_f32() - 1.0) * step + q; parts.push(Part { pts: [(x, -0.05), (x, 1.05)], wide: 0.0022, ink: .Some(high) }) }
+            for i in 0..(tall / step).to_u64() + 3 { let y = ((i.to_f32() - 1.0) * step + q) / tall; parts.push(Part { pts: [(-0.05, y), (1.05, y)], wide: 0.0022, ink: .Some(high) }) }
+        }
+        "rings" => {
+            // Two rings on, the picture is the same again.
+            let q = f.turn(n, 14.0) * 2.0
+            for i in 0..11u64 {
+                let r = (10.0 - i.to_f32() + q) * 0.17
+                let d: Vec<(f32, f32)> = []
+                for a in arc(0.0, 0.0, r, 0.0, 0.98) { d.push((0.94 + a.0, 0.06 + a.1 / tall)) }
+                parts.push(Part { pts: d, ink: .Some(if i % 2 == 0 { low } else { t.back }) })
+            }
+        }
+        "blobs" => {
+            let q = f.turn(n, 14.0) * 6.2831855
+            for b in [(0.1f32, 0.12f32, 0.42f32, 0.0f32), (0.95, 0.4, 0.36, 2.1), (0.2, 0.95, 0.46, 4.2)] {
+                let (x, y) = (b.0 + 0.07 * std.f32.cos(q + b.3), b.1 + 0.05 * std.f32.sin(q + b.3))
+                let d: Vec<(f32, f32)> = []
+                let r = b.2 * std.num.clamp<f32>(tall * 1.1, 0.5, 1.0)
+                for a in arc(0.0, 0.0, r, 0.0, 0.98) { d.push((x + a.0, y + a.1 / tall)) }
+                parts.push(Part { pts: d, ink: .Some(low) })
+            }
+        }
+        "stripes" => {
+            let q = f.turn(n, 6.0) * 0.28
+            for i in 0..14u64 { let x = (i.to_f32() - 8.0) * 0.28 + q; parts.push(Part { pts: [(x, 0.0), (x + 0.14, 0.0), (x + 0.14 + tall * 0.6, 1.0), (x + tall * 0.6, 1.0)], ink: .Some(low) }) }
+        }
+        _ => return
+    }
+    p.add("", f.frame(), Motion {}, What.Art { parts: move parts, ink: t.accent }, true)
+}

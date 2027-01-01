@@ -2,7 +2,7 @@
 namespace bloodshot.studio
 
 fn has_media(s: SceneFile) -> bool { !s.media.is_empty() }
-fn ink_of(f: Film, s: SceneFile) -> ui.Color { if has_media(s) { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) } else { f.ink } }
+fn ink_of(f: Film, s: SceneFile) -> ui.Color { if has_media(s) { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) } else { f.tone(s).ink } }
 fn black(a: f32) -> ui.Color { ui.Color.srgb(0u8, 0u8, 0u8, a) }
 
 /// The scene's picture moving slowly closer under a shade that keeps words readable, or the brand's plain ground.
@@ -13,9 +13,9 @@ fn Pen.behind(mut p: Pen, f: Film, s: SceneFile, n: Now, zoom: f32, dim: f32) {
         p.ground(f, black(1.0))
         p.media(f, s, n, Motion { scale: mix(1.02, 1.02 + zoom, n.p) })
         p.veil(f.frame(), [(0.0, black(0.6)), (0.35, black(0.2 + dim)), (0.6, black(0.27 + dim)), (1.0, black(0.73))])
-    } else {
+    } else if f.file.brand.ground.is_empty() && s.tone.is_empty() {
         p.veil(f.frame(), [(0.0, f.back), (0.97, f.back), (0.97, f.accent), (1.0, f.accent)])
-    }
+    } else { p.scenery(f, n, f.tone(s), f.file.brand.ground) }
 }
 fn heading(mut p: Pen, f: Film, s: SceneFile, key: str, size: f32, max: f32, align: f32) {
     let t = s.line(key)
@@ -59,8 +59,8 @@ fn list(f: Film, s: SceneFile, n: Now, mut p: Pen) {
         p.join()
         let words = p.text(f, key, s.items[i], ui.Rect.new(safe.x + 12.0 * u, safe.y, safe.w - 12.0 * u, 0.0), Text { size: 5.6 * u, face: Face.Bold, ink: ink_of(f, s), align: 0.0, leading: 1.2 }, n.enter(f, last, From.Left))
         let box = ui.Rect.new(safe.x, words.y + (words.h - 8.5 * u) * 0.5, 8.5 * u, 8.5 * u)
-        p.panel(key, box, f.accent, 2.6 * u, 0.0, n.enter(f, last + 0.12, From.Small))
-        p.check(key, box, f.on_accent, n.enter(f, last + 0.12, From.Small))
+        p.panel(key, box, f.tone(s).accent, 2.6 * u, 0.0, n.enter(f, last + 0.12, From.Small))
+        p.check(key, box, f.tone(s).on_accent, n.enter(f, last + 0.12, From.Small))
         p.part()
     }
     p.column(m, safe, 3.4 * u, 0.5)
@@ -109,7 +109,7 @@ fn offer(f: Film, s: SceneFile, n: Now, mut p: Pen) {
     let price = s.line("price")
     if !price.is_empty() {
         let k = clamp01((n.t + (if n.first { 0.4 } else { 0.0 }) - 0.4) / 1.0)
-        let look = if has_media(s) { Text { size: 24.0 * u, ink: f.on_accent, leading: 1.05, fill: f.accent, radius: 4.0 * u, pad_x: 5.0 * u, pad_y: 2.0 * u, max_h: 28.0 * u } } else { Text { size: 24.0 * u, ink: f.accent, leading: 1.05, max_h: 28.0 * u } }
+        let look = if has_media(s) { Text { size: 24.0 * u, ink: f.tone(s).on_accent, leading: 1.05, fill: f.tone(s).accent, radius: 4.0 * u, pad_x: 5.0 * u, pad_y: 2.0 * u, max_h: 28.0 * u } } else { Text { size: 24.0 * u, ink: f.tone(s).accent, leading: 1.05, max_h: 28.0 * u } }
         // Set once at its final size, so the box holds still while the number runs.
         let end = p.text(f, "text.price", price, ui.Rect { h: 0.0, ..safe }, look, n.enter(f, 0.35, From.Small))
         if k < 1.0 { p.retext(f, counted(price, 1.0 - std.f32.pow(2.0, -10.0 * k)), look, end) }
@@ -132,7 +132,7 @@ fn cta(f: Film, s: SceneFile, n: Now, mut p: Pen) {
     if !s.line("button").is_empty() {
         let b = n.enter(f, 0.6, From.Up)
         let beat = if n.t > 1.5 { 1.0 + 0.03 * std.num.max<f32>(0.0, std.f32.sin((n.t - 1.5) * 5.712)) } else { 1.0 }
-        let _ = p.text(f, "text.button", s.line("button"), ui.Rect { h: 0.0, ..safe }, Text { size: 7.2 * u, ink: f.on_accent, fill: f.accent, radius: 5.0 * u, pad_x: 7.0 * u, pad_y: 4.5 * u, leading: 1.04, glow: 6.0 * u }, Motion { scale: b.scale * beat, ..b })
+        let _ = p.text(f, "text.button", s.line("button"), ui.Rect { h: 0.0, ..safe }, Text { size: 7.2 * u, ink: f.tone(s).on_accent, fill: f.tone(s).accent, radius: 5.0 * u, pad_x: 7.0 * u, pad_y: 4.5 * u, leading: 1.04, glow: 6.0 * u }, Motion { scale: b.scale * beat, ..b })
     }
     line(mut p, f, s, n, "contact", 5.4, Face.Bold, 0.95)
     p.column(m, safe, 4.0 * u, 0.5)
@@ -145,6 +145,6 @@ fn built_in(f: Film, s: SceneFile, n: Now, mut p: Pen) -> bool {
     else if s.layout == "quote" { quote(f, s, n, mut p) }
     else if s.layout == "offer" { offer(f, s, n, mut p) }
     else if s.layout == "cta" { cta(f, s, n, mut p) }
-    else { return false }
+    else { return kit(f, s, n, mut p) }
     true
 }
