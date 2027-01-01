@@ -266,16 +266,30 @@ fn fk_media(mut s: FilmState, res: str, path: str, wait: bool) -> Option<MediaIn
 
 // ---------- fonts
 
-/// The files of a font that comes with the app: for titles, for text and for bold text.
+/// A font that comes with the app: its name, and its files for titles and bold text and for other text.
+struct BuiltFont { name: str, title: str, text: str }
+fn built_fonts() -> Vec<BuiltFont> { [
+    BuiltFont { name: "Bricolage Grotesque", title: "BricolageGrotesque-ExtraBold", text: "BricolageGrotesque-ExtraBold" }
+    BuiltFont { name: "DM Sans", title: "DMSans-Bold", text: "DMSans-Medium" }
+    BuiltFont { name: "Hind Siliguri", title: "HindSiliguri-Bold", text: "HindSiliguri-Medium" }
+    BuiltFont { name: "Gloock", title: "Gloock-Regular", text: "Gloock-Regular" }
+    BuiltFont { name: "Anton", title: "Anton-Regular", text: "Anton-Regular" }
+    BuiltFont { name: "Archivo Black", title: "ArchivoBlack-Regular", text: "ArchivoBlack-Regular" }
+    BuiltFont { name: "Abril Fatface", title: "AbrilFatface-Regular", text: "AbrilFatface-Regular" }
+    BuiltFont { name: "Bangers", title: "Bangers-Regular", text: "Bangers-Regular" }
+    BuiltFont { name: "Caveat Brush", title: "CaveatBrush-Regular", text: "CaveatBrush-Regular" }
+    BuiltFont { name: "Instrument Serif", title: "InstrumentSerif-Regular", text: "InstrumentSerif-Regular" }
+    BuiltFont { name: "Monoton", title: "Monoton-Regular", text: "Monoton-Regular" }
+    BuiltFont { name: "Pacifico", title: "Pacifico-Regular", text: "Pacifico-Regular" }
+    BuiltFont { name: "Permanent Marker", title: "PermanentMarker-Regular", text: "PermanentMarker-Regular" }
+    BuiltFont { name: "Poppins", title: "Poppins-Bold", text: "Poppins-Medium" }
+    BuiltFont { name: "Righteous", title: "Righteous-Regular", text: "Righteous-Regular" }
+    BuiltFont { name: "Space Mono", title: "SpaceMono-Bold", text: "SpaceMono-Bold" }
+    BuiltFont { name: "Titan One", title: "TitanOne-Regular", text: "TitanOne-Regular" }
+] }
 fn fk_builtin(res: str, name: str) -> Option<(str, str, str)> {
-    let f = match name {
-        "Bricolage Grotesque" => ("BricolageGrotesque-ExtraBold", "BricolageGrotesque-ExtraBold", "BricolageGrotesque-ExtraBold")
-        "DM Sans" => ("DMSans-Bold", "DMSans-Medium", "DMSans-Bold")
-        "Hind Siliguri" => ("HindSiliguri-Bold", "HindSiliguri-Medium", "HindSiliguri-Bold")
-        "Gloock" => ("Gloock-Regular", "Gloock-Regular", "Gloock-Regular")
-        _ => return Option.None
-    }
-    .Some(("$res/fonts/${f.0}.ttf", "$res/fonts/${f.1}.ttf", "$res/fonts/${f.2}.ttf"))
+    for f in built_fonts() { if f.name == name { return .Some(("$res/fonts/${f.title}.ttf", "$res/fonts/${f.text}.ttf", "$res/fonts/${f.title}.ttf")) } }
+    .None
 }
 /// The files of a font the person picked: a name from the list above, or a file of the project. Nothing, and a line in
 /// `missing`, when it can not be used.

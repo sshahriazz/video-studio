@@ -906,5 +906,3340 @@
     }
    ]
   }
+ },
+ {
+  "id": "launch",
+  "group": "Sell",
+  "title": "Product launch",
+  "about": "Build it up, then show it",
+  "facts": [
+   {
+    "name": "Product",
+    "ask": "Its name",
+    "sample": "Nook lamp"
+   },
+   {
+    "name": "Tagline",
+    "ask": "What makes it special, in a few words",
+    "sample": "Light that bends to you"
+   },
+   {
+    "name": "Feature 1",
+    "ask": "A reason to want it",
+    "sample": "Moves in every direction"
+   },
+   {
+    "name": "Feature 2",
+    "ask": "Another",
+    "sample": "Warm or cool light"
+   },
+   {
+    "name": "Feature 3",
+    "ask": "One more",
+    "sample": "Folds flat"
+   },
+   {
+    "name": "Date",
+    "ask": "When it is out",
+    "sample": "12 May"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "yourshop.com"
+   }
+  ],
+  "project": {
+   "brief": "Product: \nTagline: \nFeature 1: \nFeature 2: \nFeature 3: \nDate: \nContact: ",
+   "brand": {
+    "background": "#0b0f1e",
+    "text": "#f4f7ff",
+    "accent": "#7cf5d0",
+    "font": "Righteous",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "rings"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_michael",
+    "speed": 1
+   },
+   "transition": "zoom",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "Something new is coming.",
+     "media": "",
+     "text": {
+      "title": "Something new is coming",
+      "highlight": "new"
+     },
+     "fx": {
+      "text.title": {
+       "color": "linear(180, #ffffff 0%, #9fb4c8 45%, #2b3a4a 50%, #dfe9f2 62%, #ffffff 100%)",
+       "shine": 0.7
+      }
+     },
+     "objects": [
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 26,
+       "color": "accent, #ffffff",
+       "size": 4,
+       "behind": true
+      }
+     ]
+    },
+    {
+     "id": "reveal",
+     "layout": "product",
+     "say": "Meet the [Product]. [Tagline].",
+     "media": "",
+     "text": {
+      "title": "[Product]",
+      "subtitle": "[Tagline]"
+     },
+     "objects": [
+      {
+       "id": "burst",
+       "type": "pieces",
+       "x": 0,
+       "y": -16,
+       "shape": "burst",
+       "amount": 70,
+       "color": "accent, #ffffff, #ff7ab8",
+       "size": 4,
+       "w": 60,
+       "h": 60
+      }
+     ]
+    },
+    {
+     "id": "features",
+     "layout": "steps",
+     "say": "[Feature 1]. [Feature 2]. And [Feature 3].",
+     "media": "",
+     "text": {
+      "title": "Why you will love it"
+     },
+     "items": [
+      "[Feature 1] | | star",
+      "[Feature 2] | | bulb",
+      "[Feature 3] | | check"
+     ]
+    },
+    {
+     "id": "date",
+     "layout": "words",
+     "say": "Out on [Date].",
+     "media": "",
+     "text": {
+      "title": "Out [Date]",
+      "highlight": "[Date]"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Be the first to have it.",
+     "media": "",
+     "text": {
+      "title": "Be the first",
+      "button": "Notify me",
+      "contact": "[Contact]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "showcase",
+  "group": "Sell",
+  "title": "Product showcase",
+  "about": "One product from every side",
+  "facts": [
+   {
+    "name": "Product",
+    "ask": "Its name",
+    "sample": "Monstera"
+   },
+   {
+    "name": "Line",
+    "ask": "One sentence about it",
+    "sample": "The plant that forgives you"
+   },
+   {
+    "name": "Part 1",
+    "ask": "Something good about it",
+    "sample": "Big glossy leaves"
+   },
+   {
+    "name": "Part 2",
+    "ask": "Another",
+    "sample": "Clay pot included"
+   },
+   {
+    "name": "Part 3",
+    "ask": "One more",
+    "sample": "Grows two metres"
+   },
+   {
+    "name": "Price",
+    "ask": "What it costs",
+    "sample": "$45"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "yourshop.com"
+   }
+  ],
+  "project": {
+   "brief": "Product: \nLine: \nPart 1: \nPart 2: \nPart 3: \nPrice: \nContact: ",
+   "brand": {
+    "background": "#f3f6ec",
+    "text": "#15301f",
+    "accent": "#e86a33",
+    "font": "Abril Fatface",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": "blobs"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "bf_emma",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "media",
+     "say": "[Product]. [Line].",
+     "media": "",
+     "text": {
+      "title": "[Product]",
+      "subtitle": "[Line]"
+     },
+     "objects": [
+      {
+       "id": "badge",
+       "type": "shape",
+       "x": 27,
+       "y": -31,
+       "shape": "flower",
+       "w": 30,
+       "color": "accent",
+       "stay": "spin",
+       "stayLen": 14,
+       "arrive": "pop"
+      },
+      {
+       "id": "new",
+       "type": "text",
+       "x": 27,
+       "y": -31,
+       "text": "New in",
+       "size": 5.4,
+       "color": "#ffffff",
+       "turn": -8,
+       "arrive": "pop",
+       "by": "all",
+       "arriveAt": 0.2
+      }
+     ]
+    },
+    {
+     "id": "parts",
+     "layout": "labels",
+     "say": "[Part 1]. [Part 2]. [Part 3].",
+     "media": "",
+     "text": {
+      "title": "Look closer"
+     },
+     "items": [
+      "[Part 1] | 45 | 30",
+      "[Part 2] | 48 | 57",
+      "[Part 3] | 70 | 42"
+     ]
+    },
+    {
+     "id": "price",
+     "layout": "product",
+     "say": "Yours for [Price].",
+     "media": "",
+     "text": {
+      "title": "[Product]",
+      "price": "[Price]"
+     }
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Order it today.",
+     "media": "",
+     "text": {
+      "title": "Bring it home",
+      "button": "Order now",
+      "contact": "[Contact]"
+     },
+     "tone": "accent",
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "plans",
+  "group": "Sell",
+  "title": "Choose a plan",
+  "about": "Your prices next to each other, and which to pick",
+  "facts": [
+   {
+    "name": "Question",
+    "ask": "What the viewer wonders",
+    "sample": "Which plan fits you?"
+   },
+   {
+    "name": "Plan 1",
+    "ask": "Name, price and what they get",
+    "sample": "Start | $9 | One website"
+   },
+   {
+    "name": "Plan 2",
+    "ask": "The one most people need",
+    "sample": "Grow | $19 | Five websites"
+   },
+   {
+    "name": "Plan 3",
+    "ask": "The largest one",
+    "sample": "Studio | $49 | No limit"
+   },
+   {
+    "name": "Best",
+    "ask": "The name of the plan to pick",
+    "sample": "Grow"
+   },
+   {
+    "name": "Reason",
+    "ask": "Why that one",
+    "sample": "Most teams never need more"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "yourcompany.com"
+   }
+  ],
+  "project": {
+   "brief": "Question: \nPlan 1: \nPlan 2: \nPlan 3: \nBest: \nReason: \nContact: ",
+   "brand": {
+    "background": "#f5f3ff",
+    "text": "#1e1548",
+    "accent": "#6d3df5",
+    "font": "Poppins",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "dots"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "[Question]",
+     "media": "",
+     "text": {
+      "title": "[Question]"
+     },
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "ask",
+       "type": "icon",
+       "x": 0,
+       "y": -34,
+       "shape": "bulb",
+       "w": 20,
+       "color": "#ffffff",
+       "arrive": "draw",
+       "arriveLen": 0.9,
+       "stay": "wiggle",
+       "stayMuch": 0.4
+      }
+     ]
+    },
+    {
+     "id": "plans",
+     "layout": "plans",
+     "say": "Here are all of them.",
+     "media": "",
+     "text": {
+      "title": "Side by side",
+      "best": "[Best]"
+     },
+     "items": [
+      "[Plan 1]",
+      "[Plan 2]",
+      "[Plan 3]"
+     ],
+     "duration": 5
+    },
+    {
+     "id": "pick",
+     "layout": "idea",
+     "say": "Most people pick [Best]. [Reason].",
+     "media": "",
+     "text": {
+      "title": "Pick [Best]",
+      "subtitle": "[Reason]",
+      "icon": "check"
+     }
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Start today.",
+     "media": "",
+     "text": {
+      "title": "Start today",
+      "button": "Choose your plan",
+      "contact": "[Contact]"
+     },
+     "tone": "ink",
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "review",
+  "group": "Build trust",
+  "title": "Customer review",
+  "about": "One happy customer, in their own words",
+  "facts": [
+   {
+    "name": "Quote",
+    "ask": "What they said",
+    "sample": "They answered in an hour and fixed it the same day."
+   },
+   {
+    "name": "Customer",
+    "ask": "Who said it",
+    "sample": "Mara, Lisbon"
+   },
+   {
+    "name": "Result",
+    "ask": "What came of it",
+    "sample": "Booked again within a week"
+   },
+   {
+    "name": "Business",
+    "ask": "Your name",
+    "sample": "Your business"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "yourbusiness.com"
+   }
+  ],
+  "project": {
+   "brief": "Quote: \nCustomer: \nResult: \nBusiness: \nContact: ",
+   "brand": {
+    "background": "#fff6ee",
+    "text": "#3a1420",
+    "accent": "#e0476b",
+    "font": "Instrument Serif",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_bella",
+    "speed": 1
+   },
+   "transition": "fade",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "This made our day.",
+     "media": "",
+     "text": {
+      "title": "This made our day",
+      "highlight": "our day"
+     },
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "hearts",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "hearts",
+       "amount": 20,
+       "color": "#ffffff, #ffd1dc",
+       "size": 6,
+       "behind": true
+      }
+     ]
+    },
+    {
+     "id": "quote",
+     "layout": "quote",
+     "say": "[Quote]",
+     "media": "",
+     "text": {
+      "quote": "[Quote]",
+      "author": "[Customer]",
+      "stars": "5"
+     },
+     "objects": [
+      {
+       "id": "mark",
+       "type": "text",
+       "x": -32,
+       "y": -34,
+       "text": "“",
+       "size": 70,
+       "color": "accent/25",
+       "behind": true,
+       "arrive": "fade",
+       "by": "all",
+       "stay": "float",
+       "stayMuch": 0.6
+      }
+     ]
+    },
+    {
+     "id": "result",
+     "layout": "words",
+     "say": "And then? [Result].",
+     "media": "",
+     "text": {
+      "title": "[Result]"
+     },
+     "objects": [
+      {
+       "id": "under",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -30,
+         30
+        ],
+        [
+         -10,
+         27
+        ],
+        [
+         12,
+         31
+        ],
+        [
+         30,
+         27
+        ]
+       ],
+       "wide": 1.4,
+       "bend": true,
+       "color": "accent",
+       "arrive": "draw",
+       "arriveAt": 0.6,
+       "arriveLen": 0.8
+      }
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Your turn. [Business].",
+     "media": "",
+     "text": {
+      "title": "Your turn",
+      "button": "Talk to us",
+      "contact": "[Contact]"
+     },
+     "tone": "ink",
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "case",
+  "group": "Build trust",
+  "title": "Case study",
+  "about": "The problem, what you did, and the numbers",
+  "facts": [
+   {
+    "name": "Client",
+    "ask": "Who it was for",
+    "sample": "Harbour Bikes"
+   },
+   {
+    "name": "Problem",
+    "ask": "What was wrong",
+    "sample": "Nobody found their website"
+   },
+   {
+    "name": "Did 1",
+    "ask": "First thing you did",
+    "sample": "Rewrote every page"
+   },
+   {
+    "name": "Did 2",
+    "ask": "Second",
+    "sample": "Filmed short videos"
+   },
+   {
+    "name": "Did 3",
+    "ask": "Third",
+    "sample": "Answered each review"
+   },
+   {
+    "name": "Number 1",
+    "ask": "A result and what it is",
+    "sample": "+64% | more visitors"
+   },
+   {
+    "name": "Number 2",
+    "ask": "Another",
+    "sample": "312 | new enquiries"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "youragency.com"
+   }
+  ],
+  "project": {
+   "brief": "Client: \nProblem: \nDid 1: \nDid 2: \nDid 3: \nNumber 1: \nNumber 2: \nContact: ",
+   "brand": {
+    "background": "#10231d",
+    "text": "#eefaf3",
+    "accent": "#ffb02e",
+    "font": "Archivo Black",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": "grid"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_michael",
+    "speed": 1
+   },
+   "transition": "wipe",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "[Client] had a problem.",
+     "media": "",
+     "text": {
+      "title": "[Client] had a problem",
+      "highlight": "problem"
+     }
+    },
+    {
+     "id": "problem",
+     "layout": "verdict",
+     "say": "[Problem].",
+     "media": "",
+     "text": {
+      "title": "[Problem]",
+      "stamp": "Before"
+     },
+     "tone": "ink"
+    },
+    {
+     "id": "did",
+     "layout": "steps",
+     "say": "So we did three things. [Did 1]. [Did 2]. [Did 3].",
+     "media": "",
+     "text": {
+      "title": "What we did"
+     },
+     "items": [
+      "[Did 1]",
+      "[Did 2]",
+      "[Did 3]"
+     ]
+    },
+    {
+     "id": "numbers",
+     "layout": "numbers",
+     "say": "And this is what happened.",
+     "media": "",
+     "text": {
+      "title": "What happened"
+     },
+     "tone": "accent",
+     "items": [
+      "[Number 1]",
+      "[Number 2]"
+     ],
+     "duration": 4,
+     "objects": [
+      {
+       "id": "bubbles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "bubbles",
+       "amount": 18,
+       "color": "#ffffff/40",
+       "size": 5,
+       "behind": true
+      }
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Want the same?",
+     "media": "",
+     "text": {
+      "title": "Want the same?",
+      "button": "Let us talk",
+      "contact": "[Contact]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "why",
+  "group": "Build trust",
+  "title": "Why us",
+  "about": "Three good reasons, and proof",
+  "facts": [
+   {
+    "name": "Business",
+    "ask": "Your name",
+    "sample": "Harbour Dental"
+   },
+   {
+    "name": "Reason 1",
+    "ask": "A reason to pick you",
+    "sample": "Open until nine"
+   },
+   {
+    "name": "Reason 2",
+    "ask": "Another",
+    "sample": "No waiting room"
+   },
+   {
+    "name": "Reason 3",
+    "ask": "One more",
+    "sample": "You know the price first"
+   },
+   {
+    "name": "Proof",
+    "ask": "A number and what it is",
+    "sample": "1200 | happy patients"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "yourbusiness.com"
+   }
+  ],
+  "project": {
+   "brief": "Business: \nReason 1: \nReason 2: \nReason 3: \nProof: \nContact: ",
+   "brand": {
+    "background": "#e9f7ff",
+    "text": "#06283d",
+    "accent": "#0aa2c0",
+    "font": "Titan One",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "rings"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "rise",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "Why [Business]?",
+     "media": "",
+     "text": {
+      "title": "Why [Business]?",
+      "highlight": "Why"
+     },
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "s1",
+       "type": "shape",
+       "x": -34,
+       "y": -38,
+       "shape": "blob",
+       "w": 26,
+       "color": "#ffffff/25",
+       "behind": true,
+       "stay": "float"
+      },
+      {
+       "id": "s2",
+       "type": "shape",
+       "x": 36,
+       "y": 38,
+       "shape": "blob",
+       "w": 34,
+       "color": "#ffffff/20",
+       "behind": true,
+       "stay": "float",
+       "stayLen": 3.4
+      }
+     ]
+    },
+    {
+     "id": "one",
+     "layout": "idea",
+     "say": "One. [Reason 1].",
+     "media": "",
+     "text": {
+      "title": "[Reason 1]",
+      "icon": "clock"
+     }
+    },
+    {
+     "id": "two",
+     "layout": "idea",
+     "say": "Two. [Reason 2].",
+     "media": "",
+     "text": {
+      "title": "[Reason 2]",
+      "icon": "heart"
+     },
+     "tone": "ink"
+    },
+    {
+     "id": "three",
+     "layout": "idea",
+     "say": "Three. [Reason 3].",
+     "media": "",
+     "text": {
+      "title": "[Reason 3]",
+      "icon": "check"
+     }
+    },
+    {
+     "id": "proof",
+     "layout": "numbers",
+     "say": "Ask the others.",
+     "media": "",
+     "text": {},
+     "tone": "accent",
+     "items": [
+      "[Proof]"
+     ],
+     "duration": 3
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Come and see.",
+     "media": "",
+     "text": {
+      "title": "Come and see",
+      "button": "Book a visit",
+      "contact": "[Contact]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "tips",
+  "group": "Get followers",
+  "title": "Three tips",
+  "about": "Quick, useful, easy to save",
+  "facts": [
+   {
+    "name": "Topic",
+    "ask": "What the tips are about",
+    "sample": "better coffee at home"
+   },
+   {
+    "name": "Tip 1",
+    "ask": "The first tip",
+    "sample": "Grind it just before"
+   },
+   {
+    "name": "Tip 2",
+    "ask": "The second",
+    "sample": "Use water off the boil"
+   },
+   {
+    "name": "Tip 3",
+    "ask": "The best one",
+    "sample": "Weigh your beans"
+   },
+   {
+    "name": "Page",
+    "ask": "Your name on social media",
+    "sample": "@yourcafe"
+   }
+  ],
+  "project": {
+   "brief": "Topic: \nTip 1: \nTip 2: \nTip 3: \nPage: ",
+   "brand": {
+    "background": "#ff5d3b",
+    "text": "#1b0f0a",
+    "accent": "#ffe14d",
+    "font": "Anton",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_fenrir",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "Three tips for [Topic].",
+     "media": "",
+     "text": {
+      "title": "3 tips for [Topic]",
+      "highlight": "3 tips"
+     },
+     "objects": [
+      {
+       "id": "sun",
+       "type": "shape",
+       "x": 0,
+       "y": 0,
+       "shape": "burst",
+       "w": 120,
+       "color": "#ff7a52",
+       "sides": 26,
+       "stay": "spin",
+       "stayLen": 30,
+       "behind": true
+      }
+     ]
+    },
+    {
+     "id": "one",
+     "layout": "words",
+     "say": "One. [Tip 1].",
+     "media": "",
+     "text": {
+      "title": "[Tip 1]"
+     },
+     "tone": "ink",
+     "objects": [
+      {
+       "id": "number",
+       "type": "text",
+       "x": 0,
+       "y": -33,
+       "text": "1",
+       "size": 46,
+       "color": "none",
+       "outline": [
+        {
+         "color": "accent",
+         "wide": 0.6
+        }
+       ],
+       "arrive": "zoom",
+       "by": "all",
+       "stay": "float",
+       "stayMuch": 0.5
+      }
+     ]
+    },
+    {
+     "id": "two",
+     "layout": "words",
+     "say": "Two. [Tip 2].",
+     "media": "",
+     "text": {
+      "title": "[Tip 2]"
+     },
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "number",
+       "type": "text",
+       "x": 0,
+       "y": -33,
+       "text": "2",
+       "size": 46,
+       "color": "none",
+       "outline": [
+        {
+         "color": "text",
+         "wide": 0.6
+        }
+       ],
+       "arrive": "zoom",
+       "by": "all",
+       "stay": "float",
+       "stayMuch": 0.5
+      }
+     ]
+    },
+    {
+     "id": "three",
+     "layout": "words",
+     "say": "And three. [Tip 3].",
+     "media": "",
+     "text": {
+      "title": "[Tip 3]"
+     },
+     "tone": "ink",
+     "objects": [
+      {
+       "id": "number",
+       "type": "text",
+       "x": 0,
+       "y": -33,
+       "text": "3",
+       "size": 46,
+       "color": "none",
+       "outline": [
+        {
+         "color": "accent",
+         "wide": 0.6
+        }
+       ],
+       "arrive": "zoom",
+       "by": "all",
+       "stay": "float",
+       "stayMuch": 0.5
+      },
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 18,
+       "color": "accent, #ffffff",
+       "size": 4,
+       "behind": true
+      }
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Save this, and follow for more.",
+     "media": "",
+     "text": {
+      "title": "Save this for later",
+      "button": "Follow for more",
+      "contact": "[Page]"
+     },
+     "duration": 2.8,
+     "objects": [
+      {
+       "id": "heart",
+       "type": "icon",
+       "x": 0,
+       "y": -32,
+       "shape": "heart",
+       "w": 20,
+       "color": "#1b0f0a",
+       "arrive": "draw",
+       "arriveLen": 0.8,
+       "stay": "beat"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "mistakes",
+  "group": "Get followers",
+  "title": "Common mistakes",
+  "about": "What people get wrong, and what to do instead",
+  "facts": [
+   {
+    "name": "Topic",
+    "ask": "What it is about",
+    "sample": "house plants"
+   },
+   {
+    "name": "Mistake 1",
+    "ask": "Something people do wrong",
+    "sample": "Watering every day"
+   },
+   {
+    "name": "Fix 1",
+    "ask": "What to do instead",
+    "sample": "Wait until the soil is dry"
+   },
+   {
+    "name": "Mistake 2",
+    "ask": "Another mistake",
+    "sample": "Hiding them in a dark corner"
+   },
+   {
+    "name": "Fix 2",
+    "ask": "What to do instead",
+    "sample": "Put them near a window"
+   },
+   {
+    "name": "Mistake 3",
+    "ask": "One more",
+    "sample": "Throwing out a bare plant"
+   },
+   {
+    "name": "Fix 3",
+    "ask": "What to do instead",
+    "sample": "Cut it back and wait"
+   },
+   {
+    "name": "Page",
+    "ask": "Your name on social media",
+    "sample": "@yourshop"
+   }
+  ],
+  "project": {
+   "brief": "Topic: \nMistake 1: \nFix 1: \nMistake 2: \nFix 2: \nMistake 3: \nFix 3: \nPage: ",
+   "brand": {
+    "background": "#fdf3d8",
+    "text": "#222018",
+    "accent": "#d62f2f",
+    "font": "Permanent Marker",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "stripes"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_bella",
+    "speed": 1
+   },
+   "transition": "cut",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "Three mistakes with [Topic].",
+     "media": "",
+     "text": {
+      "title": "3 mistakes with [Topic]",
+      "highlight": "3 mistakes"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "one",
+     "layout": "verdict",
+     "say": "[Mistake 1]. [Fix 1].",
+     "media": "",
+     "text": {
+      "title": "[Mistake 1]",
+      "stamp": "Wrong",
+      "subtitle": "[Fix 1]"
+     },
+     "data": {
+      "answer": "no"
+     }
+    },
+    {
+     "id": "two",
+     "layout": "verdict",
+     "say": "[Mistake 2]. [Fix 2].",
+     "media": "",
+     "text": {
+      "title": "[Mistake 2]",
+      "stamp": "Wrong",
+      "subtitle": "[Fix 2]"
+     },
+     "data": {
+      "answer": "no"
+     }
+    },
+    {
+     "id": "three",
+     "layout": "verdict",
+     "say": "[Mistake 3]. [Fix 3].",
+     "media": "",
+     "text": {
+      "title": "[Mistake 3]",
+      "stamp": "Wrong",
+      "subtitle": "[Fix 3]"
+     },
+     "data": {
+      "answer": "no"
+     }
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Which one was you? Follow for more.",
+     "media": "",
+     "text": {
+      "title": "Which one was you?",
+      "button": "Follow for more",
+      "contact": "[Page]"
+     },
+     "tone": "ink",
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "answer",
+  "group": "Get followers",
+  "title": "Question and answer",
+  "about": "A question people really ask, answered fast",
+  "facts": [
+   {
+    "name": "Question",
+    "ask": "The question",
+    "sample": "Do I need a permit for a shed?"
+   },
+   {
+    "name": "Answer",
+    "ask": "The short answer",
+    "sample": "Usually not"
+   },
+   {
+    "name": "Because",
+    "ask": "Why",
+    "sample": "Small ones are exempt"
+   },
+   {
+    "name": "Example",
+    "ask": "An example",
+    "sample": "Under 10 m² and not near the road"
+   },
+   {
+    "name": "Page",
+    "ask": "Your name on social media",
+    "sample": "@yourcompany"
+   }
+  ],
+  "project": {
+   "brief": "Question: \nAnswer: \nBecause: \nExample: \nPage: ",
+   "brand": {
+    "background": "#dff5e1",
+    "text": "#0e2a1a",
+    "accent": "#1fab54",
+    "font": "Poppins",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_michael",
+    "speed": 1
+   },
+   "transition": "rise",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "question",
+     "layout": "media",
+     "say": "[Question]",
+     "media": "",
+     "text": {
+      "title": ""
+     },
+     "objects": [
+      {
+       "id": "bubble",
+       "type": "shape",
+       "x": 0,
+       "y": -8,
+       "shape": "bubble",
+       "w": 86,
+       "color": "#ffffff",
+       "h": 58,
+       "corner": 7,
+       "arrive": "pop",
+       "shadow": 0.3
+      },
+      {
+       "id": "ask",
+       "type": "text",
+       "x": 0,
+       "y": -11,
+       "text": "[Question]",
+       "size": 8.4,
+       "w": 72,
+       "color": "#0e2a1a",
+       "arrive": "rise",
+       "arriveAt": 0.25
+      },
+      {
+       "id": "who",
+       "type": "icon",
+       "x": -30,
+       "y": 24,
+       "shape": "user",
+       "w": 16,
+       "color": "accent",
+       "arrive": "draw",
+       "arriveAt": 0.4,
+       "arriveLen": 0.7
+      }
+     ]
+    },
+    {
+     "id": "answer",
+     "layout": "words",
+     "say": "[Answer].",
+     "media": "",
+     "text": {
+      "title": "[Answer]"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "because",
+     "layout": "idea",
+     "say": "[Because].",
+     "media": "",
+     "text": {
+      "title": "[Because]",
+      "icon": "bulb"
+     }
+    },
+    {
+     "id": "example",
+     "layout": "words",
+     "say": "For example: [Example].",
+     "media": "",
+     "text": {
+      "title": "[Example]",
+      "subtitle": "For example"
+     },
+     "tone": "ink"
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Ask me the next one.",
+     "media": "",
+     "text": {
+      "title": "Ask me the next one",
+      "button": "Write a comment",
+      "contact": "[Page]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "tour",
+  "group": "Local business",
+  "title": "Property tour",
+  "about": "Walk through a home in twenty seconds",
+  "facts": [
+   {
+    "name": "Headline",
+    "ask": "What it is, in a few words",
+    "sample": "Bright flat by the park"
+   },
+   {
+    "name": "Room 1",
+    "ask": "The best room",
+    "sample": "Living room with oak floor"
+   },
+   {
+    "name": "Room 2",
+    "ask": "Another",
+    "sample": "A corner for your plants"
+   },
+   {
+    "name": "Room 3",
+    "ask": "One more",
+    "sample": "New kitchen"
+   },
+   {
+    "name": "Fact 1",
+    "ask": "A number and what it is",
+    "sample": "84 | square metres"
+   },
+   {
+    "name": "Fact 2",
+    "ask": "Another",
+    "sample": "3 | rooms"
+   },
+   {
+    "name": "Price",
+    "ask": "What it costs",
+    "sample": "$1,850 a month"
+   },
+   {
+    "name": "Address",
+    "ask": "Street or area",
+    "sample": "Park Street 8"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "youragency.com"
+   }
+  ],
+  "project": {
+   "brief": "Headline: \nRoom 1: \nRoom 2: \nRoom 3: \nFact 1: \nFact 2: \nPrice: \nAddress: \nContact: ",
+   "brand": {
+    "background": "#f4efe8",
+    "text": "#20262b",
+    "accent": "#b0793a",
+    "font": "Instrument Serif",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "bf_emma",
+    "speed": 1
+   },
+   "transition": "fade",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "[Headline].",
+     "media": "",
+     "text": {
+      "title": "[Headline]",
+      "subtitle": "[Address]"
+     }
+    },
+    {
+     "id": "one",
+     "layout": "media",
+     "say": "[Room 1].",
+     "media": "",
+     "text": {
+      "title": "[Room 1]"
+     }
+    },
+    {
+     "id": "two",
+     "layout": "media",
+     "say": "[Room 2].",
+     "media": "",
+     "text": {
+      "title": "[Room 2]"
+     }
+    },
+    {
+     "id": "three",
+     "layout": "media",
+     "say": "[Room 3].",
+     "media": "",
+     "text": {
+      "title": "[Room 3]"
+     }
+    },
+    {
+     "id": "numbers",
+     "layout": "numbers",
+     "say": "All of it for [Price].",
+     "media": "",
+     "text": {
+      "title": "[Price]"
+     },
+     "items": [
+      "[Fact 1]",
+      "[Fact 2]"
+     ],
+     "duration": 3.6
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Come and have a look.",
+     "media": "",
+     "text": {
+      "title": "Come and have a look",
+      "button": "Book a viewing",
+      "contact": "[Contact]"
+     },
+     "tone": "ink",
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "event",
+  "group": "Local business",
+  "title": "Event invite",
+  "about": "What, when, where, and why to come",
+  "facts": [
+   {
+    "name": "Event",
+    "ask": "Its name",
+    "sample": "Night Market"
+   },
+   {
+    "name": "Date",
+    "ask": "When",
+    "sample": "Friday 20:00"
+   },
+   {
+    "name": "Act 1",
+    "ask": "Something to look forward to",
+    "sample": "Live music"
+   },
+   {
+    "name": "Act 2",
+    "ask": "Another",
+    "sample": "Street food"
+   },
+   {
+    "name": "Act 3",
+    "ask": "One more",
+    "sample": "Open until late"
+   },
+   {
+    "name": "Place",
+    "ask": "Where",
+    "sample": "Old harbour hall"
+   },
+   {
+    "name": "Address",
+    "ask": "Street and number",
+    "sample": "12 Harbour Street"
+   },
+   {
+    "name": "Tickets",
+    "ask": "What it costs",
+    "sample": "Free entry"
+   }
+  ],
+  "project": {
+   "brief": "Event: \nDate: \nAct 1: \nAct 2: \nAct 3: \nPlace: \nAddress: \nTickets: ",
+   "brand": {
+    "background": "#12061f",
+    "text": "#fff2fb",
+    "accent": "#ff3fa4",
+    "font": "Monoton",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "rays"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_fenrir",
+    "speed": 1
+   },
+   "transition": "zoom",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "[Event]. [Date].",
+     "media": "",
+     "text": {
+      "title": "[Event]",
+      "subtitle": "[Date]"
+     },
+     "fx": {
+      "text.title": {
+       "color": "#ffe6f6",
+       "outline": [
+        {
+         "color": "#ff3fa4",
+         "wide": 0.25
+        }
+       ],
+       "glow": 0.7,
+       "glowColor": "#ff3fa4"
+      }
+     }
+    },
+    {
+     "id": "acts",
+     "layout": "steps",
+     "say": "[Act 1]. [Act 2]. [Act 3].",
+     "media": "",
+     "text": {
+      "title": "Tonight"
+     },
+     "items": [
+      "[Act 1] | | star",
+      "[Act 2] | | cup",
+      "[Act 3] | | clock"
+     ],
+     "fx": {
+      "text.title": {
+       "font": "Poppins"
+      }
+     }
+    },
+    {
+     "id": "free",
+     "layout": "words",
+     "say": "[Tickets].",
+     "media": "",
+     "text": {
+      "title": "[Tickets]"
+     },
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "font": "Archivo Black"
+      }
+     },
+     "objects": [
+      {
+       "id": "confetti",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "confetti",
+       "amount": 60,
+       "color": "#ffffff, #ffe14d, #12061f",
+       "size": 4
+      }
+     ]
+    },
+    {
+     "id": "place",
+     "layout": "place",
+     "say": "See you at [Place].",
+     "media": "",
+     "text": {
+      "title": "[Place]",
+      "address": "[Address]",
+      "hours": "[Date]"
+     },
+     "fx": {
+      "text.title": {
+       "font": "Poppins"
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "opening",
+  "group": "Local business",
+  "title": "Opening day",
+  "about": "We are open, and here is a reason to come",
+  "facts": [
+   {
+    "name": "Business",
+    "ask": "Its name",
+    "sample": "Corner Coffee"
+   },
+   {
+    "name": "Date",
+    "ask": "The day it opens",
+    "sample": "Saturday"
+   },
+   {
+    "name": "Offer",
+    "ask": "A treat for the first guests",
+    "sample": "Your first cup is free"
+   },
+   {
+    "name": "Address",
+    "ask": "Street and number",
+    "sample": "4 Mill Lane"
+   },
+   {
+    "name": "Hours",
+    "ask": "When it is open",
+    "sample": "Every day, 7 to 18"
+   }
+  ],
+  "project": {
+   "brief": "Business: \nDate: \nOffer: \nAddress: \nHours: ",
+   "brand": {
+    "background": "#3b1f14",
+    "text": "#fff4e4",
+    "accent": "#ffb347",
+    "font": "Pacifico",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_bella",
+    "speed": 1
+   },
+   "transition": "rise",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "[Business] opens on [Date]!",
+     "media": "",
+     "text": {
+      "title": "[Business]",
+      "subtitle": "Opens [Date]"
+     },
+     "objects": [
+      {
+       "id": "confetti",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "confetti",
+       "amount": 70,
+       "color": "accent, #ffffff, #ff6f59, #6fd3c7",
+       "size": 4
+      }
+     ]
+    },
+    {
+     "id": "open",
+     "layout": "words",
+     "say": "We are open!",
+     "media": "",
+     "text": {
+      "title": "We are open!"
+     },
+     "tone": "accent",
+     "fx": {
+      "text.title": {
+       "stay": "wave",
+       "stayMuch": 0.6
+      }
+     }
+    },
+    {
+     "id": "offer",
+     "layout": "title",
+     "say": "On the first day: [Offer].",
+     "media": "",
+     "text": {
+      "title": "[Offer]",
+      "subtitle": "On the first day"
+     }
+    },
+    {
+     "id": "place",
+     "layout": "place",
+     "say": "Find us at [Address].",
+     "media": "",
+     "text": {
+      "title": "[Business]",
+      "address": "[Address]",
+      "hours": "[Hours]"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "id": "service",
+  "group": "Agency",
+  "title": "Service explainer",
+  "about": "What you do, for whom, and what it costs",
+  "facts": [
+   {
+    "name": "Service",
+    "ask": "What you offer",
+    "sample": "Short videos, every week"
+   },
+   {
+    "name": "Problem",
+    "ask": "Who needs it",
+    "sample": "No time to post?"
+   },
+   {
+    "name": "Get 1",
+    "ask": "What they get",
+    "sample": "Eight videos a month"
+   },
+   {
+    "name": "Get 2",
+    "ask": "Another",
+    "sample": "Scripts and captions"
+   },
+   {
+    "name": "Get 3",
+    "ask": "One more",
+    "sample": "Posted for you"
+   },
+   {
+    "name": "Price",
+    "ask": "What it costs",
+    "sample": "From $490"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "youragency.com"
+   }
+  ],
+  "project": {
+   "brief": "Service: \nProblem: \nGet 1: \nGet 2: \nGet 3: \nPrice: \nContact: ",
+   "brand": {
+    "background": "#16123a",
+    "text": "#f6f4ff",
+    "accent": "#ffcf3f",
+    "font": "Archivo Black",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "blobs"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "problem",
+     "layout": "words",
+     "say": "[Problem]",
+     "media": "",
+     "text": {
+      "title": "[Problem]"
+     }
+    },
+    {
+     "id": "service",
+     "layout": "idea",
+     "say": "We make that easy. [Service].",
+     "media": "",
+     "text": {
+      "title": "[Service]",
+      "icon": "calendar"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "get",
+     "layout": "list",
+     "say": "You get [Get 1], [Get 2], and [Get 3].",
+     "media": "",
+     "text": {
+      "title": "What you get"
+     },
+     "items": [
+      "[Get 1]",
+      "[Get 2]",
+      "[Get 3]"
+     ]
+    },
+    {
+     "id": "price",
+     "layout": "offer",
+     "say": "[Price].",
+     "media": "",
+     "text": {
+      "title": "All of it",
+      "price": "[Price]"
+     },
+     "duration": 3
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Shall we talk?",
+     "media": "",
+     "text": {
+      "title": "Shall we talk?",
+      "button": "Book a call",
+      "contact": "[Contact]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "hiring",
+  "group": "Agency",
+  "title": "We are hiring",
+  "about": "A job ad people watch to the end",
+  "facts": [
+   {
+    "name": "Role",
+    "ask": "Who you look for",
+    "sample": "Video editor"
+   },
+   {
+    "name": "Company",
+    "ask": "Your name",
+    "sample": "Your studio"
+   },
+   {
+    "name": "Perk 1",
+    "ask": "A reason to join",
+    "sample": "Four-day week"
+   },
+   {
+    "name": "Perk 2",
+    "ask": "Another",
+    "sample": "Work from anywhere"
+   },
+   {
+    "name": "Perk 3",
+    "ask": "One more",
+    "sample": "Your own projects"
+   },
+   {
+    "name": "Place",
+    "ask": "Where",
+    "sample": "Remote or Lisbon"
+   },
+   {
+    "name": "Contact",
+    "ask": "Where to apply",
+    "sample": "yourstudio.com/jobs"
+   }
+  ],
+  "project": {
+   "brief": "Role: \nCompany: \nPerk 1: \nPerk 2: \nPerk 3: \nPlace: \nContact: ",
+   "brand": {
+    "background": "#ffe600",
+    "text": "#111111",
+    "accent": "#ff3b1f",
+    "font": "Anton",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "stripes"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_michael",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "rows",
+     "say": "We are hiring!",
+     "media": "",
+     "text": {
+      "title": "Join us",
+      "subtitle": "[Company]",
+      "rows": "We are hiring"
+     },
+     "duration": 2.6
+    },
+    {
+     "id": "role",
+     "layout": "words",
+     "say": "We look for a [Role].",
+     "media": "",
+     "text": {
+      "title": "[Role] wanted",
+      "highlight": "wanted"
+     },
+     "tone": "ink"
+    },
+    {
+     "id": "perks",
+     "layout": "steps",
+     "say": "[Perk 1]. [Perk 2]. [Perk 3].",
+     "media": "",
+     "text": {
+      "title": "What you get"
+     },
+     "items": [
+      "[Perk 1] | | calendar",
+      "[Perk 2] | | globe",
+      "[Perk 3] | | heart"
+     ]
+    },
+    {
+     "id": "place",
+     "layout": "words",
+     "say": "[Place].",
+     "media": "",
+     "text": {
+      "title": "[Place]"
+     },
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "pin",
+       "type": "icon",
+       "x": 0,
+       "y": -34,
+       "shape": "pin",
+       "w": 20,
+       "color": "#ffffff",
+       "arrive": "bounce",
+       "stay": "float"
+      }
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Is it you? Apply today.",
+     "media": "",
+     "text": {
+      "title": "Is it you?",
+      "button": "Apply today",
+      "contact": "[Contact]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "news",
+  "group": "Agency",
+  "title": "Announcement",
+  "about": "One piece of news for clients, said clearly",
+  "facts": [
+   {
+    "name": "News",
+    "ask": "The news, in a few words",
+    "sample": "We moved to a bigger studio"
+   },
+   {
+    "name": "Detail",
+    "ask": "What it means for them",
+    "sample": "Same team, twice the space"
+   },
+   {
+    "name": "Date",
+    "ask": "From when",
+    "sample": "1 June"
+   },
+   {
+    "name": "Change 1",
+    "ask": "What is new",
+    "sample": "Two film sets"
+   },
+   {
+    "name": "Change 2",
+    "ask": "What else",
+    "sample": "Parking at the door"
+   },
+   {
+    "name": "Agency",
+    "ask": "Your name",
+    "sample": "Your agency"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "youragency.com"
+   }
+  ],
+  "project": {
+   "brief": "News: \nDetail: \nDate: \nChange 1: \nChange 2: \nAgency: \nContact: ",
+   "brand": {
+    "background": "#f6f2e8",
+    "text": "#1a1a1a",
+    "accent": "#1f4bd8",
+    "font": "Abril Fatface",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "bf_emma",
+    "speed": 1
+   },
+   "transition": "wipe",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "media",
+     "say": "News from [Agency].",
+     "media": "",
+     "text": {
+      "title": ""
+     },
+     "duration": 3,
+     "objects": [
+      {
+       "id": "paper",
+       "type": "shape",
+       "x": 0,
+       "y": -2,
+       "shape": "box",
+       "w": 84,
+       "color": "#ffffff",
+       "h": 100,
+       "turn": -3,
+       "arrive": "spin",
+       "shadow": 0.5
+      },
+      {
+       "id": "top",
+       "type": "text",
+       "x": 0,
+       "y": -22,
+       "text": "[Agency]",
+       "size": 4.6,
+       "face": "bold",
+       "color": "#1a1a1a",
+       "turn": -3,
+       "arrive": "fade",
+       "arriveAt": 0.4
+      },
+      {
+       "id": "rule",
+       "type": "line",
+       "x": 0,
+       "y": 0,
+       "points": [
+        [
+         -34,
+         -18
+        ],
+        [
+         34,
+         -20
+        ]
+       ],
+       "wide": 0.5,
+       "color": "#1a1a1a",
+       "arrive": "draw",
+       "arriveAt": 0.4
+      },
+      {
+       "id": "news",
+       "type": "text",
+       "x": 0,
+       "y": -7,
+       "text": "News",
+       "size": 27,
+       "color": "#1a1a1a",
+       "turn": -3,
+       "arrive": "pop",
+       "by": "letters",
+       "arriveAt": 0.5
+      },
+      {
+       "id": "stamp",
+       "type": "shape",
+       "x": 24,
+       "y": 15,
+       "shape": "burst",
+       "w": 26,
+       "color": "accent",
+       "arrive": "zoom",
+       "arriveAt": 0.9,
+       "stay": "spin",
+       "stayLen": 20
+      },
+      {
+       "id": "day",
+       "type": "text",
+       "x": 24,
+       "y": 15,
+       "text": "[Date]",
+       "size": 4.6,
+       "face": "bold",
+       "w": 20,
+       "color": "#ffffff",
+       "turn": 10,
+       "arrive": "zoom",
+       "by": "all",
+       "arriveAt": 1.0
+      }
+     ]
+    },
+    {
+     "id": "news",
+     "layout": "words",
+     "say": "[News].",
+     "media": "",
+     "text": {
+      "title": "[News]"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "detail",
+     "layout": "list",
+     "say": "[Detail]. [Change 1], and [Change 2].",
+     "media": "",
+     "text": {
+      "title": "[Detail]"
+     },
+     "items": [
+      "[Change 1]",
+      "[Change 2]"
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "From [Date]. Come and see us.",
+     "media": "",
+     "text": {
+      "title": "From [Date]",
+      "button": "Come and see us",
+      "contact": "[Contact]"
+     },
+     "tone": "ink",
+     "duration": 3
+    }
+   ]
+  }
+ },
+ {
+  "id": "howto",
+  "group": "Explain",
+  "title": "How to, in three steps",
+  "about": "Show how something is done, one step at a time",
+  "facts": [
+   {
+    "name": "Task",
+    "ask": "What they will be able to do",
+    "sample": "repot a plant"
+   },
+   {
+    "name": "Step 1",
+    "ask": "The first step",
+    "sample": "Loosen the old soil"
+   },
+   {
+    "name": "Step 2",
+    "ask": "The second",
+    "sample": "Set it in a wider pot"
+   },
+   {
+    "name": "Step 3",
+    "ask": "The last",
+    "sample": "Water it once, then wait"
+   },
+   {
+    "name": "Result",
+    "ask": "What they have then",
+    "sample": "Happy for two more years"
+   },
+   {
+    "name": "Page",
+    "ask": "Your name on social media",
+    "sample": "@yourshop"
+   }
+  ],
+  "project": {
+   "brief": "Task: \nStep 1: \nStep 2: \nStep 3: \nResult: \nPage: ",
+   "brand": {
+    "background": "#fff8e7",
+    "text": "#23312a",
+    "accent": "#2f8f5b",
+    "font": "Caveat Brush",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "title",
+     "say": "How to [Task].",
+     "media": "",
+     "text": {
+      "title": "How to [Task]",
+      "subtitle": "In three steps"
+     }
+    },
+    {
+     "id": "one",
+     "layout": "words",
+     "say": "First: [Step 1].",
+     "media": "",
+     "text": {
+      "title": "[Step 1]"
+     },
+     "objects": [
+      {
+       "id": "number",
+       "type": "text",
+       "x": 0,
+       "y": -33,
+       "text": "1",
+       "size": 46,
+       "color": "none",
+       "outline": [
+        {
+         "color": "accent",
+         "wide": 0.6
+        }
+       ],
+       "arrive": "zoom",
+       "by": "all",
+       "stay": "float",
+       "stayMuch": 0.5
+      }
+     ]
+    },
+    {
+     "id": "two",
+     "layout": "words",
+     "say": "Then: [Step 2].",
+     "media": "",
+     "text": {
+      "title": "[Step 2]"
+     },
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "number",
+       "type": "text",
+       "x": 0,
+       "y": -33,
+       "text": "2",
+       "size": 46,
+       "color": "none",
+       "outline": [
+        {
+         "color": "text",
+         "wide": 0.6
+        }
+       ],
+       "arrive": "zoom",
+       "by": "all",
+       "stay": "float",
+       "stayMuch": 0.5
+      }
+     ]
+    },
+    {
+     "id": "three",
+     "layout": "words",
+     "say": "And last: [Step 3].",
+     "media": "",
+     "text": {
+      "title": "[Step 3]"
+     },
+     "objects": [
+      {
+       "id": "number",
+       "type": "text",
+       "x": 0,
+       "y": -33,
+       "text": "3",
+       "size": 46,
+       "color": "none",
+       "outline": [
+        {
+         "color": "accent",
+         "wide": 0.6
+        }
+       ],
+       "arrive": "zoom",
+       "by": "all",
+       "stay": "float",
+       "stayMuch": 0.5
+      }
+     ]
+    },
+    {
+     "id": "result",
+     "layout": "idea",
+     "say": "That is it. [Result].",
+     "media": "",
+     "text": {
+      "title": "[Result]",
+      "icon": "check"
+     },
+     "tone": "ink",
+     "objects": [
+      {
+       "id": "confetti",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "confetti",
+       "amount": 40,
+       "color": "accent, #ffd05a, #ffffff",
+       "size": 4
+      }
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Save this for later.",
+     "media": "",
+     "text": {
+      "title": "Save this for later",
+      "button": "Follow for more",
+      "contact": "[Page]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "walkthrough",
+  "group": "Explain",
+  "title": "App walkthrough",
+  "about": "Show your app or website and what it does",
+  "facts": [
+   {
+    "name": "App",
+    "ask": "Its name",
+    "sample": "Tablebook"
+   },
+   {
+    "name": "Promise",
+    "ask": "What it does for them",
+    "sample": "A table in ten seconds"
+   },
+   {
+    "name": "Address",
+    "ask": "The web address",
+    "sample": "tablebook.com"
+   },
+   {
+    "name": "Row 1",
+    "ask": "Something on the screen and a detail",
+    "sample": "Tonight, 19:30 | 2 seats"
+   },
+   {
+    "name": "Row 2",
+    "ask": "Another",
+    "sample": "Window table | Free"
+   },
+   {
+    "name": "Row 3",
+    "ask": "One more",
+    "sample": "Reminder | On"
+   },
+   {
+    "name": "Button",
+    "ask": "The button on the screen",
+    "sample": "Book it"
+   },
+   {
+    "name": "Point 1",
+    "ask": "A thing it does well",
+    "sample": "No phone calls"
+   },
+   {
+    "name": "Point 2",
+    "ask": "Another",
+    "sample": "Change it any time"
+   }
+  ],
+  "project": {
+   "brief": "App: \nPromise: \nAddress: \nRow 1: \nRow 2: \nRow 3: \nButton: \nPoint 1: \nPoint 2: ",
+   "brand": {
+    "background": "#0e1b3d",
+    "text": "#eef3ff",
+    "accent": "#4d8dff",
+    "font": "Poppins",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "grid"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "[Promise]. This is [App].",
+     "media": "",
+     "text": {
+      "title": "[Promise]",
+      "subtitle": "[App]"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "web",
+     "layout": "browser",
+     "say": "Open [App] on the web.",
+     "media": "",
+     "text": {
+      "title": "On your computer",
+      "address": "[Address]",
+      "screen": "[App]",
+      "button": "[Button]"
+     },
+     "items": [
+      "[Row 1] | calendar",
+      "[Row 2] | check",
+      "[Row 3] | bell"
+     ],
+     "duration": 4
+    },
+    {
+     "id": "phone",
+     "layout": "phone",
+     "say": "Or on your phone.",
+     "media": "",
+     "text": {
+      "title": "On your phone",
+      "screen": "[App]",
+      "button": "[Button]"
+     },
+     "items": [
+      "[Row 1] | calendar",
+      "[Row 2] | check",
+      "[Row 3] | bell"
+     ],
+     "duration": 4
+    },
+    {
+     "id": "points",
+     "layout": "list",
+     "say": "[Point 1]. [Point 2].",
+     "media": "",
+     "text": {
+      "title": "Why people stay"
+     },
+     "items": [
+      "[Point 1]",
+      "[Point 2]"
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Try it now.",
+     "media": "",
+     "text": {
+      "title": "Try it now",
+      "button": "[Button]",
+      "contact": "[Address]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "whatis",
+  "group": "Explain",
+  "title": "What is it?",
+  "about": "A hard word made easy in twenty seconds",
+  "facts": [
+   {
+    "name": "Term",
+    "ask": "The word to explain",
+    "sample": "compound interest"
+   },
+   {
+    "name": "Plain",
+    "ask": "What it means, in plain words",
+    "sample": "Your interest earns interest"
+   },
+   {
+    "name": "Like",
+    "ask": "What it is like",
+    "sample": "A snowball rolling downhill"
+   },
+   {
+    "name": "Start",
+    "ask": "A starting number and what it is",
+    "sample": "$100 | in year one"
+   },
+   {
+    "name": "End",
+    "ask": "A later number and what it is",
+    "sample": "$673 | in year twenty"
+   },
+   {
+    "name": "So",
+    "ask": "Why it matters to them",
+    "sample": "Start early, even small"
+   },
+   {
+    "name": "Page",
+    "ask": "Your name on social media",
+    "sample": "@yourbank"
+   }
+  ],
+  "project": {
+   "brief": "Term: \nPlain: \nLike: \nStart: \nEnd: \nSo: \nPage: ",
+   "brand": {
+    "background": "#ffe8d6",
+    "text": "#2a1a3e",
+    "accent": "#7b2cbf",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "dots"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_michael",
+    "speed": 1
+   },
+   "transition": "rise",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "What is [Term]?",
+     "media": "",
+     "text": {
+      "title": "What is [Term]?",
+      "highlight": "What is"
+     },
+     "tone": "accent",
+     "objects": [
+      {
+       "id": "q",
+       "type": "text",
+       "x": 30,
+       "y": 32,
+       "text": "?",
+       "size": 60,
+       "color": "#ffffff/22",
+       "turn": 14,
+       "behind": true,
+       "stay": "swing"
+      }
+     ]
+    },
+    {
+     "id": "plain",
+     "layout": "words",
+     "say": "In plain words: [Plain].",
+     "media": "",
+     "text": {
+      "title": "[Plain]",
+      "subtitle": "In plain words"
+     }
+    },
+    {
+     "id": "like",
+     "layout": "idea",
+     "say": "It is like this: [Like].",
+     "media": "",
+     "text": {
+      "title": "[Like]",
+      "icon": "chart"
+     },
+     "tone": "ink",
+     "objects": [
+      {
+       "id": "ball",
+       "type": "shape",
+       "x": -34,
+       "y": -40,
+       "shape": "circle",
+       "w": 8,
+       "color": "#ffffff",
+       "move": [
+        {
+         "at": 0,
+         "x": 0,
+         "y": 0,
+         "s": 0.6
+        },
+        {
+         "at": 2.6,
+         "x": 66,
+         "y": 78,
+         "s": 3
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "numbers",
+     "layout": "numbers",
+     "say": "Look at the numbers.",
+     "media": "",
+     "text": {
+      "title": "For example"
+     },
+     "items": [
+      "[Start]",
+      "[End]"
+     ],
+     "duration": 3.6
+    },
+    {
+     "id": "so",
+     "layout": "words",
+     "say": "So: [So].",
+     "media": "",
+     "text": {
+      "title": "[So]"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "More like this every week.",
+     "media": "",
+     "text": {
+      "title": "More like this",
+      "button": "Follow for more",
+      "contact": "[Page]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "figures",
+  "group": "Explain",
+  "title": "The numbers",
+  "about": "A few figures that tell a story",
+  "facts": [
+   {
+    "name": "Topic",
+    "ask": "What the numbers are about",
+    "sample": "Cycling in our city"
+   },
+   {
+    "name": "Number 1",
+    "ask": "A figure and what it is",
+    "sample": "42% | ride every week"
+   },
+   {
+    "name": "Number 2",
+    "ask": "Another",
+    "sample": "3 | new bridges"
+   },
+   {
+    "name": "Measure",
+    "ask": "What the bars count",
+    "sample": "Riders a day"
+   },
+   {
+    "name": "Bar 1",
+    "ask": "A name and its number",
+    "sample": "2021 | 8200"
+   },
+   {
+    "name": "Bar 2",
+    "ask": "Second",
+    "sample": "2022 | 9900"
+   },
+   {
+    "name": "Bar 3",
+    "ask": "Third",
+    "sample": "2023 | 12100"
+   },
+   {
+    "name": "Bar 4",
+    "ask": "The one that counts",
+    "sample": "2024 | 15400"
+   },
+   {
+    "name": "Meaning",
+    "ask": "What it means",
+    "sample": "Nearly twice as many"
+   },
+   {
+    "name": "Source",
+    "ask": "Where the numbers are from",
+    "sample": "City traffic count"
+   }
+  ],
+  "project": {
+   "brief": "Topic: \nNumber 1: \nNumber 2: \nMeasure: \nBar 1: \nBar 2: \nBar 3: \nBar 4: \nMeaning: \nSource: ",
+   "brand": {
+    "background": "#06302b",
+    "text": "#eafff6",
+    "accent": "#c6ff3d",
+    "font": "Space Mono",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "bf_emma",
+    "speed": 1
+   },
+   "transition": "wipe",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "[Topic], in numbers.",
+     "media": "",
+     "text": {
+      "title": "[Topic]",
+      "subtitle": "In numbers"
+     },
+     "objects": [
+      {
+       "id": "bubbles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "bubbles",
+       "amount": 24,
+       "color": "accent/35",
+       "size": 6,
+       "behind": true
+      }
+     ]
+    },
+    {
+     "id": "numbers",
+     "layout": "numbers",
+     "say": "Look at this.",
+     "media": "",
+     "text": {
+      "title": "Today"
+     },
+     "items": [
+      "[Number 1]",
+      "[Number 2]"
+     ],
+     "duration": 4
+    },
+    {
+     "id": "chart",
+     "layout": "chart",
+     "say": "[Measure].",
+     "media": "",
+     "text": {
+      "title": "[Measure]",
+      "subtitle": "[Source]"
+     },
+     "items": [
+      "[Bar 1]",
+      "[Bar 2]",
+      "[Bar 3]",
+      "[Bar 4]"
+     ],
+     "duration": 4.5
+    },
+    {
+     "id": "meaning",
+     "layout": "words",
+     "say": "[Meaning].",
+     "media": "",
+     "text": {
+      "title": "[Meaning]"
+     },
+     "tone": "accent",
+     "duration": 3
+    }
+   ]
+  }
+ },
+ {
+  "id": "loop-product",
+  "group": "Loop",
+  "title": "Product loop",
+  "about": "One product turning in the light, without an end",
+  "facts": [
+   {
+    "name": "Product",
+    "ask": "Its name",
+    "sample": "Nook lamp"
+   },
+   {
+    "name": "Line",
+    "ask": "A few words",
+    "sample": "Light that bends to you"
+   },
+   {
+    "name": "Price",
+    "ask": "What it costs",
+    "sample": "$89"
+   }
+  ],
+  "project": {
+   "brief": "Product: \nLine: \nPrice: ",
+   "brand": {
+    "background": "#dfe7ee",
+    "text": "#101820",
+    "accent": "#ff6b35",
+    "font": "Righteous",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "rings"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_bella",
+    "speed": 1
+   },
+   "transition": "fade",
+   "captions": {
+    "on": false
+   },
+   "loop": true,
+   "scenes": [
+    {
+     "id": "picture",
+     "layout": "media",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": "[Product]",
+      "subtitle": "[Line]"
+     },
+     "duration": 4
+    },
+    {
+     "id": "price",
+     "layout": "product",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": "[Product]",
+      "price": "[Price]"
+     },
+     "duration": 4,
+     "objects": [
+      {
+       "id": "sparkles",
+       "type": "pieces",
+       "x": 0,
+       "y": 0,
+       "shape": "sparkles",
+       "amount": 18,
+       "color": "accent, #ffffff",
+       "size": 4
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "loop-quote",
+  "group": "Loop",
+  "title": "Quote loop",
+  "about": "A line worth reading twice",
+  "facts": [
+   {
+    "name": "Line",
+    "ask": "The words. Put *stars* round the ones that matter",
+    "sample": "Small steps *still* get you there"
+   },
+   {
+    "name": "Author",
+    "ask": "Who said it, or your name",
+    "sample": "@yourpage"
+   }
+  ],
+  "project": {
+   "brief": "Line: \nAuthor: ",
+   "brand": {
+    "background": "#1c1033",
+    "text": "#fff7ea",
+    "accent": "#ffb86b",
+    "font": "Instrument Serif",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": "blobs"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "fade",
+   "captions": {
+    "on": false
+   },
+   "loop": true,
+   "scenes": [
+    {
+     "id": "quote",
+     "layout": "media",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": ""
+     },
+     "duration": 8,
+     "objects": [
+      {
+       "id": "sun",
+       "type": "shape",
+       "x": 0,
+       "y": 0,
+       "shape": "circle",
+       "w": 92,
+       "color": "radial(#ff7a59, #7b2cbf 70%, #1c1033)",
+       "stay": "pulse",
+       "stayMuch": 0.5,
+       "stayLen": 4
+      },
+      {
+       "id": "mark",
+       "type": "text",
+       "x": 0,
+       "y": -27,
+       "text": "“",
+       "size": 40,
+       "color": "#ffffff/35",
+       "stay": "float",
+       "stayLen": 4
+      },
+      {
+       "id": "line",
+       "type": "text",
+       "x": 0,
+       "y": 0,
+       "text": "[Line]",
+       "size": 12.5,
+       "w": 80,
+       "mark": "accent",
+       "stay": "wave",
+       "stayMuch": 0.25,
+       "stayLen": 4
+      },
+      {
+       "id": "author",
+       "type": "text",
+       "x": 0,
+       "y": 24,
+       "text": "[Author]",
+       "size": 4.4,
+       "face": "bold",
+       "color": "#fff7ea/80"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "loop-name",
+  "group": "Loop",
+  "title": "Name loop",
+  "about": "Your name or logo in the light, for screens and endings",
+  "facts": [
+   {
+    "name": "Name",
+    "ask": "Your name",
+    "sample": "Harbour"
+   },
+   {
+    "name": "Line",
+    "ask": "What you do",
+    "sample": "Coffee and bread"
+   }
+  ],
+  "project": {
+   "brief": "Name: \nLine: ",
+   "brand": {
+    "background": "#07090f",
+    "text": "#ffffff",
+    "accent": "#5ce1e6",
+    "font": "Righteous",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "fade",
+   "captions": {
+    "on": false
+   },
+   "loop": true,
+   "scenes": [
+    {
+     "id": "name",
+     "layout": "media",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": ""
+     },
+     "duration": 8,
+     "objects": [
+      {
+       "id": "ring",
+       "type": "shape",
+       "x": 0,
+       "y": -3,
+       "shape": "circle",
+       "w": 92,
+       "color": "corners(#5ce1e6, #7b5cff, #ff5fa2, #ffd05a)",
+       "hole": 0.94,
+       "stay": "spin",
+       "stayLen": 8,
+       "glow": 0.5
+      },
+      {
+       "id": "dash",
+       "type": "shape",
+       "x": 0,
+       "y": -3,
+       "shape": "burst",
+       "w": 76,
+       "color": "#ffffff/18",
+       "sides": 48,
+       "hole": 0.93,
+       "stay": "pulse",
+       "stayLen": 4
+      },
+      {
+       "id": "name",
+       "type": "text",
+       "x": 0,
+       "y": -4,
+       "text": "[Name]",
+       "size": 17,
+       "w": 82,
+       "stay": "float",
+       "stayMuch": 0.4,
+       "stayLen": 4,
+       "color": "linear(180, #ffffff 0%, #9fb4c8 45%, #2b3a4a 50%, #dfe9f2 62%, #ffffff 100%)",
+       "shine": 0.7
+      },
+      {
+       "id": "line",
+       "type": "text",
+       "x": 0,
+       "y": 9,
+       "text": "[Line]",
+       "size": 4.6,
+       "face": "bold",
+       "color": "accent",
+       "spacing": 0.12,
+       "caps": "upper"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "loop-words",
+  "group": "Loop",
+  "title": "Word loop",
+  "about": "Only words, large and in motion",
+  "facts": [
+   {
+    "name": "Word 1",
+    "ask": "First word or two",
+    "sample": "Slow down"
+   },
+   {
+    "name": "Word 2",
+    "ask": "Second",
+    "sample": "Look up"
+   },
+   {
+    "name": "Word 3",
+    "ask": "Third",
+    "sample": "Breathe"
+   }
+  ],
+  "project": {
+   "brief": "Word 1: \nWord 2: \nWord 3: ",
+   "brand": {
+    "background": "#ffffff",
+    "text": "#0a0a0a",
+    "accent": "#2b5cff",
+    "font": "Archivo Black",
+    "bodyFont": "Poppins",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "on": false
+   },
+   "loop": true,
+   "scenes": [
+    {
+     "id": "one",
+     "layout": "words",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": "[Word 1]"
+     },
+     "duration": 2,
+     "objects": [
+      {
+       "id": "dot",
+       "type": "shape",
+       "x": 0,
+       "y": 34,
+       "shape": "circle",
+       "w": 18,
+       "color": "accent",
+       "becomes": "star",
+       "becomesAt": 0.7,
+       "becomesLen": 0.7,
+       "stay": "beat",
+       "stayLen": 1
+      }
+     ]
+    },
+    {
+     "id": "two",
+     "layout": "words",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": "[Word 2]"
+     },
+     "tone": "accent",
+     "duration": 2,
+     "objects": [
+      {
+       "id": "up",
+       "type": "shape",
+       "x": 0,
+       "y": -34,
+       "shape": "arrow",
+       "w": 26,
+       "color": "#ffffff",
+       "turn": -90,
+       "stay": "float",
+       "stayMuch": 2,
+       "stayLen": 1
+      }
+     ]
+    },
+    {
+     "id": "three",
+     "layout": "words",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": "[Word 3]"
+     },
+     "tone": "ink",
+     "duration": 2,
+     "fx": {
+      "text.title": {
+       "stay": "pulse",
+       "stayLen": 2
+      }
+     },
+     "objects": [
+      {
+       "id": "air",
+       "type": "shape",
+       "x": 0,
+       "y": 34,
+       "shape": "flower",
+       "w": 24,
+       "color": "accent",
+       "hole": 0.5,
+       "stay": "pulse",
+       "stayMuch": 2,
+       "stayLen": 2
+      }
+     ]
+    }
+   ]
+  }
  }
 ]
