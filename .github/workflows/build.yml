@@ -80,9 +80,10 @@ jobs:
           ./engine-src/apply.sh "$ENGINE"
           ./engine-src/build-engine.sh "$ENGINE" files/bin/film
 
-      - name: Keep ffmpeg between builds
+      # ffmpeg is built once and then kept. It is built again only when its script changes or GitHub dropped the copy.
+      - name: Get the kept ffmpeg
         id: ffmpeg
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ffmpeg-bin
@@ -97,6 +98,16 @@ jobs:
         run: |
           brew install --quiet autoconf automake libtool meson ninja pkgconf
           ./tools/build-ffmpeg.sh ffmpeg-bin ffmpeg-sources
+
+      # Right away, so a failure further on does not cost another ffmpeg build.
+      - name: Keep ffmpeg for the next builds
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ffmpeg-bin
+            ffmpeg-sources
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
 
       - name: Pack the app
         env:
