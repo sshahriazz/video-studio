@@ -6,6 +6,7 @@
                               Uses the voices installed on this Mac, or installs them (several GB).
   golden.py APP --shot        draws stills of a 3D shot. Needs Bloodshot 3D, which the app installs.
   golden.py APP --approve     saves what this app makes as the approved result. Look at the pictures before you commit them.
+  --other-mac                 allows the rounding of another graphics chip than the one the results were approved on.
   --keep DIR                  puts what was made, and the difference, in DIR.
 
 A picture may differ a little: another graphics chip rounds another way. A word that is missing, another colour or a
@@ -18,6 +19,7 @@ GOLDEN = ROOT / "tests/golden"
 VIDEOS = ["layouts", "effects", "voice"]
 STILLS = 12                 # from every video, spread evenly
 MOST_SPOT, MOST_ALL = 10, 1.8   # of 255: the worst spot of 8 by 8 points, and the whole picture on average
+OTHER_SPOT, OTHER_ALL = 16, 3.0  # the same on another Mac: those of GitHub came to 12 and 1.97
 MOST_DB, MOST_MOMENTS = 1.5, 1   # of loudness, and how many moments of 50 ms may be further off
 bad = []
 
@@ -182,11 +184,14 @@ def shot(app, a, home):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("app", type=pathlib.Path)
-    for x in ("approve", "voices", "shot"):
+    for x in ("approve", "voices", "shot", "other-mac"):
         p.add_argument(f"--{x}", action="store_true")
     p.add_argument("--keep", type=pathlib.Path)
     a = p.parse_args()
     a.app = a.app.resolve()
+    if a.other_mac:
+        global MOST_SPOT, MOST_ALL
+        MOST_SPOT, MOST_ALL = OTHER_SPOT, OTHER_ALL
     if a.keep:
         a.keep.mkdir(parents=True, exist_ok=True)
         a.keep = a.keep.resolve()

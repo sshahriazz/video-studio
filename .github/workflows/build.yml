@@ -126,7 +126,7 @@ jobs:
 
       # Small fixed videos, compared with the approved ones in tests/golden. The pictures are under Artifacts, trial-pictures.
       - name: Compare with the approved videos
-        run: python3 tools/golden.py "build/Video Studio.app" --keep "$RUNNER_TEMP/smoke"
+        run: python3 tools/golden.py "build/Video Studio.app" --other-mac --keep "$RUNNER_TEMP/smoke"
 
       - name: Make the download
         run: |
