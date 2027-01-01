@@ -68,6 +68,19 @@
      "minimum": -0.2,
      "maximum": 0.5,
      "description": "Space between the letters of headlines"
+    },
+    "ground": {
+     "type": "string",
+     "enum": [
+      "",
+      "rays",
+      "dots",
+      "grid",
+      "rings",
+      "blobs",
+      "stripes"
+     ],
+     "description": "What moves behind scenes without a picture"
     }
    },
    "additionalProperties": false
@@ -285,6 +298,10 @@
    "items": {
     "$ref": "#/$defs/scene"
    }
+  },
+  "loop": {
+   "type": "boolean",
+   "description": "The end runs into the start without a seam"
   }
  },
  "additionalProperties": false,
@@ -426,13 +443,13 @@
     },
     "color": {
      "type": "string",
-     "format": "colour",
-     "description": "A colour such as #e4572e"
+     "format": "paint",
+     "description": "A colour such as #e4572e, a name that follows the brand (accent, text, background, on-accent), or linear(180, #fff, accent 60%), radial(a, b), corners(a, b, c, d), stripes(45, 3, a, b), dots(3, ground, dot), picture(assets/x.jpg), none"
     },
     "fill": {
      "type": "string",
-     "format": "colour",
-     "description": "A colour such as #e4572e"
+     "format": "paint",
+     "description": "The shape behind the words. Written like color"
     },
     "blend": {
      "type": "string",
@@ -449,6 +466,246 @@
     "font": {
      "type": "string",
      "description": "A built-in font or a file in assets/fonts"
+    },
+    "outline": {
+     "type": "array",
+     "description": "Lines round it, from the shape outwards, at most 6",
+     "items": {
+      "type": "object",
+      "properties": {
+       "color": {
+        "type": "string",
+        "format": "paint",
+        "description": "Written like color"
+       },
+       "wide": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 30,
+        "description": "Percent of the frame's short side"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "depth": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 200,
+     "description": "How far it is pushed back, in percent of the short side. Large values make a long shadow"
+    },
+    "depthTurn": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360,
+     "description": "Direction of the depth: 0 up, 90 right, 135 down to the right"
+    },
+    "depthColor": {
+     "type": "string",
+     "format": "paint",
+     "description": "Colour of the sides"
+    },
+    "spacing": {
+     "type": "number",
+     "minimum": -0.3,
+     "maximum": 3,
+     "description": "Space between letters, 1 is the letter size"
+    },
+    "leading": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4,
+     "description": "Space between lines, 1 is the letter size"
+    },
+    "stretch": {
+     "type": "number",
+     "minimum": 0.2,
+     "maximum": 4,
+     "description": "Width of the letters"
+    },
+    "slant": {
+     "type": "number",
+     "minimum": -60,
+     "maximum": 60,
+     "description": "Degrees"
+    },
+    "curve": {
+     "type": "number",
+     "minimum": -350,
+     "maximum": 350,
+     "description": "Bends the line: degrees of a circle. Below 0 it bends the other way"
+    },
+    "caps": {
+     "type": "string",
+     "enum": [
+      "",
+      "upper",
+      "lower"
+     ]
+    },
+    "mark": {
+     "type": "string",
+     "format": "paint",
+     "description": "Colour of words written between *stars*"
+    },
+    "arrive": {
+     "type": "string",
+     "enum": [
+      "",
+      "rise",
+      "fall",
+      "left",
+      "right",
+      "pop",
+      "zoom",
+      "spin",
+      "swing",
+      "bounce",
+      "blur",
+      "scatter",
+      "fade",
+      "type",
+      "draw",
+      "none"
+     ],
+     "description": "How it comes in. draw is for lines and icons"
+    },
+    "by": {
+     "type": "string",
+     "enum": [
+      "",
+      "words",
+      "letters",
+      "all"
+     ],
+     "description": "What comes in one after another"
+    },
+    "arriveAt": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600,
+     "description": "Seconds from the start of the scene"
+    },
+    "arriveLen": {
+     "type": "number",
+     "minimum": 0.02,
+     "maximum": 20,
+     "description": "Seconds one letter or word takes"
+    },
+    "arriveStep": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10,
+     "description": "Seconds between two"
+    },
+    "arriveOn": {
+     "type": "string",
+     "description": "Comes in when the voice says this word"
+    },
+    "leave": {
+     "type": "string",
+     "enum": [
+      "",
+      "rise",
+      "fall",
+      "left",
+      "right",
+      "pop",
+      "zoom",
+      "spin",
+      "swing",
+      "bounce",
+      "blur",
+      "scatter",
+      "fade",
+      "none"
+     ]
+    },
+    "leaveAt": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600,
+     "description": "Seconds from the start of the scene"
+    },
+    "stay": {
+     "type": "string",
+     "enum": [
+      "",
+      "float",
+      "wave",
+      "pulse",
+      "beat",
+      "swing",
+      "wiggle",
+      "spin",
+      "blink"
+     ],
+     "description": "What it keeps doing"
+    },
+    "stayMuch": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10
+    },
+    "stayLen": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 120,
+     "description": "Seconds one round takes"
+    },
+    "shine": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "A light that passes over"
+    },
+    "glitch": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "wobble": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4,
+     "description": "Edges as if drawn by hand"
+    },
+    "streak": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 40,
+     "description": "Length of light streaks"
+    },
+    "streakTurn": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "noise": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "Rough grain"
+    },
+    "shadowColor": {
+     "type": "string",
+     "format": "paint",
+     "description": "Written like color"
+    },
+    "shadowX": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    },
+    "shadowY": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    },
+    "glowColor": {
+     "type": "string",
+     "format": "paint",
+     "description": "Written like color"
     }
    },
    "additionalProperties": false
@@ -507,7 +764,7 @@
     },
     "layout": {
      "type": "string",
-     "description": "title, media, list, quote, offer, cta, or one from scenes.blood"
+     "description": "title, media, list, quote, offer, cta, words, rows, before-after, product, labels, phone, browser, chart, numbers, steps, verdict, plans, place, idea, or one from scenes.blood"
     },
     "say": {
      "type": "string",
@@ -639,6 +896,22 @@
      "additionalProperties": {
       "$ref": "#/$defs/move"
      }
+    },
+    "objects": {
+     "type": "array",
+     "description": "Texts, shapes, icons, lines and pictures on top of the layout, from the back to the front, at most 28",
+     "items": {
+      "$ref": "#/$defs/object"
+     }
+    },
+    "tone": {
+     "type": "string",
+     "enum": [
+      "",
+      "accent",
+      "ink"
+     ],
+     "description": "The scene stands on the accent colour, or on the text colour, in the place of the background"
     }
    },
    "additionalProperties": false,
@@ -699,6 +972,576 @@
     ],
     "additionalProperties": false
    }
+  },
+  "object": {
+   "type": "object",
+   "description": "Something added to a scene. It keeps its own place and look",
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "Unique in the scene. Its element key is objects.ID"
+    },
+    "name": {
+     "type": "string",
+     "description": "A note for yourself"
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "text",
+      "shape",
+      "icon",
+      "line",
+      "picture",
+      "drawing",
+      "pieces",
+      "group"
+     ],
+     "description": "drawing is an SVG file, pieces is a shower such as confetti, group holds objects that name it"
+    },
+    "shape": {
+     "type": "string",
+     "description": "For a shape: box, circle, pill, triangle, diamond, pentagon, hexagon, octagon, polygon, star, burst, sparkle, flower, blob, heart, drop, half, plus, arrow, bolt, bubble, shield, ticket, ribbon, tag, slant, cloud. For an icon: check, cross, plus, arrow, up, clock, pin, phone, star, bolt, calendar, chat, cart, heart, user, home, chart, search, play, lock, tag, gift, globe, cup, mail, photo, bulb, team, bell, wallet. For pieces: confetti, burst, sparkles, snow, rain, bubbles, hearts"
+    },
+    "text": {
+     "type": "string",
+     "description": "The words of a text"
+    },
+    "file": {
+     "type": "string",
+     "format": "file",
+     "description": "A picture, video or SVG in assets"
+    },
+    "x": {
+     "type": "number",
+     "minimum": -300,
+     "maximum": 300,
+     "description": "Percent of the frame from its middle to the right"
+    },
+    "y": {
+     "type": "number",
+     "minimum": -300,
+     "maximum": 300,
+     "description": "Percent of the frame from its middle down"
+    },
+    "s": {
+     "type": "number",
+     "minimum": 0.02,
+     "maximum": 20,
+     "description": "Size, 1 is normal"
+    },
+    "w": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 1000,
+     "description": "Width in percent of the frame's short side. For a text, its longest line"
+    },
+    "h": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000,
+     "description": "Height in the same measure. 0 keeps the shape"
+    },
+    "size": {
+     "type": "number",
+     "minimum": 0.3,
+     "maximum": 300,
+     "description": "Letter size of a text, or the size of one piece"
+    },
+    "corner": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 500,
+     "description": "Round corners"
+    },
+    "sides": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 60,
+     "description": "Points of a star, sides of a polygon"
+    },
+    "hole": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 0.97,
+     "description": "A hole in the middle, as a share of the shape"
+    },
+    "points": {
+     "type": "array",
+     "description": "A line goes through these: [x, y] in percent of the frame from its middle",
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      }
+     }
+    },
+    "wide": {
+     "type": "number",
+     "minimum": 0.05,
+     "maximum": 100,
+     "description": "Line weight. For an icon, times its usual weight"
+    },
+    "dash": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100,
+     "description": "Length of a dash, 0 is a whole line"
+    },
+    "ends": {
+     "type": "string",
+     "enum": [
+      "",
+      "arrow",
+      "both",
+      "dots"
+     ]
+    },
+    "bend": {
+     "type": "boolean",
+     "description": "Soft bends instead of corners"
+    },
+    "align": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "Lines of a text: 0 left, 0.5 middle, 1 right"
+    },
+    "face": {
+     "type": "string",
+     "enum": [
+      "",
+      "display",
+      "body",
+      "bold"
+     ],
+     "description": "Headline font, or the other one"
+    },
+    "amount": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 400,
+     "description": "How many pieces"
+    },
+    "behind": {
+     "type": "boolean",
+     "description": "Beneath the words of the layout"
+    },
+    "group": {
+     "type": "string",
+     "description": "The id of the group it belongs to"
+    },
+    "becomes": {
+     "type": "string",
+     "enum": [
+      "",
+      "box",
+      "circle",
+      "pill",
+      "triangle",
+      "diamond",
+      "pentagon",
+      "hexagon",
+      "octagon",
+      "polygon",
+      "star",
+      "burst",
+      "sparkle",
+      "flower",
+      "blob",
+      "heart",
+      "drop",
+      "half",
+      "plus",
+      "arrow",
+      "bolt",
+      "bubble",
+      "shield",
+      "ticket",
+      "ribbon",
+      "tag",
+      "slant",
+      "cloud"
+     ],
+     "description": "The shape it turns into"
+    },
+    "becomesAt": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600,
+     "description": "Seconds from the start of the scene"
+    },
+    "becomesLen": {
+     "type": "number",
+     "minimum": 0.01,
+     "maximum": 60,
+     "description": "Seconds"
+    },
+    "from": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600,
+     "description": "Shown from this second of the scene"
+    },
+    "to": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 600,
+     "description": "Shown until this second. -1 is the end"
+    },
+    "move": {
+     "$ref": "#/$defs/move"
+    },
+    "opacity": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "turn": {
+     "type": "number",
+     "minimum": -3600,
+     "maximum": 3600,
+     "description": "Degrees"
+    },
+    "blur": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100
+    },
+    "glow": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "shadow": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "round": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 100,
+     "description": "Round corners"
+    },
+    "exposure": {
+     "type": "number",
+     "minimum": -8,
+     "maximum": 8,
+     "description": "Stops"
+    },
+    "contrast": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "saturation": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "warmth": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 1
+    },
+    "tint": {
+     "type": "number",
+     "minimum": -1,
+     "maximum": 1
+    },
+    "key": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "Green screen: how much to take out"
+    },
+    "key_edge": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "screen": {
+     "type": "string",
+     "format": "colour",
+     "description": "A colour such as #e4572e"
+    },
+    "hidden": {
+     "type": "boolean",
+     "description": "Not shown"
+    },
+    "color": {
+     "type": "string",
+     "format": "paint",
+     "description": "A colour such as #e4572e, a name that follows the brand (accent, text, background, on-accent), or linear(180, #fff, accent 60%), radial(a, b), corners(a, b, c, d), stripes(45, 3, a, b), dots(3, ground, dot), picture(assets/x.jpg), none"
+    },
+    "fill": {
+     "type": "string",
+     "format": "paint",
+     "description": "The shape behind the words. Written like color"
+    },
+    "blend": {
+     "type": "string",
+     "enum": [
+      "",
+      "normal",
+      "multiply",
+      "screen",
+      "overlay",
+      "add",
+      "softlight"
+     ]
+    },
+    "font": {
+     "type": "string",
+     "description": "A built-in font or a file in assets/fonts"
+    },
+    "outline": {
+     "type": "array",
+     "description": "Lines round it, from the shape outwards, at most 6",
+     "items": {
+      "type": "object",
+      "properties": {
+       "color": {
+        "type": "string",
+        "format": "paint",
+        "description": "Written like color"
+       },
+       "wide": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 30,
+        "description": "Percent of the frame's short side"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "depth": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 200,
+     "description": "How far it is pushed back, in percent of the short side. Large values make a long shadow"
+    },
+    "depthTurn": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360,
+     "description": "Direction of the depth: 0 up, 90 right, 135 down to the right"
+    },
+    "depthColor": {
+     "type": "string",
+     "format": "paint",
+     "description": "Colour of the sides"
+    },
+    "spacing": {
+     "type": "number",
+     "minimum": -0.3,
+     "maximum": 3,
+     "description": "Space between letters, 1 is the letter size"
+    },
+    "leading": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4,
+     "description": "Space between lines, 1 is the letter size"
+    },
+    "stretch": {
+     "type": "number",
+     "minimum": 0.2,
+     "maximum": 4,
+     "description": "Width of the letters"
+    },
+    "slant": {
+     "type": "number",
+     "minimum": -60,
+     "maximum": 60,
+     "description": "Degrees"
+    },
+    "curve": {
+     "type": "number",
+     "minimum": -350,
+     "maximum": 350,
+     "description": "Bends the line: degrees of a circle. Below 0 it bends the other way"
+    },
+    "caps": {
+     "type": "string",
+     "enum": [
+      "",
+      "upper",
+      "lower"
+     ]
+    },
+    "mark": {
+     "type": "string",
+     "format": "paint",
+     "description": "Colour of words written between *stars*"
+    },
+    "arrive": {
+     "type": "string",
+     "enum": [
+      "",
+      "rise",
+      "fall",
+      "left",
+      "right",
+      "pop",
+      "zoom",
+      "spin",
+      "swing",
+      "bounce",
+      "blur",
+      "scatter",
+      "fade",
+      "type",
+      "draw",
+      "none"
+     ],
+     "description": "How it comes in. draw is for lines and icons"
+    },
+    "by": {
+     "type": "string",
+     "enum": [
+      "",
+      "words",
+      "letters",
+      "all"
+     ],
+     "description": "What comes in one after another"
+    },
+    "arriveAt": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600,
+     "description": "Seconds from the start of the scene"
+    },
+    "arriveLen": {
+     "type": "number",
+     "minimum": 0.02,
+     "maximum": 20,
+     "description": "Seconds one letter or word takes"
+    },
+    "arriveStep": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10,
+     "description": "Seconds between two"
+    },
+    "arriveOn": {
+     "type": "string",
+     "description": "Comes in when the voice says this word"
+    },
+    "leave": {
+     "type": "string",
+     "enum": [
+      "",
+      "rise",
+      "fall",
+      "left",
+      "right",
+      "pop",
+      "zoom",
+      "spin",
+      "swing",
+      "bounce",
+      "blur",
+      "scatter",
+      "fade",
+      "none"
+     ]
+    },
+    "leaveAt": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 600,
+     "description": "Seconds from the start of the scene"
+    },
+    "stay": {
+     "type": "string",
+     "enum": [
+      "",
+      "float",
+      "wave",
+      "pulse",
+      "beat",
+      "swing",
+      "wiggle",
+      "spin",
+      "blink"
+     ],
+     "description": "What it keeps doing"
+    },
+    "stayMuch": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 10
+    },
+    "stayLen": {
+     "type": "number",
+     "minimum": 0.1,
+     "maximum": 120,
+     "description": "Seconds one round takes"
+    },
+    "shine": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "A light that passes over"
+    },
+    "glitch": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "wobble": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 4,
+     "description": "Edges as if drawn by hand"
+    },
+    "streak": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 40,
+     "description": "Length of light streaks"
+    },
+    "streakTurn": {
+     "type": "number",
+     "minimum": -360,
+     "maximum": 360
+    },
+    "noise": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1,
+     "description": "Rough grain"
+    },
+    "shadowColor": {
+     "type": "string",
+     "format": "paint",
+     "description": "Written like color"
+    },
+    "shadowX": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    },
+    "shadowY": {
+     "type": "number",
+     "minimum": -100,
+     "maximum": 100
+    },
+    "glowColor": {
+     "type": "string",
+     "format": "paint",
+     "description": "Written like color"
+    }
+   },
+   "required": [
+    "id",
+    "type"
+   ],
+   "additionalProperties": false
   }
  }
 }

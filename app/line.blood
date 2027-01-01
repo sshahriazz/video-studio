@@ -33,7 +33,7 @@ const LINE_RATE: f64 = 100.0
 const LINE_BAR: f32 = 38.0
 const LINE_GUT: f32 = 86.0
 /// The built-in layouts and the ways a scene can come in, with the names people read.
-fn line_layouts() -> Vec<(str, str)> { [("title", "Title"), ("media", "Full picture"), ("list", "List"), ("quote", "Quote"), ("offer", "Offer"), ("cta", "Closing")] }
+fn line_layouts() -> Vec<(str, str)> { let out: Vec<(str, str)> = []; for x in layout_list() { out.push((x.value.clone(), x.name.clone())) }; out }
 fn line_ways() -> Vec<(str, str)> { [("cut", "Cut"), ("fade", "Fade"), ("slide", "Slide"), ("rise", "Rise"), ("zoom", "Zoom"), ("wipe", "Wipe")] }
 
 // ---------- measurements
@@ -716,9 +716,9 @@ fn line_add(mut a: App, layout: str) {
     let o = std.json.object()
     o.push("id", json_text(id))
     o.push("layout", json_text(layout))
-    let words = if layout == "quote" { "{\"quote\":\"What a customer said\",\"author\":\"Their name\"}" } else if layout == "offer" { "{\"title\":\"Your offer\",\"price\":\"\"}" } else if layout == "cta" { "{\"title\":\"What to do next\",\"button\":\"Get in touch\"}" } else if layout == "media" { "{\"title\":\"\"}" } else { "{\"title\":\"New scene\"}" }
-    o.push("text", try { std.json.Value.parse(words)? } catch { _ => std.json.Value.Null })
-    if layout == "list" { o.push("items", json_list([json_text("First point"), json_text("Second point")])) }
+    let info = layout_info(layout) ?? LayoutInfo { value: "", name: "", note: "", words: "{\"title\":\"New scene\"}" }
+    o.push("text", try { std.json.Value.parse(info.words)? } catch { _ => std.json.Value.Null })
+    if !info.items.is_empty() { let all: Vec<std.json.Value> = []; for x in info.items { all.push(json_text(x)) }; o.push("items", json_list(all)) }
     line_insert(mut a, a.scene, [o.finish()], false)
     line_pick(mut a, id)
     a.line.ahead = true

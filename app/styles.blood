@@ -1,0 +1,158 @@
+/// Ready looks: a whole set of colours, outlines, depth and light for one element, put on with one click or command.
+/// The app's own are in `looks.json`. The person's own are kept beside the saved brands and work in every video.
+namespace studio
+
+pub struct ReadyLook { id: str, name: str, ground: str = "", own: bool = false, set: std.json.Value = std.json.Value.Null }
+/// Everything that belongs to a look. Putting one on clears the rest of these first, so two looks never mix.
+const LOOK_ALL: [str; 29] = ["opacity", "round", "shadow", "glow", "blur", "blend", "fill", "color", "outline", "depth", "depthTurn", "depthColor", "spacing", "leading", "stretch", "slant", "curve", "caps", "mark", "shine", "glitch", "wobble", "streak", "streakTurn", "noise", "shadowColor", "shadowX", "shadowY", "glowColor"]
+/// What of it a picture can have.
+const LOOK_PICTURE: [str; 12] = ["opacity", "round", "shadow", "glow", "blur", "blend", "wobble", "streak", "streakTurn", "noise", "shadowColor", "glowColor"]
+/// What only words have.
+const LOOK_WORDS: [str; 7] = ["spacing", "leading", "stretch", "slant", "curve", "caps", "mark"]
+fn looks_dir() -> str needs { std.sys.Env } { "${data_dir()}/looks" }
+fn ready_looks(res: str) -> Vec<ReadyLook> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<ReadyLook> = []
+    for e in try { std.sys.Fs.list(looks_dir())? } catch { _ => [] } {
+        if !e.name.ends_with(".json") || e.name.starts_with(".") { continue }
+        let d = Doc {}
+        if d.take(home_read("${looks_dir()}/${e.name}"), 1) { out.push(ReadyLook { id: e.name[0..e.name.len() - 5].clone(), name: d.text("name"), own: true, set: d.get("set") }) }
+    }
+    out.sort_by { a: ReadyLook, b: ReadyLook => std.text.lower(a.name).cmp(std.text.lower(b.name)) }
+    for x in home_items(try { std.json.Value.parse(home_read("$res/looks.json"))? } catch { _ => std.json.Value.Null }) { out.push(ReadyLook { id: fk_str(x, "id"), name: fk_str(x, "name"), ground: fk_str(x, "ground"), set: fk_sub(x, "set") }) }
+    out
+}
+fn look_named(all: Vec<ReadyLook>, name: str) -> Option<ReadyLook> { for x in all { if x.id == name || std.text.lower(x.name) == std.text.lower(name.trim()) || x.id == home_slug(name) { return .Some(x.clone()) } }; .None }
+/// The settings of an element with a ready look on. Font, place, turn and movement stay as they are.
+fn look_on(fx: std.json.Value, set: std.json.Value, picture: bool, words: bool) -> std.json.Value {
+    let put: Vec<(str, std.json.Value)> = []
+    for f in LOOK_ALL.to_vec() {
+        if picture && !LOOK_PICTURE.to_vec().contains(f) { continue }
+        if !words && LOOK_WORDS.to_vec().contains(f) { continue }
+        // A colour behind the words, and the letters' spacing, stay when the look says nothing about them.
+        if !fk_has(set, f) && (f == "fill" || f == "round" || LOOK_WORDS.to_vec().contains(f)) { continue }
+        put.push((f.clone(), fk_sub(set, f)))
+    }
+    json_put(fx, put)
+}
+fn save_look(fx: std.json.Value, name: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let slug = home_slug(name)
+    if slug.is_empty() { return "Give the look a name with at least one letter or number." }
+    let set = std.json.object()
+    for f in LOOK_ALL.to_vec() { if fk_has(fx, f) { set.push(f, fk_sub(fx, f)) } }
+    let v = set.finish()
+    if v.len() == 0 { return "This element looks as it was designed, so there is nothing to keep. Change something first." }
+    if v.encode().contains("picture(") { return "A look with a picture in it belongs to this video, so it cannot be kept for others." }
+    let _ = try { std.sys.Fs.make_dir_all(looks_dir())?; true } catch { _ => false }
+    if home_write("${looks_dir()}/$slug.json", json_put(std.json.Value.Null, [("name", json_text(name.trim())), ("set", v)])) { "" } else { "The look could not be saved. Check that the disk has room." }
+}
+fn to_trash(path: str) -> bool needs { std.sys.Process } {
+    let c = std.sys.command("/usr/bin/trash")
+    c.args = [path.clone()]
+    try { std.sys.Process.run_status(c)?.status == std.sys.Exit.Code { code: 0u8 } } catch { _ => false }
+}
+fn remove_look(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let path = "${looks_dir()}/${home_slug(id)}.json"
+    if home_slug(id).is_empty() || !is_there(path) { return "There is no look of your own called $id." }
+    if to_trash(path) { "" } else { "The look could not be moved to the Trash." }
+}
+
+// ---------- in the app
+
+/// The looks as small samples, two in a line.
+fn view_looks(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    side_section(a, mut v, "ready", "Ready looks", true) { mut v =>
+        let all: Vec<u64> = []
+        for i in 0..a.side.looks.len() { if all.len() < 6 || side_has(a.side.folds, "ready-more") || a.side.looks[i].own { all.push(i) } }
+        let w = (a.side_w() - 8.0) / 2.0
+        for r in 0..(all.len() + 1) / 2 { v.row_at("ready", r, ui.Box { gap: 8.0 }) { mut v =>
+            for c in r * 2..std.num.min<u64>(r * 2 + 2, all.len()) { look_sample(a, mut v, a.side.looks[all[c]], w) }
+        } }
+        v.row("acts", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            push_button(a.look, mut v, "more", if side_has(a.side.folds, "ready-more") { "Fewer" } else { "All looks" }, .Ghost, act("side.fold", "ready-more"))
+            push_button(a.look, mut v, "plain", "As designed", .Ghost, act("look.none", ""))
+        }
+        v.row("keep", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+            v.field("f", "Name for this look", a.side.look_name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("look.name", s) })
+            push_button(a.look, mut v, "b", "Keep this look", .Secondary, act("look.save", ""))
+        }
+    }
+}
+fn look_sample(a: App, mut v: ui.View<Msg>, x: ReadyLook, w: f32) {
+    let k = a.look.clone()
+    let m = mix_read(fk_str(x.set, "color"))
+    let lines = fk_sub(x.set, "outline")
+    let rim = if lines.is_array() && lines.len() > 0 { a.doc.shade(fk_str(home_items(lines)[0], "color")) } else { "" }
+    let one: str = if m.stops.is_empty() { rim.clone() } else { a.doc.shade(m.stops[m.stops.len() / 2].0) }
+    let ground = if x.ground.is_empty() { a.doc.text("brand/background") } else { x.ground.clone() }
+    let st = v.style(ui.Style { bg: .Some(sg_hex(ground) ?? k.field), border: .Some(k.line), border_w: 1.0, radius: 8.0, hover_bg: .Some(sg_hex(ground) ?? k.field), clip_children: true })
+    v.stack(x.id, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 46.0 }, style: st }) { mut v =>
+        let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+        v.col("in", ui.Box { w: .Fill, h: .Fill, gap: 5.0, justify: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.decorative()
+            let ink = v.style(ui.Style { color: .Some(sg_hex(one) ?? k.ink), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
+            v.text("n", side_short(x.name, 14), ink)
+            v.row("bar", ui.Box { h: .Fixed { pt: 5.0 } }) { mut v =>
+                let all: Vec<u32> = []
+                for s in m.stops { if side_hex(a.doc.shade(s.0)) is .Some(n) { all.push(n) } }
+                for i in 0..lines.len() { if lines.is_array() && side_hex(a.doc.shade(fk_str(home_items(lines)[i], "color"))) is .Some(n) { all.push(n) } }
+                if side_hex(a.doc.shade(fk_str(x.set, "depthColor"))) is .Some(n) { all.push(n) }
+                for i in 0..all.len() { side_blend(mut v, i, (w - 20.0) / all.len().to_f32(), 5.0, all[i], all[i]) }
+            }
+        }
+        v.button_box("hit", "Use the look ${x.name}", .Fill, .Fill, hit, act("look.use", x.id))
+        if x.own { v.row("x-at", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { mut v => v.spacer("s", .Fill, .Fixed { pt: 1.0 }); side_small_button(a.look, mut v, "x", "Move the look ${x.name} to the Trash", "trash", act("look.remove", x.id)) } }
+    }
+}
+/// `look.use|ID`, `none`, `name|TEXT`, `save` and `remove|ID`.
+pub fn do_look(mut a: App, what: str, arg: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    match what {
+        "name" => a.side.look_name = arg.clone()
+        "remove" => { let why = remove_look(arg); if why.is_empty() { a.say("The look is in the Trash. What uses it stays as it is.") } else { a.warn(why) } }
+        "use" | "none" => {
+            if a.key.is_empty() { a.say("Pick something in the picture first."); return true }
+            let set = std.json.Value.Null
+            if what == "use" { let Some(x) = look_named(a.side.looks, arg) else { a.warn("There is no look called $arg."); return true }; set = x.set.clone() }
+            let all: Vec<(str, std.json.Value)> = []
+            let (was, was_key) = (a.scene.clone(), a.key.clone())
+            for x in a.picks() { a.scene = x.0.clone(); a.key = x.1.clone(); let kind = a.side_kind(); all.push((a.of_key(""), look_on(a.doc.get(a.of_key("")), set, kind == "picture", kind == "text"))) }
+            a.scene = was; a.key = was_key
+            a.doc.set_all(all, "", a.now)
+        }
+        "save" => {
+            if a.key.is_empty() { a.say("Pick something in the picture first."); return true }
+            let why = save_look(a.doc.get(a.of_key("")), a.side.look_name)
+            if why.is_empty() { a.say("Kept. You can use it in any video."); a.side.look_name = "" } else { a.warn(why) }
+        }
+        _ => return false
+    }
+    a.side.looks = ready_looks(a.res)
+    true
+}
+
+// ---------- the command
+
+/// `look list`, `look use NAME SCENE KEY`, `look save NAME SCENE KEY`, `look remove NAME`. A name of several words goes in quotes.
+fn look_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let what = if args.is_empty() { "list" } else { args[0].clone() }
+    let name = if args.len() > 1 { args[1].clone() } else { "" }
+    match what {
+        "list" => for x in ready_looks(res) { tell("${x.id}${if x.own { " (your own)" } else { "" }}: ${x.set.encode()}") }
+        "remove" => { let why = remove_look(name); if !why.is_empty() { fail Trouble { why, code: "look" } }; tell("Moved the look $name to the Trash.") }
+        "use" | "save" => {
+            let d = load_doc(dir)?
+            let s = told_scene(d, args, 2)?
+            if args.len() < 4 { fail Trouble { why: "Name the element too, such as ./studio look $what neon $s text.title", code: "bad_argument" } }
+            let path = if args[3] == "captions" { "captions/fx/captions" } else { "scenes/$s/fx/${args[3]}" }
+            if is_thing(args[3]) && !d.has(path) { fail Trouble { why: "$s has no object called ${thing_id(args[3])}.", code: "no_object", scene: s } }
+            if what == "save" { let why = save_look(d.get(path), name); if !why.is_empty() { fail Trouble { why, code: "look" } }; tell("Kept the look $name."); return }
+            let Some(x) = look_named(ready_looks(res), name) else { fail Trouble { why: "There is no look called $name. See ./studio look list.", code: "look" } }
+            let kind = if is_thing(args[3]) { d.text("$path/type") } else if args[3] == "media" || args[3] == "logo" { "picture" } else { "text" }
+            d.root = with(d.root, parts_of(path), 0, .Some(look_on(d.get(path), x.set, kind == "picture", kind == "text")))
+            told_save(res, dir, d, s)?
+            tell("${args[3]} in $s now has the look ${x.name}.")
+        }
+        _ => fail Trouble { why: "look takes list, use, save or remove.", code: "bad_argument" }
+    }
+}

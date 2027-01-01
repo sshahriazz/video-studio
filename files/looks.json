@@ -1,0 +1,20 @@
+[
+  { "id": "neon", "name": "Neon", "ground": "#0b0f1e", "set": { "color": "none", "outline": [{ "color": "#39f6ff", "wide": 0.35 }], "glow": 0.6, "glowColor": "#39f6ff" } },
+  { "id": "neon-pink", "name": "Neon pink", "ground": "#1a0718", "set": { "color": "#ffe3f6", "outline": [{ "color": "#ff2bd6", "wide": 0.3 }], "glow": 0.7, "glowColor": "#ff2bd6" } },
+  { "id": "chrome", "name": "Chrome", "ground": "#1c2634", "set": { "color": "linear(180, #ffffff 0%, #9fb4c8 45%, #2b3a4a 50%, #dfe9f2 62%, #ffffff 100%)", "outline": [{ "color": "#0b1220", "wide": 0.35 }], "shine": 0.7 } },
+  { "id": "gold", "name": "Gold", "ground": "#1d1506", "set": { "color": "linear(180, #fff3c4 0%, #f2c14e 42%, #a86b12 52%, #ffe08a 70%, #c98a1b 100%)", "outline": [{ "color": "#4a2c05", "wide": 0.3 }], "shine": 0.6 } },
+  { "id": "sticker", "name": "Sticker", "ground": "#8fd3c8", "set": { "color": "accent", "outline": [{ "color": "#ffffff", "wide": 1.1 }], "shadow": 0.5 } },
+  { "id": "comic", "name": "Comic", "ground": "#3aa0ff", "set": { "color": "linear(180, #fff06a, #ff9f1a)", "outline": [{ "color": "#1a1a1a", "wide": 0.6 }], "depth": 1.6, "depthTurn": 140, "depthColor": "#1a1a1a" } },
+  { "id": "retro", "name": "Retro", "ground": "#f4e3c1", "set": { "color": "#e4572e", "depth": 2.4, "depthTurn": 135, "depthColor": "#17495a", "outline": [{ "color": "#fff4dc", "wide": 0.35 }] } },
+  { "id": "sunset", "name": "Sunset", "ground": "#20123a", "set": { "color": "linear(180, #ffd76a, #ff6a88, #8a4fff)" } },
+  { "id": "candy", "name": "Candy", "ground": "#ffe6f1", "set": { "color": "stripes(45, 1.6, #ff4f8b, #ff8fb5)", "outline": [{ "color": "#ffffff", "wide": 0.7 }], "shadow": 0.35 } },
+  { "id": "paper", "name": "Paper cut", "ground": "#d9c7a8", "set": { "color": "#fffaf0", "outline": [{ "color": "#ffffff", "wide": 0.5 }, { "color": "#e9dcc3", "wide": 0.5 }], "shadow": 0.7, "shadowY": 1.2, "noise": 0.3 } },
+  { "id": "long-shadow", "name": "Long shadow", "ground": "#2f80ed", "set": { "color": "#ffffff", "depth": 9, "depthTurn": 135, "depthColor": "#1f5fb8" } },
+  { "id": "block", "name": "Block", "ground": "#f6f1e7", "set": { "color": "accent", "depth": 2.2, "depthTurn": 150, "depthColor": "text" } },
+  { "id": "outline", "name": "Outline", "ground": "#1d2330", "set": { "color": "none", "outline": [{ "color": "text", "wide": 0.3 }] } },
+  { "id": "brand-gradient", "name": "Brand blend", "ground": "#f2f2f0", "set": { "color": "linear(100, accent, text)" } },
+  { "id": "pop-dots", "name": "Pop dots", "ground": "#ffd60a", "set": { "color": "dots(1.6, #ff2d55, #ffffff)", "outline": [{ "color": "#111111", "wide": 0.5 }] } },
+  { "id": "glitch", "name": "Glitch", "ground": "#0a0a0c", "set": { "color": "#ffffff", "glitch": 0.6 } },
+  { "id": "ink", "name": "Hand-drawn", "ground": "#f7f4ec", "set": { "color": "text", "wobble": 0.45 } },
+  { "id": "speed", "name": "Speed", "ground": "#111827", "set": { "color": "#ffffff", "slant": 12, "streak": 2.2, "streakTurn": 90 } }
+]

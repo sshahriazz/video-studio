@@ -501,6 +501,10 @@ const HELP: str = "Commands, all run in this folder:
   ./studio layouts                    build the scene layouts in scenes.blood
   ./studio import FILE ...            copy files into assets/
   ./studio brand [save|use|remove NAME]  brands kept for every video
+  ./studio object add SCENE text|shape|icon|line|picture|pieces FIELD=VALUE ...
+  ./studio object [list SCENE] [set SCENE ID FIELD=VALUE ...] [remove SCENE ID] [order SCENE ID front|back|up|down]
+  ./studio set SCENE KEY FIELD=VALUE ...   the place and look of any element; an empty value takes it out
+  ./studio look [list] [use|save NAME SCENE KEY] [remove NAME]  ready looks, such as neon or chrome
   ./studio clip NAME                  build a 3D shot from clips/NAME.blood
   ./studio clip-check NAME FRAMES     look at frames of a 3D shot
   ./studio catalog [WORDS]            find things for 3D shots
@@ -540,6 +544,9 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "voice" => voice_command(res, dir, args)?
             "music" => code = music_command(res, dir, args)
             "brand" => brand_command(dir, args)?
+            "object" => object_command(res, dir, args)?
+            "set" => set_command(res, dir, args)?
+            "look" => look_command(res, dir, args)?
             "stills" => { fresh_layouts(res, dir)?; stills_command(res, dir, args)? }
             "export" => { fresh_layouts(res, dir)?; export_command(res, dir, args)? }
             "import" => code = import_command(res, dir, args)

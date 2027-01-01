@@ -54,6 +54,7 @@ fn App.same_elsewhere(a: App) -> Vec<(str, str)> {
     if a.key.is_empty() || a.key == "captions" { return out }
     for id in a.doc.scenes() {
         if id == a.scene { continue }
+        if is_thing(a.key) { if thing_at(a.doc.things(id), thing_id(a.key)) >= 0 { out.push((id.clone(), a.key.clone())) }; continue }
         let at = "scenes/$id/${if a.key == "media" { "media" } else { a.key.replace(".", "/") }}"
         if a.key == "logo" || !a.doc.text(at).is_empty() { out.push((id.clone(), a.key.clone())) }
     }
@@ -63,7 +64,8 @@ fn App.fills(a: App, scene: str, key: str) -> bool { for s in a.film.seen { if s
 fn pick_pic(key: str) -> bool { key == "media" || key == "logo" }
 /// Whether a setting of one element means the same for another: a picture has no font, and words have no contrast.
 fn App.suits(a: App, field: str, scene: str, key: str) -> bool {
-    for x in SIDE_INK.to_vec() { if x == field { return pick_pic(a.key) == pick_pic(key) } }
+    if field == "font" || LOOK_WORDS.to_vec().contains(field) { return !pick_pic(a.key) && !pick_pic(key) }
+    for x in LOOK_ALL.to_vec() { if x == field && !LOOK_PICTURE.to_vec().contains(field) { return pick_pic(a.key) == pick_pic(key) } }
     for x in SIDE_GRADE.to_vec() { if x == field { return pick_pic(a.key) == pick_pic(key) } }
     for x in ["x", "y", "s", "px", "py"] { if x == field { return a.fills(a.scene, a.key) == a.fills(scene, key) } }
     true
@@ -89,6 +91,8 @@ fn App.also_at(a: App, path: str) -> Vec<str> {
 /// Left, right, up and down move the others by as much. Everything else gives them the same value.
 fn pick_by(path: str) -> bool { path.contains("/place/") && (path.ends_with("/x") || path.ends_with("/y")) }
 pub fn App.edit(mut a: App, path: str, v: std.json.Value) {
+    let (base, part) = mix_split(path)
+    if !part.is_empty() { a.edit(base, json_text(mix_write(mix_put(mix_read(a.doc.text(base)), part, v)))); return }
     let more = a.also_at(path)
     if more.is_empty() { a.doc.set(path, v, a.now); return }
     let by = (v.as_f64() ?? 0.0) - a.doc.num(path, 0.0)
@@ -96,13 +100,21 @@ pub fn App.edit(mut a: App, path: str, v: std.json.Value) {
     for p in more { all.push((p.clone(), if pick_by(path) { std.json.Value.from_f64(sg_round(a.doc.num(p, 0.0) + by)) } else { v.clone() })) }
     a.doc.set_all(all, path, a.now)
 }
-pub fn App.unset(mut a: App, path: str) { let all = a.also_at(path); all.push(path.clone()); side_drop_all(mut a.doc, all, a.now) }
+pub fn App.unset(mut a: App, path: str) {
+    let (base, part) = mix_split(path)
+    if part.starts_with("n") { let m = mix_read(a.doc.text(base)); let first = mix_first(m.kind); let i = mix_index(part); if i < first.len() { a.edit(path, std.json.Value.from_f64(first[i])) }; return }
+    if !part.is_empty() { a.unset(base); return }
+    let all = a.also_at(path); all.push(path.clone()); side_drop_all(mut a.doc, all, a.now) }
 /// Back to how the layout has it, for everything that is picked.
 fn pick_reset(mut a: App) {
     let all: Vec<str> = []
     if a.key == "captions" { all = ["captions/place/captions", "captions/fx/captions"] }
-    else { for x in a.picks() { for area in ["place", "fx", "move"] { all.push("scenes/${x.0}/$area/${x.1}") } } }
-    side_drop_all(mut a.doc, all, a.now)
+    else { for x in a.picks() { if !is_thing(x.1) { for area in ["place", "fx", "move"] { all.push("scenes/${x.0}/$area/${x.1}") } } } }
+    let bare: Vec<(str, std.json.Value)> = []
+    for x in a.picks() { if is_thing(x.1) { let p = "scenes/${x.0}/fx/${x.1}"; if a.doc.has(p) { bare.push((p.clone(), thing_bare(a.doc.get(p)))) } } }
+    if bare.is_empty() { side_drop_all(mut a.doc, all, a.now); return }
+    a.doc.set_all(bare, "", a.now)
+    for p in all { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } }
 }
 /// How many are picked.
 fn App.pick_count(a: App) -> u64 { a.picks().len() }
@@ -135,7 +147,7 @@ fn view_picks(a: App, mut v: ui.View<Msg>) {
     v.col("picks", ui.Box { gap: 4.0, pad: ui.Insets.xy(12.0, 10.0), style: st }) { mut v =>
         head(a.look, mut v, "n", if a.key.is_empty() { "$n scenes picked" } else { "$n elements picked" })
         small(a.look, mut v, "t", "What you change here changes in all of them.")
-        v.row("b", ui.Box {}) { mut v => push_button(a.look, mut v, "one", "Only this one", .Secondary, act("pick.one", "")) }
+        v.row("b", ui.Box { gap: 8.0 }) { mut v => push_button(a.look, mut v, "one", "Only this one", .Secondary, act("pick.one", "")); if a.picked_things().len() > 1 { push_button(a.look, mut v, "group", "Group", .Secondary, act("thing.group", "")) } }
     }
 }
 /// The scene panel when more than one scene is picked: only what fits them all.

@@ -88,7 +88,7 @@ def templates():
 
 
 def layouts():
-    rows = re.findall(r'SideChoice \{ value: "(title|media|list|quote|offer|cta)", name: "([^"]+)", note: "([^"]+)" \}', read("side.blood"))
+    rows = re.findall(r'LayoutInfo \{ value: "([^"]+)", name: "([^"]+)", note: "([^"]+)"', read("layouts.blood"))
     return table(("Layout", "What it shows", "Name in `project.json`"), [(n, w, f"`{v}`") for v, n, w in rows])
 
 

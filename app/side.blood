@@ -41,6 +41,8 @@ pub struct Side {
     takes: Vec<Take> = [], take: u64 = 0, takes_of: str = ""
     /// The look that was copied from an element: its settings as JSON, and its name.
     look: str = "", look_from: str = ""
+    /// Looks to put on with one click, the name being written for a new one, and the kind of object being chosen to add.
+    looks: Vec<ReadyLook> = [], look_name: str = "", adding: str = ""
     /// The caption words that are picked: the first, and how many. None when it is 0.
     word: u64 = 0, word_n: u64 = 0, word_of: str = ""
     /// The picked point of a movement, and the movement it belongs to.
@@ -61,7 +63,7 @@ fn side_split(s: str) -> Vec<str> { let out: Vec<str> = []; for p in s.split("|"
 fn side_num(s: str) -> f64 { std.num.parse_f64(s) ?? 0.0 }
 fn side_kind_of(path: str) -> str {
     let e = side_ext(path)
-    if e == "png" || e == "jpg" || e == "jpeg" || e == "webp" || e == "heic" || e == "gif" || e == "tiff" { return "picture" }
+    if e == "png" || e == "jpg" || e == "jpeg" || e == "webp" || e == "heic" || e == "gif" || e == "tiff" || e == "svg" { return "picture" }
     if e == "mp4" || e == "mov" || e == "m4v" || e == "webm" { return "video" }
     if e == "wav" || e == "mp3" || e == "m4a" || e == "aac" || e == "aiff" || e == "ogg" || e == "flac" { return "sound" }
     if e == "ttf" || e == "otf" { return "font" }
@@ -76,6 +78,7 @@ fn side_name(key: str) -> str {
     if key == "captions" { return "Captions" }
     if key.starts_with("items.") { return "Point ${(side_num(key[6..key.len()]) + 1.0).to_u64()}" }
     if key.starts_with("text.") { return side_title(key[5..key.len()].clone()) }
+    if is_thing(key) { return side_title(thing_id(key).replace("-", " ")) }
     side_title(key)
 }
 fn App.side_span(a: App) -> Option<Span> { for s in a.film.spans { if s.id == a.scene { return .Some(s.clone()) } }; .None }
@@ -91,6 +94,7 @@ fn App.side_full(a: App) -> bool {
 /// Whether something is painted behind the element, so that its colour and corners can be changed. The built-in layouts
 /// are known; a layout made for this video may paint one behind anything.
 fn App.side_backed(a: App) -> bool {
+    if is_thing(a.key) { return a.thing_type() == "text" }
     if a.key == "captions" || a.key == "text.button" || a.key.starts_with("items.") { return true }
     if a.key == "text.stars" { return false }
     if a.side_kind() == "panel" || side_fields(a.doc.text(a.of_scene("layout"))).is_empty() { return true }
@@ -228,7 +232,10 @@ fn side_pick(a: App, mut v: ui.View<Msg>, path: str, label: str, now: str, all: 
 fn side_colour(a: App, mut v: ui.View<Msg>, path: str, label: str, other: str) {
     let k = a.look.clone()
     let own = a.doc.text(path)
-    let hex = if own.is_empty() { other.clone() } else { own.clone() }
+    let hex = if own.is_empty() { a.doc.shade(other) } else { a.doc.shade(own) }
+    // A colour that follows the brand is kept by its name.
+    let named = side_hex(own) is .None && !own.is_empty()
+    let links = path.contains("/fx/") || path.contains("#")
     let open = a.side.picker == path
     v.col(path, ui.Box { gap: 8.0 }) { mut v =>
         v.row("row", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0 }) { mut v =>
@@ -242,10 +249,11 @@ fn side_colour(a: App, mut v: ui.View<Msg>, path: str, label: str, other: str) {
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             if !own.is_empty() && other.is_empty() { push_button(a.look, mut v, "r", "Reset", .Ghost, act("doc.drop", path)) }
             let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(if hex.is_empty() && a.side.draft_path != path { k.soft } else { k.ink }), pad: ui.Insets.xy(8.0, 0.0) })
-            let typed = if a.side.draft_path == path { a.side.draft.clone() } else { hex.clone() }
+            let typed = if a.side.draft_path == path { a.side.draft.clone() } else if named { own.clone() } else { hex.clone() }
             v.field("hex", if hex.is_empty() { "As designed" } else { "$label as hex" }, typed, ui.FieldSpec { w: .Fixed { pt: 88.0 }, h: .Fixed { pt: 26.0 }, font: .Some(ui.Font.sized(12.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("side.hex", "$path|$s") })
         }
         if open {
+            if named && links { small(a.look, mut v, "link", "Follows the brand's ${own} colour.") }
             let n = side_hex(hex) ?? 0xc8391au32
             let c = side_hsv(n)
             let hue = a.side.hue
@@ -271,7 +279,7 @@ fn side_colour(a: App, mut v: ui.View<Msg>, path: str, label: str, other: str) {
                     let own = a.doc.text(brand[i])
                     if side_hex(own) is .Some(m) {
                         let st = v.style(ui.Style { bg: .Some(rgb(m)), border: .Some(k.line), border_w: 1.0, radius: 5.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
-                        v.button_box(names[i], "Use the brand's ${names[i]} colour", .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, act("side.hex", "$path|$own"))
+                        v.button_box(names[i], "Use the brand's ${names[i]} colour", .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, act("side.hex", "$path|${if links { ["background", "text", "accent"][i] } else { own }}"))
                     }
                 }
                 for x in ["#ffffff", "#111111"] {
@@ -560,14 +568,7 @@ fn side_short(s: str, most: u64) -> str {
 
 const SIDE_MOVES: [str; 6] = ["cut", "fade", "slide", "rise", "zoom", "wipe"]
 /// What each built-in layout has room for.
-fn side_fields(layout: str) -> Vec<str> {
-    if layout == "quote" { return ["quote", "author", "stars"] }
-    if layout == "offer" { return ["title", "price", "note"] }
-    if layout == "cta" { return ["title", "button", "contact"] }
-    if layout == "list" { return ["title"] }
-    if layout == "title" || layout == "media" { return ["title", "subtitle"] }
-    []
-}
+fn side_fields(layout: str) -> Vec<str> { if layout_info(layout) is .Some(x) { x.fields.clone() } else { [] } }
 fn side_scene(a: App, mut v: ui.View<Msg>) {
     if a.scene.is_empty() || !a.doc.has("scenes/${a.scene}") {
         head(a.look, mut v, "h", "No scene picked")
@@ -578,10 +579,8 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
     let layout = a.doc.text(a.of_scene("layout"))
     side_box(a, mut v, a.of_scene("say"), "What the voice says", "Leave empty for a scene without a voice.", 2)
     view_line_voice(a, mut v)
-    let layouts: Vec<SideChoice> = [
-        SideChoice { value: "title", name: "Title", note: "Big words, with or without a picture" }, SideChoice { value: "media", name: "Full picture", note: "A picture or video with words on it" }
-        SideChoice { value: "list", name: "List", note: "Points that appear as they are said" }, SideChoice { value: "quote", name: "Quote", note: "What a customer said, with stars" }
-        SideChoice { value: "offer", name: "Offer", note: "A price that counts up" }, SideChoice { value: "cta", name: "Closing", note: "What to do next, with a button" }]
+    let layouts: Vec<SideChoice> = []
+    for x in layout_list() { layouts.push(SideChoice { value: x.value.clone(), name: x.name.clone(), note: x.note.clone() }) }
     let known = false
     for c in layouts { if c.value == layout { known = true } }
     if !known { layouts.push(SideChoice { value: layout.clone(), name: side_title(layout), note: "Made for this video" }) }
@@ -590,7 +589,8 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
         let fields = side_fields(layout)
         for x in a.doc.keys(a.of_scene("text")) { if !side_has(fields, x) { fields.push(x.clone()) } }
         for x in fields { side_box(a, mut v, a.of_scene("text/$x"), side_title(x), "", 1) }
-        if layout == "list" || layout == "offer" || a.doc.count(a.of_scene("items")) > 0 { side_items(a, mut v) }
+        let item: str = if layout_info(layout) is .Some(x) { x.item.clone() } else { "" }
+        if !item.is_empty() || a.doc.count(a.of_scene("items")) > 0 { side_items(a, mut v, item) }
     }
     let media = a.doc.text(a.of_scene("media"))
     let video = side_kind_of(media) == "video"
@@ -605,6 +605,7 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
         side_shot(a, mut v)
         side_files(a, mut v, "picture video", media, "side.media")
     }
+    if layout == "before-after" { side_section(a, mut v, "first", "Picture before", true) { mut v => side_files(a, mut v, "picture video", a.doc.text(a.of_scene("data/before")), "side.beforepic") } }
     if video {
         side_section(a, mut v, "video", "Video", true) { mut v =>
             num_row(a, mut v, a.of_scene("mediaStart"), "Start at", 0.0, 30.0, 0.1, 0.0, " s")
@@ -627,20 +628,22 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
         if (if own.is_empty() { base.clone() } else { own.clone() }) != "cut" { num_row(a, mut v, a.of_scene("transitionLen"), "Takes", 0.1, 1.5, 0.05, 0.45, " s") }
     }
     side_section(a, mut v, "mood", "More", false) { mut v =>
+        side_pick(a, mut v, a.of_scene("tone"), "Colours of this scene", a.doc.text(a.of_scene("tone")), [SideChoice { value: "", name: "On the background colour" }, SideChoice { value: "accent", name: "On the accent colour" }, SideChoice { value: "ink", name: "On the text colour" }])
         num_row(a, mut v, a.of_scene("vignette"), "Dark edges", 0.0, 1.0, 0.05, 0.0, "")
         num_row(a, mut v, a.of_scene("grain"), "Film grain", 0.0, 1.0, 0.05, 0.0, "")
         side_flag(a, mut v, a.of_scene("captions"), "Captions in this scene", true)
         side_flag(a, mut v, "captions/on", "Captions in the whole video", true)
+        side_flag(a, mut v, "loop", "The video runs round for ever", false)
     }
 }
 /// The way into the 3D editor, for a clip that was made as a 3D shot.
 fn side_shot(a: App, mut v: ui.View<Msg>) { if !a.side.shot.is_empty() { v.row("shot", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Edit in 3D", .Secondary, act("look3.open", "")) } } }
 /// The points of a list: each can be changed, moved and taken out.
-fn side_items(a: App, mut v: ui.View<Msg>) {
+fn side_items(a: App, mut v: ui.View<Msg>, form: str) {
     let k = a.look.clone()
     let n = a.doc.count(a.of_scene("items"))
     v.col("items", ui.Box { gap: 6.0 }) { mut v =>
-        small(a.look, mut v, "l", "Points")
+        small(a.look, mut v, "l", if form.contains("|") { "Points, each written: $form" } else { "Points" })
         for i in 0..n {
             let path = a.of_scene("items/$i")
             v.row_ix(i, ui.Box { align: .Center, gap: 2.0 }) { mut v =>
@@ -662,6 +665,7 @@ fn side_small_button(k: Look, mut v: ui.View<Msg>, key: str, label: str, symbol:
 fn App.side_elements(a: App) -> Vec<str> {
     let out: Vec<str> = []
     for s in a.film.seen { if s.scene == a.scene && !side_has(out, s.key) && s.key != "captions" { out.push(s.key.clone()) } }
+    for x in a.doc.things(a.scene) { let key = "objects.${fk_str(x, "id")}"; if !side_has(out, key) { out.push(key) } }
     for x in a.doc.keys(a.of_scene("text")) { let key = "text.$x"; if !side_has(out, key) && !a.doc.text(a.of_scene("text/$x")).is_empty() { out.push(key) } }
     if !a.doc.text(a.of_scene("media")).is_empty() && !side_has(out, "media") { out.push("media") }
     out.push("captions")
@@ -676,6 +680,7 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
     }
     // Three names to a line, so long ones stay readable. The lines are worked out before anything is drawn: while the
     // window handles a click it may skip what is inside a box, so nothing in there may be needed to go on.
+    view_add(a, mut v)
     let all = a.side_elements()
     let lines: Vec<(u64, u64)> = []
     let (from, used): (u64, f32) = (0, 0.0)
@@ -713,12 +718,16 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
     view_picks(a, mut v)
     let words = a.key.starts_with("text.")
     if words && a.pick_count() < 2 { side_box(a, mut v, a.of_scene("text/${a.key[5..a.key.len()]}"), if a.key == "text.stars" { "How many, up to 5" } else { "Words" }, "", 1) }
+    if a.thing_type() == "text" && a.pick_count() < 2 { side_box(a, mut v, a.of_key("text"), "Words", "", 1) }
+    view_thing(a, mut v)
+    if a.thing_type() != "group" && a.thing_type() != "pieces" && !full { view_looks(a, mut v) }
     if !full {
         side_section(a, mut v, "place", "Position", true) { mut v =>
             num_row(a, mut v, a.side_place("x"), "Left or right", -60.0, 60.0, 1.0, 0.0, "%")
             num_row(a, mut v, a.side_place("y"), "Up or down", -60.0, 60.0, 1.0, 0.0, "%")
             num_row(a, mut v, a.side_place("s"), "Size", 0.2, 3.0, 0.05, 1.0, "×")
             num_row(a, mut v, a.of_key("turn"), "Turn", -180.0, 180.0, 1.0, 0.0, "°")
+            if a.key != "captions" { view_align(a, mut v) }
         }
     } else {
         side_section(a, mut v, "aim", "Framing", true) { mut v =>
@@ -728,6 +737,7 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
             if a.doc.num(a.side_place("s"), 1.0) <= 1.0 { small(a.look, mut v, "why", "Aiming needs picture outside the frame. Zoom in if nothing moves.") }
         }
     }
+    if a.key != "captions" { view_arrive(a, mut v) }
     view_movement(a, mut v)
     if kind == "picture" {
         if a.key == "media" { side_shot(a, mut v) }
@@ -750,16 +760,14 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
     side_section(a, mut v, "look", "Look", true) { mut v =>
         let backed = kind != "picture" && a.side_backed()
         if kind != "picture" {
-            if kind == "text" || a.key == "text.stars" { side_colour(a, mut v, a.of_key("color"), if kind == "text" { "Words" } else { "Stars" }, "") }
-            if backed { side_colour(a, mut v, a.of_key("fill"), "Behind", "") }
+            if kind == "text" || kind == "shape" || a.key == "text.stars" { side_paint(a, mut v, a.of_key("color"), if kind == "text" { "Words" } else if a.key == "text.stars" { "Stars" } else { "Colour" }) }
+            if backed { side_paint(a, mut v, a.of_key("fill"), "Behind") }
             if kind == "text" { side_font_pick(a, mut v, a.of_key("font"), "Font", true) }
         }
         num_row(a, mut v, a.of_key("opacity"), "Opacity", 0.0, 1.0, 0.05, 1.0, "")
         side_flag(a, mut v, a.of_key("hidden"), "Hide it", false)
         if side_has(a.side.folds, "look-more") {
             if backed || (kind == "picture" && !full) { num_row(a, mut v, a.of_key("round"), "Round corners", 0.0, 20.0, 0.5, 0.0, "") }
-            if !full { num_row(a, mut v, a.of_key("shadow"), "Shadow", 0.0, 1.0, 0.05, 0.0, "") }
-            num_row(a, mut v, a.of_key("glow"), "Glow", 0.0, 1.0, 0.05, 0.0, "")
             num_row(a, mut v, a.of_key("blur"), "Blur", 0.0, 10.0, 0.25, 0.0, "")
             // Nothing lies under a picture that fills the frame.
             if full { side_more(a, mut v, "look-more"); return }
@@ -769,25 +777,30 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
         }
         side_more(a, mut v, "look-more")
     }
+    if a.thing_type() == "group" { return }
+    if !full { view_outline(a, mut v) }
+    if kind == "text" { view_lettering(a, mut v) }
+    view_effects(a, mut v)
 }
-/// What belongs to the look of anything, of a picture and of words. Where it is, how it is turned and whether it is hidden do not.
-const SIDE_LOOK: [str; 7] = ["opacity", "round", "shadow", "glow", "blur", "blend", "fill"]
+/// What belongs to a look is in LOOK_ALL, and for a picture also its light and colours. Where it is, how it is turned, how it
+/// moves and whether it is hidden do not.
 const SIDE_GRADE: [str; 8] = ["exposure", "contrast", "saturation", "warmth", "tint", "key", "screen", "key_edge"]
-const SIDE_INK: [str; 2] = ["color", "font"]
 fn side_look_of(fx: std.json.Value) -> str {
     let o = std.json.object()
-    for list in [SIDE_LOOK.to_vec(), SIDE_GRADE.to_vec(), SIDE_INK.to_vec()] { for f in list { if fx.get_view(f) is .Some(x) { o.push(f, x.to_owned()) } } }
+    for list in [LOOK_ALL.to_vec(), SIDE_GRADE.to_vec(), ["font"]] { for f in list { if fx.get_view(f) is .Some(x) { o.push(f, x.to_owned()) } } }
     o.finish().encode()
 }
 /// The settings of a look that the picked element can have, as its panel shows them.
 fn App.side_looks(a: App) -> Vec<str> {
     let (kind, full) = (a.side_kind(), a.side_full())
     let backed = kind != "picture" && a.side_backed()
-    let out: Vec<str> = ["opacity", "glow", "blur"]
-    if !full { out.push("shadow"); out.push("blend") }
-    if backed || (kind == "picture" && !full) { out.push("round") }
-    if backed { out.push("fill") }
-    if kind == "text" || a.key == "text.stars" { out.push("color") }
+    let out: Vec<str> = []
+    for f in (if kind == "picture" { LOOK_PICTURE.to_vec() } else { LOOK_ALL.to_vec() }) {
+        if full && (f == "shadow" || f == "blend" || f == "round" || f == "shadowColor") { continue }
+        if !backed && kind != "picture" && (f == "fill" || f == "round") { continue }
+        if kind != "text" && LOOK_WORDS.to_vec().contains(f) { continue }
+        out.push(f.clone())
+    }
     if kind == "text" { out.push("font") }
     if kind == "picture" { for f in SIDE_GRADE.to_vec() { out.push(f.clone()) } }
     out
@@ -849,6 +862,7 @@ fn side_brand(a: App, mut v: ui.View<Msg>) {
         side_colour(a, mut v, "brand/background", "Background", "#ffffff")
         side_colour(a, mut v, "brand/text", "Text", "#111111")
         side_colour(a, mut v, "brand/accent", "Accent", "#c8391a")
+        side_pick(a, mut v, "brand/ground", "Behind scenes without a picture", a.doc.text("brand/ground"), grounds())
     }
     side_section(a, mut v, "logo", "Logo", true) { mut v =>
         let logo = a.doc.text("brand/logo")
@@ -940,6 +954,7 @@ fn App.side_used(a: App) -> Vec<u32> {
     let all = ""
     for id in a.doc.scenes() {
         for x in a.doc.keys("scenes/$id/text") { all.push(a.doc.text("scenes/$id/text/$x")) }
+        for x in a.doc.things(id) { all.push(fk_str(x, "text")) }
         for i in 0..a.doc.count("scenes/$id/items") { all.push(a.doc.text("scenes/$id/items/$i")) }
         all.push(a.doc.text("scenes/$id/say"))
     }
@@ -962,6 +977,7 @@ fn side_look_for(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } 
     let fresh = a.side.seen_dir != a.dir
     if fresh { side_forget(mut a) }
     if fresh || a.tab == 3 { a.side.brands = saved_brands() }
+    if fresh || a.side.looks.is_empty() { a.side.looks = ready_looks(a.res) }
     a.side.seen_dir = a.dir.clone()
     a.side.seen_at = a.now
     a.side.stale = false
@@ -1071,7 +1087,7 @@ fn side_ask_files(exts: Vec<str>, prompt: str) -> Vec<str> needs { ui.desktop.Ho
     let got = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { prompt: .Some(prompt.clone()), allows_multiple: true, allowed_extensions: exts.clone() })? } catch { _ => .None }
     got ?? []
 }
-fn side_take_colour(mut a: App, path: str) { if side_hex(a.doc.text(path)) is .Some(n) { let c = side_hsv(n); if c.s > 0.02 && c.v > 0.02 { a.side.hue = c.h } } }
+fn side_take_colour(mut a: App, path: str) { if side_hex(a.doc.shade(a.doc.text(path))) is .Some(n) { let c = side_hsv(n); if c.s > 0.02 && c.v > 0.02 { a.side.hue = c.h } } }
 /// Moves one step, or one word, from a place in the text.
 fn side_step(s: str, at: u64, right: bool, how: str) -> u64 {
     if how == "line" { let x = at; while x > 0 && s.byte(x - 1) != 10u8 { x -= 1 }; return if x == at && x > 0 { x - 1 } else { x } }
@@ -1108,7 +1124,8 @@ fn side_before(mut a: App, on: bool) {
         if !a.doc.has(a.of_key("")) && !a.doc.has(a.side_place("")) { return }
         a.side.kept = a.doc.root.encode()
         a.side.kept_dirty = a.doc.rev != a.doc.saved
-        for p in [a.of_key(""), a.side_place("")] { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } }
+        if is_thing(a.key) { let p = a.of_key(""); a.doc.root = with(a.doc.root, parts_of(p), 0, .Some(thing_bare(a.doc.get(p)))) }
+        else { for p in [a.of_key(""), a.side_place("")] { if a.doc.has(p) { a.doc.root = with(a.doc.root, parts_of(p), 0, .None) } } }
         a.doc.rev += 1
         a.doc.saved = a.doc.rev
         a.side.kept_rev = a.doc.rev
@@ -1144,13 +1161,14 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
         "picker" => { a.side.picker = if a.side.picker == arg { "" } else { arg.clone() }; side_take_colour(mut a, arg); true }
         "hue" => {
             a.side.hue = side_num(ps[1])
-            let c = side_hsv(side_hex(a.doc.text(ps[0])) ?? 0xc8391au32)
+            let c = side_hsv(side_hex(a.doc.shade(a.doc.text(ps[0]))) ?? 0xc8391au32)
             let (s, b): (f64, f64) = if c.s < 0.02 || c.v < 0.02 { (0.8, 0.8) } else { (c.s, c.v) }
             a.edit(ps[0], json_text(side_hex_text(side_rgb(a.side.hue, s, b))))
             true
         }
         "hex" => {
-            if side_hex(ps[1]) is .Some(n) { a.edit(ps[0], json_text(side_hex_text(n))); a.side.draft_path = ""; side_take_colour(mut a, ps[0]) }
+            if (ps[0].contains("/fx/") || ps[0].contains("#")) && MIX_NAMES.to_vec().contains(ps[1]) { a.edit(ps[0], json_text(ps[1])); a.side.draft_path = ""; side_take_colour(mut a, ps[0]) }
+            else if side_hex(ps[1]) is .Some(n) { a.edit(ps[0], json_text(side_hex_text(n))); a.side.draft_path = ""; side_take_colour(mut a, ps[0]) }
             else { a.side.draft_path = ps[0].clone(); a.side.draft = ps[1].clone() }
             true
         }
@@ -1161,7 +1179,7 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             a.say("Sent to Claude Code. Watch it work on the right.")
             true
         }
-        "add" => { if arg == "media" { side_add(mut a, a.of_scene("media"), "picture video") } else if arg == "logo" { side_add(mut a, "brand/logo", "picture") } else { side_add(mut a, "", "") }; true }
+        "add" => { if arg == "media" { side_add(mut a, a.of_scene("media"), "picture video") } else if arg == "logo" { side_add(mut a, "brand/logo", "picture") } else if arg.contains("#") { side_add(mut a, arg, "picture video") } else { side_add(mut a, "", "") }; true }
         "font" => {
             let (got, bad) = import_all(a.res, a.dir, if arg.is_empty() { side_ask_files(["ttf", "otf"], "Add font") } else { [arg.clone()] }, false)
             if got.len() > 0 { side_look_for(mut a); let name = side_leaf(got[0]); for f in a.side.fonts { if f.path == got[0] { name = f.name.clone() } }; a.side.list = "brand/font"; a.say("Added $name. Choose where to use it.") }
@@ -1170,6 +1188,7 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
         }
         "reveal" => { let _ = try { ui.desktop.reveal_file("${a.dir}/$arg")?; true } catch { _ => false }; true }
         "media" => { a.doc.set(a.of_scene("media"), json_text(arg), a.now); true }
+        "beforepic" => { a.doc.set(a.of_scene("data/before"), json_text(arg), a.now); true }
         "logo" => { a.doc.set("brand/logo", json_text(arg), a.now); true }
         "freeze" => {
             let path = a.of_scene("freeze")

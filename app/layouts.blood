@@ -1,0 +1,30 @@
+/// The layouts that come with the app: what people call them, which words they have room for, and what a new scene with
+/// one starts with. The panels, the timeline, the checks and FEATURES.md all read this list.
+namespace studio
+
+pub struct LayoutInfo { value: str, name: str, note: str, fields: Vec<str> = [], item: str = "", media: bool = false, words: str = "{}", items: Vec<str> = [] }
+pub fn layout_list() -> Vec<LayoutInfo> { [
+    LayoutInfo { value: "title", name: "Title", note: "Big words, with or without a picture", fields: ["title", "subtitle"], media: true, words: "{\"title\":\"New scene\"}" }
+    LayoutInfo { value: "media", name: "Full picture", note: "A picture or video with words on it", fields: ["title", "subtitle"], media: true, words: "{\"title\":\"\"}" }
+    LayoutInfo { value: "list", name: "List", note: "Points that appear as they are said", fields: ["title"], item: "Point", media: true, words: "{\"title\":\"New scene\"}", items: ["First point", "Second point"] }
+    LayoutInfo { value: "quote", name: "Quote", note: "What a customer said, with stars", fields: ["quote", "author", "stars"], media: true, words: "{\"quote\":\"What a customer said\",\"author\":\"Their name\"}" }
+    LayoutInfo { value: "offer", name: "Offer", note: "A price that counts up", fields: ["title", "price", "note"], item: "Small tag", media: true, words: "{\"title\":\"Your offer\",\"price\":\"\"}" }
+    LayoutInfo { value: "cta", name: "Closing", note: "What to do next, with a button", fields: ["title", "button", "contact"], media: true, words: "{\"title\":\"What to do next\",\"button\":\"Get in touch\"}" }
+    LayoutInfo { value: "words", name: "Full-width words", note: "Every line as wide as the frame, one on a block of colour", fields: ["title", "highlight", "subtitle"], media: true, words: "{\"title\":\"Say it very large\",\"highlight\":\"very large\"}" }
+    LayoutInfo { value: "rows", name: "Running rows", note: "Rows of words that run past each other", fields: ["title", "subtitle", "rows"], words: "{\"title\":\"New\",\"rows\":\"Your words\"}" }
+    LayoutInfo { value: "before-after", name: "Before and after", note: "A line sweeps over the first picture and leaves the second", fields: ["title", "before", "after"], media: true, words: "{\"title\":\"What changed\",\"before\":\"Before\",\"after\":\"After\"}" }
+    LayoutInfo { value: "product", name: "Product", note: "One thing to sell, with its price on a sticker", fields: ["title", "subtitle", "price"], media: true, words: "{\"title\":\"Your product\",\"price\":\"\"}" }
+    LayoutInfo { value: "labels", name: "Labels on a picture", note: "Names that point at parts of the picture", fields: ["title"], item: "Name | across % | down %", media: true, words: "{\"title\":\"What is in it\"}", items: ["First part | 30 | 35", "Second part | 70 | 55"] }
+    LayoutInfo { value: "phone", name: "Phone", note: "Your app or website on a phone", fields: ["title", "subtitle", "screen", "button"], item: "Row | sign", media: true, words: "{\"title\":\"On your phone\",\"screen\":\"My app\",\"button\":\"Start\"}", items: ["First row | check", "Second row | calendar"] }
+    LayoutInfo { value: "browser", name: "Browser", note: "Your website in a browser window", fields: ["title", "subtitle", "address", "screen", "button"], item: "Row | sign", media: true, words: "{\"title\":\"On the web\",\"address\":\"yourshop.com\",\"button\":\"Start\"}", items: ["First row | check", "Second row | calendar"] }
+    LayoutInfo { value: "chart", name: "Chart", note: "Bars that grow to their numbers", fields: ["title", "number", "subtitle"], item: "Name | number", words: "{\"title\":\"How it grew\"}", items: ["January | 20", "February | 35", "March | 60"] }
+    LayoutInfo { value: "numbers", name: "Big numbers", note: "Numbers that count up", fields: ["title"], item: "Number | what it counts", words: "{\"title\":\"\"}", items: ["100 | of something", "50% | of something else"] }
+    LayoutInfo { value: "steps", name: "Steps", note: "Numbered steps on a line that draws itself", fields: ["title"], item: "Step | a few words | sign", words: "{\"title\":\"How it works\"}", items: ["First step", "Second step", "Third step"] }
+    LayoutInfo { value: "verdict", name: "True or false", note: "A stamp lands on what people believe", fields: ["title", "stamp", "subtitle"], words: "{\"title\":\"What people believe\",\"stamp\":\"Myth\",\"subtitle\":\"What is true\"}" }
+    LayoutInfo { value: "plans", name: "Prices", note: "Prices next to each other", fields: ["title", "best"], item: "Name | price | what you get", words: "{\"title\":\"Pick one\",\"best\":\"Standard\"}", items: ["Basic | $10 | One thing", "Standard | $20 | Two things"] }
+    LayoutInfo { value: "place", name: "Map", note: "A street map, a pin and the address", fields: ["title", "address", "hours"], words: "{\"title\":\"Find us\",\"address\":\"Your street\"}" }
+    LayoutInfo { value: "idea", name: "One idea", note: "A large drawn sign and what it means", fields: ["title", "icon", "subtitle"], words: "{\"title\":\"One idea\",\"icon\":\"bulb\"}" }
+] }
+fn layout_info(layout: str) -> Option<LayoutInfo> { for x in layout_list() { if x.value == layout { return .Some(x.clone()) } }; .None }
+/// What moves behind the words of scenes without a picture.
+fn grounds() -> Vec<SideChoice> { [SideChoice { value: "", name: "Plain colour" }, SideChoice { value: "rays", name: "Rays" }, SideChoice { value: "dots", name: "Dots" }, SideChoice { value: "grid", name: "Grid" }, SideChoice { value: "rings", name: "Rings" }, SideChoice { value: "blobs", name: "Blobs" }, SideChoice { value: "stripes", name: "Stripes" }] }

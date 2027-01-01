@@ -1,0 +1,163 @@
+/// What an element is filled with, as it is written in project.json, and changing one part of it.
+///
+/// A colour is `#ffd05a`, or a name that follows the brand: `accent`, `text`, `background`, `on-accent`. A share of it is
+/// `accent/40`. Instead of one colour there can be `linear(180, #fff, accent 60%)`, `radial(a, b)`, `corners(a, b, c, d)`,
+/// `stripes(45, 3, a, b)`, `dots(3, back, dot)`, `picture(assets/x.jpg)`, `none`, or for showers of pieces `a, b, c`.
+///
+/// A control changes one part: `PATH#kind`, `PATH#c0` for the first colour, `PATH#n0` for the first number, `PATH#f` for
+/// the file. `Doc.get` reads such a path and `App.edit` writes it, so sliders and colour boxes work on them as on any field.
+namespace studio
+
+pub struct Mix { kind: str = "", nums: Vec<f64> = [], stops: Vec<(str, f64)> = [], file: str = "" }
+const MIX_NAMES: [str; 6] = ["accent", "text", "background", "on-accent", "white", "black"]
+/// How many numbers come first, and the fewest and most colours.
+fn mix_shape(kind: str) -> (u64, u64, u64) { match kind { "linear" => (1, 2, 6), "radial" => (0, 2, 6), "corners" => (0, 4, 4), "stripes" => (2, 2, 4), "dots" => (1, 2, 2), "list" => (0, 1, 6), "one" => (0, 1, 1), _ => (0, 0, 0) } }
+fn mix_first(kind: str) -> Vec<f64> { match kind { "linear" => [180.0], "stripes" => [45.0, 3.0], "dots" => [3.0], _ => [] } }
+fn mix_read(text: str) -> Mix {
+    let s: str = text.trim().clone()
+    if s.is_empty() { return Mix {} }
+    if s == "none" || s == "clear" { return Mix { kind: "none" } }
+    let open = s.split("(")
+    if open.len() < 2 || !s.ends_with(")") {
+        let all = s.split(",")
+        if all.len() < 2 { return Mix { kind: "one", stops: [(s, -1.0)] } }
+        let out = Mix { kind: "list" }
+        for x in all { if !x.trim().is_empty() { out.stops.push((x.trim().clone(), -1.0)) } }
+        return out
+    }
+    let m = Mix { kind: open[0].trim().clone(), nums: mix_first(open[0].trim()) }
+    let inside: str = s[open[0].len() + 1..s.len() - 1].clone()
+    if m.kind == "picture" { m.file = inside.trim().clone(); return m }
+    let n = 0u64
+    for x in inside.split(",") {
+        let w: str = x.trim().clone()
+        if w.is_empty() { continue }
+        if m.stops.is_empty() { let v = std.num.parse_f64(w.replace("deg", "")) ?? -99999.0; if v > -99990.0 { if n < m.nums.len() { m.nums[n] = v } else { m.nums.push(v) }; n += 1; continue } }
+        let ps = w.split(" ")
+        let at = if ps.len() > 1 && ps[ps.len() - 1].ends_with("%") { std.num.parse_f64(ps[ps.len() - 1].replace("%", "")) ?? -1.0 } else { -1.0 }
+        m.stops.push((ps[0].clone(), at))
+    }
+    m
+}
+fn mix_write(m: Mix) -> str {
+    if m.kind == "none" { return "none" }
+    if m.kind == "picture" { return "picture(${m.file})" }
+    let parts: Vec<str> = []
+    for n in m.nums { parts.push(schema_number(n)) }
+    for s in m.stops { parts.push(if s.1 >= 0.0 { "${s.0} ${schema_number(s.1)}%" } else { s.0.clone() }) }
+    if m.kind == "one" || m.kind == "list" || m.kind.is_empty() { std.text.join(parts, ", ") } else { "${m.kind}(${std.text.join(parts, ", ")})" }
+}
+/// The same colours in another kind of paint. What is missing comes from the brand.
+fn mix_to(m: Mix, kind: str) -> Mix {
+    let (_, least, most) = mix_shape(kind)
+    let out = Mix { kind: kind.clone(), nums: mix_first(kind), file: m.file.clone() }
+    for s in m.stops { if out.stops.len() < most { out.stops.push((s.0.clone(), if kind == "linear" || kind == "radial" { s.1 } else { -1.0 })) } }
+    for x in ["accent", "text", "background", "on-accent"] { if out.stops.len() < least { let have = false; for s in out.stops { if s.0 == x { have = true } }; if !have { out.stops.push((x.clone(), -1.0)) } } }
+    out
+}
+fn mix_index(part: str) -> u64 { (std.num.parse_f64(part[1..part.len()]) ?? 0.0).to_u64() }
+fn mix_get(m: Mix, part: str) -> std.json.Value {
+    if part == "kind" { return json_text(m.kind) }
+    if part == "f" { return json_text(m.file) }
+    let i = mix_index(part)
+    if part.starts_with("c") && i < m.stops.len() { return json_text(m.stops[i].0) }
+    if part.starts_with("n") && i < m.nums.len() { return std.json.Value.from_f64(m.nums[i]) }
+    std.json.Value.Null
+}
+fn mix_put(m: Mix, part: str, v: std.json.Value) -> Mix {
+    let out = m.clone()
+    if part == "kind" { return mix_to(m, v.as_str() ?? "one") }
+    if part == "f" { out.kind = "picture"; out.file = v.as_str() ?? ""; return out }
+    let i = mix_index(part)
+    if part.starts_with("c") { if out.stops.is_empty() { out.kind = "one"; out.stops.push(("", -1.0)) }; if i < out.stops.len() { out.stops[i].0 = v.as_str() ?? out.stops[i].0 } }
+    if part.starts_with("n") && i < out.nums.len() { out.nums[i] = v.as_f64() ?? out.nums[i] }
+    out
+}
+/// `PATH#PART` as its two halves. The part is empty for any other path.
+fn mix_split(path: str) -> (str, str) { let ps = path.split("#"); if ps.len() == 2 { (ps[0].clone(), ps[1].clone()) } else { (path.clone(), "") } }
+fn Doc.brand_hex(d: Doc, path: str, other: str) -> str { let x = d.text(path); if side_hex(x) is .Some(_) { x } else { other.clone() } }
+/// A colour as `#rrggbb`, whether it is written so or as a name of the brand. Empty when it is no colour.
+fn Doc.shade(d: Doc, name: str) -> str {
+    let w: str = name.split("/")[0].trim().clone()
+    match w {
+        "accent" => d.brand_hex("brand/accent", "#c8391a"), "text" => d.brand_hex("brand/text", "#111111"), "background" => d.brand_hex("brand/background", "#ffffff"), "white" => "#ffffff", "black" => "#111111"
+        "on-accent" => if side_hex(d.brand_hex("brand/accent", "#c8391a")) is .Some(n) { if eye_light((n >> 16u32).to_u8(), ((n >> 8u32) & 255u32).to_u8(), (n & 255u32).to_u8()) > 0.35 { "#111111" } else { "#ffffff" } } else { "#ffffff" }
+        _ => if side_hex(w) is .Some(n) { side_hex_text(n) } else { "" }
+    }
+}
+/// What is wrong with a paint, or nothing.
+fn mix_wrong(text: str) -> str {
+    let m = mix_read(text)
+    if m.kind.is_empty() || m.kind == "none" { return "" }
+    if m.kind == "picture" { return if m.file.is_empty() { "names no picture" } else { "" } }
+    let (_, least, _) = mix_shape(m.kind)
+    if least == 0 { return "is not a kind of paint the app knows" }
+    if m.stops.len() < least { return "needs at least $least colours" }
+    let plain = Doc {}
+    for s in m.stops { if s.0 != "clear" && s.0 != "none" && plain.shade(s.0).is_empty() { return "has \"${s.0}\", which is not a colour" } }
+    ""
+}
+
+// ---------- in the panel
+
+fn mix_kinds(text: bool) -> Vec<SideChoice> { [
+    SideChoice { value: "", name: "As designed" }, SideChoice { value: "one", name: "One colour" }, SideChoice { value: "linear", name: "Gradient", note: "From one colour to the next" }
+    SideChoice { value: "radial", name: "Round gradient", note: "From the middle outwards" }, SideChoice { value: "corners", name: "Four corners", note: "A colour in each corner, mixed between" }
+    SideChoice { value: "stripes", name: "Stripes" }, SideChoice { value: "dots", name: "Dots" }, SideChoice { value: "picture", name: "Picture or video", note: if text { "Shown inside the letters" } else { "Shown inside the shape" } }
+    SideChoice { value: "none", name: "Empty", note: "Only its outline shows" }
+] }
+/// What something is painted with: the kind, its colours and its numbers.
+fn side_paint(a: App, mut v: ui.View<Msg>, path: str, label: str) {
+    let m = mix_read(a.doc.text(path))
+    v.col("$path-paint", ui.Box { gap: 10.0 }) { mut v =>
+        if m.kind.is_empty() || m.kind == "one" { side_colour(a, mut v, path, label, "") }
+        else { paint_bar(a, mut v, m) }
+        side_pick(a, mut v, "$path#kind", if m.kind.is_empty() || m.kind == "one" { "Filled with" } else { label }, m.kind, mix_kinds(a.side_kind() == "text"))
+        match m.kind {
+            "linear" => num_row(a, mut v, "$path#n0", "Direction", 0.0, 360.0, 5.0, 180.0, "°")
+            "stripes" => { num_row(a, mut v, "$path#n0", "Direction", 0.0, 180.0, 5.0, 45.0, "°"); num_row(a, mut v, "$path#n1", "Stripe width", 0.3, 20.0, 0.1, 3.0, "") }
+            "dots" => num_row(a, mut v, "$path#n0", "Dot size", 0.8, 15.0, 0.1, 3.0, "")
+            "picture" => { let now = m.file.clone(); v.col("file", ui.Box { gap: 6.0 }) { mut v => side_files(a, mut v, "picture video", now, "paint.file"); v.row("add", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Add files", .Secondary, act("side.add", "$path#f")) } } }
+            _ => {}
+        }
+        let (_, least, most) = mix_shape(m.kind)
+        if m.kind != "one" && most > 0 {
+            for i in 0..m.stops.len() { side_colour(a, mut v, "$path#c$i", match m.kind { "corners" => ["Top left", "Top right", "Bottom left", "Bottom right"][i % 4], "dots" => if i == 0 { "Ground" } else { "Dots" }, _ => "Colour ${i + 1}" }, "") }
+            if least != most { v.row("n", ui.Box { gap: 8.0 }) { mut v =>
+                if m.stops.len() < most { push_button(a.look, mut v, "more", "Add a colour", .Ghost, act("paint.more", path)) }
+                if m.stops.len() > least { push_button(a.look, mut v, "less", "Take out the last", .Ghost, act("paint.less", path)) }
+                if m.stops.len() > 1 { push_button(a.look, mut v, "turn", "Swap round", .Ghost, act("paint.turn", path)) }
+            } }
+        }
+    }
+}
+/// The colours side by side, about as they will look.
+fn paint_bar(a: App, mut v: ui.View<Msg>, m: Mix) {
+    let all: Vec<u32> = []
+    for s in m.stops { if side_hex(a.doc.shade(s.0)) is .Some(n) { all.push(n) } }
+    if all.is_empty() { return }
+    let w = a.side_w()
+    let st = v.style(ui.Style { radius: 6.0, clip_children: true })
+    v.row("bar", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 22.0 }, style: st }) { mut v =>
+        v.decorative()
+        if m.kind == "linear" || m.kind == "radial" || m.kind == "corners" { let n = std.num.max<u64>(all.len(), 2) - 1; for i in 0..n { side_blend(mut v, i, w / n.to_f32(), 22.0, all[i], all[std.num.min<u64>(i + 1, all.len() - 1)]) } }
+        else { let n = all.len() * (if m.kind == "stripes" { 6 } else { 1 }); for i in 0..n { side_blend(mut v, i, w / n.to_f32(), 22.0, all[i % all.len()], all[i % all.len()]) } }
+    }
+}
+/// `paint.more`, `less` and `turn` take the path of a paint; `file` the picture for the paint that shows its files.
+pub fn do_paint(mut a: App, what: str, arg: str) -> bool {
+    if what == "file" {
+        for f in ["color", "fill"] { if mix_read(a.doc.text(a.of_key(f))).kind == "picture" { a.edit("${a.of_key(f)}#f", json_text(arg)) } }
+        return true
+    }
+    let m = mix_read(a.doc.text(arg))
+    match what {
+        "more" => { let next = "accent"; for x in MIX_NAMES.to_vec() { let have = false; for s in m.stops { if s.0 == x { have = true } }; if !have { next = x.clone(); break } }; m.stops.push((next, -1.0)) }
+        "less" => { let _ = try { let _ = m.stops.pop()?; true } catch { _ => false } }
+        "turn" => { let back: Vec<(str, f64)> = []; for i in 0..m.stops.len() { let s = m.stops[m.stops.len() - 1 - i].clone(); back.push((s.0.clone(), if s.1 >= 0.0 { 100.0 - s.1 } else { s.1 })) }; m.stops = move back }
+        _ => return false
+    }
+    a.doc.group = ""
+    a.edit(arg, json_text(mix_write(m)))
+    true
+}

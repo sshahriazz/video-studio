@@ -116,6 +116,7 @@ fn App.stage_field(a: App) -> str {
     if a.key.is_empty() { return "" }
     if a.key == "captions" { return "scenes/${a.scene}/say" }
     if a.key == "logo" { return "brand/logo" }
+    if is_thing(a.key) { let kind = a.thing_type(); return if kind == "text" { "scenes/${a.scene}/objects/${thing_id(a.key)}/text" } else if kind == "picture" || kind == "drawing" { "scenes/${a.scene}/objects/${thing_id(a.key)}/file" } else { "" } }
     let at = "scenes/${a.scene}/${a.key.replace(".", "/")}"
     if a.doc.has(at) { return at }
     let data = "scenes/${a.scene}/data/${a.key.replace(".", "/")}"
@@ -127,6 +128,7 @@ pub fn element_name(key: str) -> str {
     if key == "media" { return "Picture" }
     if key == "captions" { return "Captions" }
     if key == "logo" { return "Logo" }
+    if is_thing(key) { return side_name(key) }
     let ps: Vec<str> = []
     for p in key.split(".") { ps.push(p.clone()) }
     let last = ps[ps.len() - 1].clone()
@@ -249,7 +251,7 @@ fn sg_input(a: App, e: ui.InputEvent) -> ui.Reply<Msg> {
                 .Left => .Send(act("stage.nudge", "-$far|0")), .Right => .Send(act("stage.nudge", "$far|0"))
                 .Up => .Send(act("stage.nudge", "0|-$far")), .Down => .Send(act("stage.nudge", "0|$far"))
                 .Space => .Send(act("app.play", "")), .Escape => .Send(act("stage.none", ""))
-                .Backspace => .Send(act("stage.hide", "")), .Delete => .Send(act("stage.hide", "")), .Enter => .Send(act("stage.write", ""))
+                .Backspace => .Send(act("stage.del", "")), .Delete => .Send(act("stage.del", "")), .Enter => .Send(act("stage.write", ""))
                 _ => .Pass
             }
         }
@@ -261,7 +263,7 @@ fn sg_input(a: App, e: ui.InputEvent) -> ui.Reply<Msg> {
 
 fn App.stage_hidden(a: App) -> bool { a.doc.flag(a.of_key("hidden"), false) }
 fn App.stage_touched(a: App) -> bool { a.key == "captions" && (a.doc.has("captions/place/captions") || a.doc.has("captions/fx/captions")) || a.key != "captions" && (a.doc.has("scenes/${a.scene}/place/${a.key}") || a.doc.has("scenes/${a.scene}/move/${a.key}") || a.doc.has("scenes/${a.scene}/fx/${a.key}")) }
-fn App.stage_is_text(a: App) -> bool { if a.stage_seen() is .Some(s) { s.kind == "text" } else { a.key.starts_with("text.") || a.key.starts_with("items.") || a.key == "captions" } }
+fn App.stage_is_text(a: App) -> bool { if a.stage_seen() is .Some(s) { s.kind == "text" } else { a.key.starts_with("text.") || a.key.starts_with("items.") || a.key == "captions" || a.thing_type() == "text" } }
 fn sg_panel(k: Look, mut v: ui.View<Msg>) -> ui.StyleId { let k = k; v.style(ui.Style { bg: .Some(k.panel), border: .Some(k.line), border_w: 1.0, radius: 10.0 }) }
 /// Beside the picture, level with the element.
 fn sg_card(a: App, g: StageView, mut v: ui.View<Msg>) {
@@ -351,10 +353,12 @@ fn sg_colours(a: App, mut v: ui.View<Msg>) {
     v.row("colours", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
         for i in 0..all.len() {
             let hex = all[i].1.clone()
+            // The brand's colours are kept by name, so a new brand changes them too.
+            let word = match all[i].0 { "Brand text colour" => "text", "Brand accent" => "accent", "Brand background" => "background", _ => hex.clone() }
             if sg_hex(hex) is .Some(c) {
-                let on = now == hex
+                let on = now == hex || now == word
                 let st = v.style(ui.Style { bg: .Some(c), hover_bg: .Some(c), pressed_bg: .Some(c), border: .Some(if on { k.accent } else { k.line }), border_w: if on { 2.5 } else { 1.0 }, radius: 11.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
-                v.button_box("c$i", all[i].0, .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, Msg.Text { path: path.clone(), v: hex.clone() })
+                v.button_box("c$i", all[i].0, .Fixed { pt: 22.0 }, .Fixed { pt: 22.0 }, st, Msg.Text { path: path.clone(), v: word.clone() })
             }
         }
     }
@@ -448,6 +452,7 @@ fn sg_tools(a: App, mut v: ui.View<Msg>) {
         else if a.film.small { small(a.look, mut v, "less", "Less sharp while playing, sharp again when paused") }
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
         if sg_hidden_keys(a).len() > 0 { push_button(a.look, mut v, "hidden", "Show hidden (${sg_hidden_keys(a).len()})", .Ghost, act("stage.unhide", "")) }
+        if a.film.has_pic && !a.playing { push_button(a.look, mut v, "add", "Add object", .Ghost, act("thing.open", "")) }
         if a.key.is_empty() && a.film.has_pic && !a.playing { push_button(a.look, mut v, "askscene", "Ask Claude", .Ghost, act("stage.ask", "")) }
         push_button(a.look, mut v, "phone", if a.stage.phone { "Hide phone guides" } else { "Phone guides" }, if a.stage.phone { .Secondary } else { .Ghost }, act("stage.phone", ""))
         push_button(a.look, mut v, "zoom", if a.stage.full { "Fit" } else { "100%" }, .Ghost, act("stage.zoom", ""))
@@ -463,6 +468,7 @@ fn sg_hidden_keys(a: App) -> Vec<str> {
     let out: Vec<str> = []
     let at = "scenes/${a.stage_scene()}/fx"
     for key in a.doc.keys(at) { if a.doc.flag("$at/$key/hidden", false) { out.push("$at/$key") } }
+    for x in a.doc.things(a.stage_scene()) { if fk_flag(x, "hidden", false) { out.push("$at/objects.${fk_str(x, "id")}") } }
     out
 }
 
@@ -615,7 +621,7 @@ fn stage_follow(mut a: App) {
 }
 /// Takes a message that cannot wait for the main loop: letters typed faster than it turns would be lost. `what` is the
 /// whole name. False when it is any other message.
-pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what == "side.brandname" { a.side.brand_name = arg.clone(); return true }; if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
+pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what == "side.brandname" { a.side.brand_name = arg.clone(); return true }; if what == "look.name" { a.side.look_name = arg.clone(); return true }; if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
 /// Carries out `stage.*` actions. `what` comes without the prefix. False when there is no such action.
 pub fn do_stage(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let n = sg_nums(arg)
@@ -650,6 +656,8 @@ pub fn do_stage(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, 
             else { stage_mark(mut a, [("s", n[0])], "stage.size.${a.key}") }
         }
         "hide" => { if !a.key.is_empty() { let path = a.of_key("hidden"); if a.stage_hidden() { a.unset(path) } else { a.doc.group = ""; a.edit(path, std.json.Value.Bool { value: true }) } } }
+        // What was added goes; what the layout drew is hidden.
+        "del" => { if a.picked_things().is_empty() { a.send("stage.hide", "") } else { a.send("thing.drop", "") } }
         "unhide" => { let all: Vec<str> = []; for p in sg_hidden_keys(a) { all.push("$p/hidden") }; stage_drop(mut a, all) }
         "reset" => { if !a.key.is_empty() { pick_reset(mut a) } }
         "none" => { let s = a.scene.clone(); stage_choose(mut a, s, ""); a.stage.next_at = 0 }
@@ -658,7 +666,7 @@ pub fn do_stage(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, 
         "write" => {
             let path = a.stage_field()
             if a.key.is_empty() { return true }
-            if path.is_empty() { a.say("The words here are written in the layout. Use Ask Claude to change them.") }
+            if path.is_empty() { if is_thing(a.key) { a.tab = 2 } else { a.say("The words here are written in the layout. Use Ask Claude to change them.") } }
             else if a.stage_is_text() { a.stage.writing = path.clone(); a.stage.focus = true; if a.key == "captions" { a.say("Captions are the spoken words. Record the voice again after you change them.") } }
             else { a.tab = if a.key == "logo" { 3 } else { 1 }; a.say("Choose another file for it on the left.") }
         }
@@ -717,7 +725,7 @@ fn stage_request(a: App, want: str) -> str needs { std.sys.Fs } {
     if !words.is_empty() { out.push(" \"${words.replace("\n", " ")}\"") }
     out.push(" (element ${a.key}")
     if !field.is_empty() { out.push(", project.json ${sg_dotted(a, field)}"); if !a.stage_is_text() { out.push(" = ${a.doc.text(field)}") } }
-    if stage_layout_line(a) is .Some(n) { out.push(", drawn at scenes.blood line $n") } else { out.push(", built-in layout ${a.doc.text("scenes/${a.scene}/layout")}") }
+    if is_thing(a.key) { out.push(", an object in scenes[${a.scene}].objects") } else if stage_layout_line(a) is .Some(n) { out.push(", drawn at scenes.blood line $n") } else { out.push(", built-in layout ${a.doc.text("scenes/${a.scene}/layout")}") }
     let (x, y, s) = (a.doc.num(a.stage_place("x"), 0.0), a.doc.num(a.stage_place("y"), 0.0), a.doc.num(a.stage_place("s"), 1.0))
     if x != 0.0 || y != 0.0 || s != 1.0 { out.push(", moved by hand to x ${sg_show(x)}% y ${sg_show(y)}%, size ${(s * 100.0 + 0.5).to_i64()}%") }
     out.push("). What I want: $wish")

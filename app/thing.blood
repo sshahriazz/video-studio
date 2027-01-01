@@ -1,0 +1,296 @@
+/// Things a person or Claude puts on a scene besides its layout: texts, shapes, icons, lines, pictures, drawings and
+/// showers of small pieces. They are the scene's list `objects`, from the back to the front, and each keeps everything
+/// about itself: what it is, where it is (`x`, `y` in percent of the frame from its middle, `s`), its look and movement.
+///
+/// The rest of the app treats them as elements with the key `objects.ID`. `parts_of` turns `scenes/S/fx/objects.ID/color`
+/// into `scenes/S/objects/ID/color`, so every control and command that works on an element works on them.
+namespace studio
+
+/// What a thing is. The rest of its fields are its look, which can be taken off.
+const THING_SELF: [str; 30] = ["id", "type", "shape", "text", "file", "w", "h", "size", "corner", "sides", "hole", "points", "wide", "dash", "ends", "bend", "align", "face", "amount", "behind", "group", "becomes", "becomesAt", "becomesLen", "from", "to", "x", "y", "s", "name"]
+struct ThingKind { value: str, name: str, symbol: str }
+fn thing_shapes() -> Vec<ThingKind> { [
+    ThingKind { value: "box", name: "Box", symbol: "square.fill" }, ThingKind { value: "circle", name: "Circle", symbol: "circle.fill" }, ThingKind { value: "pill", name: "Pill", symbol: "capsule.fill" }, ThingKind { value: "triangle", name: "Triangle", symbol: "triangle.fill" }
+    ThingKind { value: "diamond", name: "Diamond", symbol: "diamond.fill" }, ThingKind { value: "pentagon", name: "Pentagon", symbol: "pentagon.fill" }, ThingKind { value: "hexagon", name: "Hexagon", symbol: "hexagon.fill" }, ThingKind { value: "octagon", name: "Octagon", symbol: "octagon.fill" }
+    ThingKind { value: "star", name: "Star", symbol: "star.fill" }, ThingKind { value: "burst", name: "Burst", symbol: "seal.fill" }, ThingKind { value: "sparkle", name: "Sparkle", symbol: "sparkle" }, ThingKind { value: "flower", name: "Flower", symbol: "camera.macro" }
+    ThingKind { value: "blob", name: "Blob", symbol: "oval.fill" }, ThingKind { value: "heart", name: "Heart", symbol: "heart.fill" }, ThingKind { value: "drop", name: "Drop", symbol: "drop.fill" }, ThingKind { value: "half", name: "Arch", symbol: "door.left.hand.closed" }
+    ThingKind { value: "plus", name: "Plus", symbol: "plus" }, ThingKind { value: "arrow", name: "Arrow", symbol: "arrowshape.right.fill" }, ThingKind { value: "bolt", name: "Bolt", symbol: "bolt.fill" }, ThingKind { value: "bubble", name: "Speech bubble", symbol: "bubble.left.fill" }
+    ThingKind { value: "shield", name: "Shield", symbol: "shield.fill" }, ThingKind { value: "ticket", name: "Ticket", symbol: "ticket.fill" }, ThingKind { value: "ribbon", name: "Ribbon", symbol: "bookmark.fill" }, ThingKind { value: "tag", name: "Tag", symbol: "tag.fill" }
+    ThingKind { value: "slant", name: "Slanted box", symbol: "parallelogram.fill" }, ThingKind { value: "cloud", name: "Cloud", symbol: "cloud.fill" }, ThingKind { value: "polygon", name: "Any number of sides", symbol: "circle.hexagonpath.fill" }
+] }
+fn thing_icons() -> Vec<ThingKind> { [
+    ThingKind { value: "check", name: "Check mark", symbol: "checkmark" }, ThingKind { value: "cross", name: "Cross", symbol: "xmark" }, ThingKind { value: "plus", name: "Plus", symbol: "plus" }, ThingKind { value: "arrow", name: "Arrow", symbol: "arrow.right" }, ThingKind { value: "up", name: "Going up", symbol: "chart.line.uptrend.xyaxis" }
+    ThingKind { value: "clock", name: "Clock", symbol: "clock" }, ThingKind { value: "pin", name: "Map pin", symbol: "mappin" }, ThingKind { value: "phone", name: "Phone", symbol: "phone" }, ThingKind { value: "star", name: "Star", symbol: "star" }, ThingKind { value: "bolt", name: "Bolt", symbol: "bolt" }
+    ThingKind { value: "calendar", name: "Calendar", symbol: "calendar" }, ThingKind { value: "chat", name: "Chat", symbol: "bubble.left" }, ThingKind { value: "cart", name: "Cart", symbol: "cart" }, ThingKind { value: "heart", name: "Heart", symbol: "heart" }, ThingKind { value: "user", name: "Person", symbol: "person" }
+    ThingKind { value: "home", name: "House", symbol: "house" }, ThingKind { value: "chart", name: "Chart", symbol: "chart.bar" }, ThingKind { value: "search", name: "Search", symbol: "magnifyingglass" }, ThingKind { value: "play", name: "Play", symbol: "play" }, ThingKind { value: "lock", name: "Lock", symbol: "lock" }
+    ThingKind { value: "tag", name: "Tag", symbol: "tag" }, ThingKind { value: "gift", name: "Gift", symbol: "gift" }, ThingKind { value: "globe", name: "Globe", symbol: "globe" }, ThingKind { value: "cup", name: "Cup", symbol: "cup.and.saucer" }, ThingKind { value: "mail", name: "Mail", symbol: "envelope" }
+    ThingKind { value: "photo", name: "Photo", symbol: "photo" }, ThingKind { value: "bulb", name: "Light bulb", symbol: "lightbulb" }, ThingKind { value: "team", name: "Team", symbol: "person.3" }, ThingKind { value: "bell", name: "Bell", symbol: "bell" }, ThingKind { value: "wallet", name: "Card", symbol: "creditcard" }
+] }
+fn thing_pieces() -> Vec<ThingKind> { [
+    ThingKind { value: "confetti", name: "Confetti", symbol: "party.popper" }, ThingKind { value: "burst", name: "Confetti burst", symbol: "fireworks" }, ThingKind { value: "sparkles", name: "Sparkles", symbol: "sparkles" }, ThingKind { value: "snow", name: "Snow", symbol: "snowflake" }
+    ThingKind { value: "rain", name: "Rain", symbol: "cloud.rain" }, ThingKind { value: "bubbles", name: "Bubbles", symbol: "bubbles.and.sparkles" }, ThingKind { value: "hearts", name: "Hearts", symbol: "heart.circle" }
+] }
+
+// ---------- the list
+
+fn Doc.things(d: Doc, scene: str) -> Vec<std.json.Value> { let out: Vec<std.json.Value> = []; match d.get("scenes/$scene/objects") { .List { items } => for i in 0..items.len() { out.push(items[i].clone()) }, _ => {} }; out }
+fn is_thing(key: str) -> bool { key.starts_with("objects.") }
+fn thing_id(key: str) -> str { if is_thing(key) { key[8..key.len()].clone() } else { "" } }
+fn App.thing_type(a: App) -> str { if is_thing(a.key) { a.doc.text(a.of_key("type")) } else { "" } }
+fn thing_at(all: Vec<std.json.Value>, id: str) -> i64 { for i in 0..all.len() { if fk_str(all[i], "id") == id { return i.to_i64() } }; -1 }
+/// A name that no other thing in the list has: `star`, `star-2`.
+fn thing_free(all: Vec<std.json.Value>, base: str) -> str {
+    let clean = home_slug(base)
+    if clean.is_empty() { clean = "object" }
+    let (name, n): (str, u64) = (clean.clone(), 2)
+    while thing_at(all, name) >= 0 { name = "$clean-$n"; n += 1 }
+    name
+}
+/// An object of JSON with fields put in, in order. `.Null` takes one out.
+fn json_put(v: std.json.Value, all: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let o = std.json.object()
+    let done: Vec<str> = []
+    match v { .Object { keys, values } => for i in 0..keys.len() {
+        let new: Option<std.json.Value> = .None
+        for x in all { if x.0 == keys[i] { new = .Some(x.1.clone()) } }
+        done.push(keys[i].clone())
+        match new { .Some(x) => if !x.is_null() { o.push(keys[i], x) }, .None => o.push(keys[i], values[i]) }
+    }, _ => {} }
+    for x in all { if !side_has(done, x.0) && !x.1.is_null() { o.push(x.0, x.1) } }
+    o.finish()
+}
+fn json_num(n: f64) -> std.json.Value { std.json.Value.from_f64(n) }
+/// A new thing as it starts. `what` is the shape, the icon, the kind of shower or the file.
+fn thing_new(all: Vec<std.json.Value>, kind: str, what: str) -> std.json.Value {
+    let of: str = if what.is_empty() { match kind { "shape" => "circle", "icon" => "star", "pieces" => "confetti", _ => "" } } else { what.clone() }
+    let base: str = match kind { "text" | "line" | "group" => kind.clone(), "picture" | "drawing" => "picture", _ => of.clone() }
+    let out: Vec<(str, std.json.Value)> = [("id", json_text(thing_free(all, base))), ("type", json_text(if kind == "picture" && side_ext(of) == "svg" { "drawing" } else { kind }))]
+    match kind {
+        "text" => { out.push(("text", json_text(if of.is_empty() { "Your words" } else { of }))); out.push(("size", json_num(9.0))) }
+        "shape" => { out.push(("shape", json_text(of))); out.push(("w", json_num(30.0))); if side_has(["pill", "arrow", "ribbon", "ticket", "tag", "slant", "bubble"], of) { out.push(("h", json_num(16.0))) }; if of == "polygon" { out.push(("sides", json_num(7.0))) } }
+        "icon" => { out.push(("shape", json_text(of))); out.push(("w", json_num(16.0))) }
+        "line" => { out.push(("points", json_list([json_list([json_num(-25.0), json_num(0.0)]), json_list([json_num(25.0), json_num(0.0)])]))); out.push(("wide", json_num(1.2))); if !of.is_empty() { out.push(("ends", json_text(of))) } }
+        "picture" | "drawing" => { out.push(("file", json_text(of))); out.push(("w", json_num(40.0))) }
+        "pieces" => { out.push(("shape", json_text(of))); out.push(("amount", json_num(if of == "burst" { 90.0 } else if of == "sparkles" { 24.0 } else { 60.0 }))); out.push(("size", json_num(6.0))); out.push(("color", json_text(match of { "snow" | "bubbles" | "rain" | "sparkles" => "white", "hearts" => "#ff4d6d", _ => "accent, text, #ffd05a, #4dabf7" }))) }
+        _ => {}
+    }
+    json_put(std.json.Value.Null, out)
+}
+/// The list with one thing taken to another place: `front`, `back`, `up` or `down`.
+fn thing_moved(all: Vec<std.json.Value>, id: str, to: str) -> Vec<std.json.Value> {
+    let at = thing_at(all, id)
+    if at < 0 { return all.clone() }
+    let last = all.len().to_i64() - 1
+    let want = std.num.clamp<i64>(match to { "front" => last, "back" => 0, "up" => at + 1, _ => at - 1 }, 0, last)
+    let rest: Vec<std.json.Value> = []
+    for i in 0..all.len() { if i.to_i64() != at { rest.push(all[i].clone()) } }
+    let out: Vec<std.json.Value> = []
+    for i in 0..rest.len() { if i.to_i64() == want { out.push(all[at.to_u64()].clone()) }; out.push(rest[i].clone()) }
+    if want == last { out.push(all[at.to_u64()].clone()) }
+    out
+}
+/// The thing without its look: what it is and where it is stay.
+fn thing_bare(v: std.json.Value) -> std.json.Value { let o = std.json.object(); match v { .Object { keys, values } => for i in 0..keys.len() { if side_has(THING_SELF.to_vec(), keys[i]) { o.push(keys[i], values[i]) } }, _ => {} }; o.finish() }
+
+// ---------- actions
+
+/// The picked things of the picked scene.
+fn App.picked_things(a: App) -> Vec<str> { let out: Vec<str> = []; for x in a.picks() { if x.0 == a.scene && is_thing(x.1) { out.push(thing_id(x.1)) } }; out }
+fn thing_add(mut a: App, kind: str, what: str) {
+    if a.scene.is_empty() { a.scene = a.stage_scene() }
+    if a.scene.is_empty() { a.warn("Add a scene first."); return }
+    let all = a.doc.things(a.scene)
+    if all.len() >= MOST_THINGS { a.warn("A scene shows at most $MOST_THINGS objects. Take one out first."); return }
+    let new = thing_new(all, kind, what)
+    let id = fk_str(new, "id")
+    all.push(new)
+    a.doc.set_all([(a.of_scene("objects"), json_list(all))], "", a.now)
+    a.also = []; a.key = "objects.$id"; a.tab = 2; a.side.adding = ""
+    a.say("Added. Drag it in the picture, or change it on the left.")
+}
+fn sg_union(all: Vec<Seen>) -> (f64, f64, f64, f64) {
+    let (x, y, r, l): (f64, f64, f64, f64) = (1000000000.0, 1000000000.0, -1000000000.0, -1000000000.0)
+    for s in all { x = std.num.min<f64>(x, s.x); y = std.num.min<f64>(y, s.y); r = std.num.max<f64>(r, s.x + s.w); l = std.num.max<f64>(l, s.y + s.h) }
+    (x, y, r, l)
+}
+/// Lines the picked elements up: one with the frame, several with each other. `across` and `down` give them even gaps.
+fn thing_align(mut a: App, how: str) {
+    let all: Vec<Seen> = []
+    for x in a.picks() { for s in a.film.seen { if s.scene == x.0 && s.key == x.1 && !s.full { all.push(s.clone()) } } }
+    if all.is_empty() { a.say("Pick something on the picture first."); return }
+    let (w, h) = (a.film.w.to_f64(), a.film.h.to_f64())
+    let (x, y, r, l) = if all.len() > 1 { sg_union(all) } else { let c = covered_by_phone(a.film.w, a.film.h); (w * c.0, h * c.1, w * (1.0 - c.0), h * (1.0 - c.3)) }
+    let out: Vec<(str, std.json.Value)> = []
+    if how == "across" || how == "down" {
+        if all.len() < 3 { a.say("Pick three or more to give them even gaps."); return }
+        let wide = how == "across"
+        all.sort_by { p: Seen, q: Seen => if (if wide { p.x < q.x } else { p.y < q.y }) { Ordering.Less } else { Ordering.Greater } }
+        let used: f64 = 0.0
+        for s in all { used += if wide { s.w } else { s.h } }
+        let gap = ((if wide { r - x } else { l - y }) - used) / (all.len() - 1).to_f64()
+        let at = if wide { x } else { y }
+        for s in all {
+            let (path, by, all_) = if wide { ("x", at - s.x, w) } else { ("y", at - s.y, h) }
+            let p = "scenes/${s.scene}/place/${s.key}/$path"
+            out.push((p.clone(), json_num(sg_round(a.doc.num(p, 0.0) + by / all_ * 100.0))))
+            at += (if wide { s.w } else { s.h }) + gap
+        }
+    } else { for s in all {
+        let (path, by, all_): (str, f64, f64) = match how {
+            "left" => ("x", x - s.x, w), "right" => ("x", r - s.x - s.w, w), "middle" => ("x", (if all.len() > 1 { (x + r) * 0.5 } else { w * 0.5 }) - s.x - s.w * 0.5, w)
+            "top" => ("y", y - s.y, h), "bottom" => ("y", l - s.y - s.h, h), _ => ("y", (if all.len() > 1 { (y + l) * 0.5 } else { h * 0.5 }) - s.y - s.h * 0.5, h)
+        }
+        let p = "scenes/${s.scene}/place/${s.key}/$path"
+        out.push((p.clone(), json_num(sg_round(a.doc.num(p, 0.0) + by / all_ * 100.0))))
+    } }
+    a.doc.set_all(out, "", a.now)
+}
+/// `thing.*`: `add|TYPE|WHAT`, `adding|TYPE` opens the choice of one, `drop`, `copy`, `every`, `order|front`, `align|left`,
+/// `group`, `ungroup`, `shape|NAME`, `point|add`.
+pub fn do_thing(mut a: App, what: str, arg: str) -> bool {
+    let all = a.doc.things(a.scene)
+    let path = a.of_scene("objects")
+    let on = a.picked_things()
+    match what {
+        "add" => { let ps = side_split(arg); thing_add(mut a, ps[0], if ps.len() > 1 { ps[1].clone() } else { "" }) }
+        "adding" => { a.side.adding = if a.side.adding == arg { "" } else { arg.clone() }; a.tab = 2 }
+        "open" => { a.tab = 2; if a.scene.is_empty() { a.scene = a.stage_scene() }; a.also = []; a.key = "" }
+        "align" => thing_align(mut a, arg)
+        _ => {
+            if on.is_empty() { a.say("Pick an object you added first."); return true }
+            match what {
+                "drop" => {
+                    let left: Vec<std.json.Value> = []
+                    for x in all { if !side_has(on, fk_str(x, "id")) { left.push(if side_has(on, fk_str(x, "group")) { json_put(x, [("group", std.json.Value.Null)]) } else { x.clone() }) } }
+                    if left.is_empty() { a.doc.drop(path, a.now) } else { a.doc.set_all([(path, json_list(left))], "", a.now) }
+                    a.also = []; a.key = ""
+                    a.say(if on.len() > 1 { "Took out ${on.len()} objects. Undo brings them back." } else { "Taken out. Undo brings it back." })
+                }
+                "copy" => {
+                    let last = ""
+                    for id in on { let at = thing_at(all, id); if at < 0 || all.len() >= MOST_THINGS { continue }; let x = all[at.to_u64()].clone(); last = thing_free(all, id); all.push(json_put(x, [("id", json_text(last)), ("x", json_num(sg_round(fk_num(x, "x", 0.0) + 4.0))), ("y", json_num(sg_round(fk_num(x, "y", 0.0) + 3.0)))])) }
+                    if last.is_empty() { a.warn("A scene shows at most $MOST_THINGS objects."); return true }
+                    a.doc.set_all([(path, json_list(all))], "", a.now)
+                    a.also = []; a.key = "objects.$last"
+                }
+                "every" => {
+                    let out: Vec<(str, std.json.Value)> = []
+                    for s in a.doc.scenes() {
+                        if s == a.scene { continue }
+                        let list = a.doc.things(s)
+                        let n = list.len()
+                        for id in on { let at = thing_at(all, id); if at >= 0 && thing_at(list, id) < 0 && list.len() < MOST_THINGS { list.push(all[at.to_u64()].clone()) } }
+                        if list.len() > n { out.push(("scenes/$s/objects", json_list(list))) }
+                    }
+                    if out.is_empty() { a.say("It is in every scene already."); return true }
+                    let n = out.len()
+                    a.doc.set_all(out, "", a.now)
+                    a.say("Added to $n more scenes. Pick it in every scene to change them together.")
+                }
+                "order" => { let next = all.clone(); let list = on.clone(); if arg == "back" || arg == "down" { list = []; for i in 0..on.len() { list.push(on[on.len() - 1 - i].clone()) } }; for id in list { next = thing_moved(next, id, arg) }; a.doc.set_all([(path, json_list(next))], "", a.now) }
+                "shape" => a.edit(a.of_key("shape"), json_text(arg))
+                "group" => {
+                    if on.len() < 2 { a.say("Pick two or more objects to group them."); return true }
+                    let id = thing_free(all, "group")
+                    let next: Vec<std.json.Value> = []
+                    for x in all { next.push(if side_has(on, fk_str(x, "id")) && fk_str(x, "type") != "group" { json_put(x, [("group", json_text(id))]) } else { x.clone() }) }
+                    next.push(json_put(std.json.Value.Null, [("id", json_text(id)), ("type", json_text("group"))]))
+                    a.doc.set_all([(path, json_list(next))], "", a.now)
+                    a.also = []; a.key = "objects.$id"
+                    a.say("Grouped. What you do to the group moves all of them.")
+                }
+                "ungroup" => {
+                    let id = on[0].clone()
+                    let next: Vec<std.json.Value> = []
+                    for x in all { if fk_str(x, "id") == id && fk_str(x, "type") == "group" { continue }; next.push(if fk_str(x, "group") == id || fk_str(x, "id") == id { json_put(x, [("group", std.json.Value.Null)]) } else { x.clone() }) }
+                    a.doc.set_all([(path, json_list(next))], "", a.now)
+                    a.also = []; a.key = ""
+                }
+                "point" => {
+                    let p = a.of_key("points")
+                    let list: Vec<std.json.Value> = []
+                    for i in 0..a.doc.count(p) { list.push(a.doc.get("$p/$i")) }
+                    if arg == "add" && list.len() < 12 { let n = list.len(); let x = if n > 0 { a.doc.num("$p/${n - 1}/0", 0.0) } else { 0.0 }; let y = if n > 0 { a.doc.num("$p/${n - 1}/1", 0.0) } else { 0.0 }; list.push(json_list([json_num(std.num.min<f64>(x + 10.0, 48.0)), json_num(y + (if n % 2 == 0 { 8.0 } else { -8.0 }))])) }
+                    if arg == "drop" && list.len() > 2 { let _ = try { let _ = list.pop()?; true } catch { _ => false } }
+                    a.doc.set_all([(p, json_list(list))], "", a.now)
+                }
+                _ => return false
+            }
+        }
+    }
+    true
+}
+
+// ---------- commands
+
+/// `field=value` from a terminal. What is not a number, a list or true or false is a text.
+fn told_value(s: str) -> std.json.Value { if s.is_empty() { return std.json.Value.Null }; if s.starts_with("#") { return json_text(s) }; try { std.json.Value.parse(s)? } catch { _ => json_text(s) } }
+fn told_fields(args: Vec<str>, from: u64) -> Vec<(str, std.json.Value)> fails { Trouble } {
+    let out: Vec<(str, std.json.Value)> = []
+    for i in from..args.len() {
+        let at = try { std.text.find(args[i], "=")? } catch { _ => fail Trouble { why: "${args[i]} has to be written field=value, such as color=accent.", code: "bad_argument" } }
+        out.push((args[i][0..at].clone(), told_value(args[i][at + 1..args[i].len()].clone())))
+    }
+    out
+}
+fn told_scene(d: Doc, args: Vec<str>, at: u64) -> str fails { Trouble } {
+    let s = if args.len() > at { args[at].clone() } else { "" }
+    if !d.scenes().contains(s) { fail Trouble { why: if s.is_empty() { "Name the scene. This video has ${std.text.join(d.scenes(), ", ")}." } else { "There is no scene called $s. This video has ${std.text.join(d.scenes(), ", ")}." }, code: "no_scene", scene: s } }
+    s
+}
+/// Saves what a command changed, and says at once what the schema does not like about it.
+fn told_save(res: str, dir: str, d: Doc, scene: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    if !home_write("$dir/project.json", d.root) { fail Trouble { why: "project.json could not be written." } }
+    for x in doc_issues(res, d) { if x.scene == scene { tell(x.line()) } }
+}
+fn thing_line(x: std.json.Value) -> str { let what = if fk_str(x, "text").is_empty() { if fk_str(x, "file").is_empty() { fk_str(x, "shape") } else { fk_str(x, "file") } } else { "\"${fk_str(x, "text")}\"" }; "${fk_str(x, "id")}: ${fk_str(x, "type")}${if what.is_empty() { "" } else { " $what" }}, x ${schema_number(fk_num(x, "x", 0.0))}, y ${schema_number(fk_num(x, "y", 0.0))}" }
+/// `object list [SCENE]`, `add SCENE TYPE field=value …`, `set SCENE ID field=value …`, `remove SCENE ID`, `order SCENE ID front`.
+fn object_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let d = load_doc(dir)?
+    let what = if args.is_empty() { "list" } else { args[0].clone() }
+    if what == "list" {
+        for s in d.scenes() { if args.len() > 1 && args[1] != s { continue }; let all = d.things(s); if !all.is_empty() || args.len() > 1 { tell("$s:${if all.is_empty() { " no objects" } else { "" }}") }; for x in all { tell("  ${thing_line(x)}") } }
+        return
+    }
+    if what != "add" && what != "set" && what != "remove" && what != "order" { fail Trouble { why: "object takes list, add, set, remove or order.", code: "bad_argument" } }
+    let s = told_scene(d, args, 1)?
+    let all = d.things(s)
+    let name = if args.len() > 2 { args[2].clone() } else { "" }
+    if what == "add" {
+        if name.is_empty() || !THINGS.to_vec().contains(name) { fail Trouble { why: "Name what to add: text, shape, icon, line, picture, drawing, pieces or group.", code: "bad_argument" } }
+        if all.len() >= MOST_THINGS { fail Trouble { why: "$s has $MOST_THINGS objects already, which is the most.", code: "too_many", scene: s } }
+        let fields = told_fields(args, 3)?
+        let first = ""
+        for x in fields { if x.0 == "shape" || x.0 == "file" { first = x.1.as_str() ?? "" }; if x.0 == "id" && thing_at(all, x.1.as_str() ?? "") >= 0 { fail Trouble { why: "$s has an object with that id already.", code: "bad_argument", scene: s } } }
+        let new = json_put(thing_new(all, name, first), fields)
+        all.push(new.clone())
+        d.root = with(d.root, parts_of("scenes/$s/objects"), 0, .Some(json_list(all)))
+        told_save(res, dir, d, s)?
+        tell("Added objects.${fk_str(new, "id")} to $s.")
+        return
+    }
+    let id = if is_thing(name) { thing_id(name) } else { name.clone() }
+    let at = thing_at(all, id)
+    if at < 0 { fail Trouble { why: "$s has no object called $id. See ./studio object list $s.", code: "no_object", scene: s } }
+    if what == "set" { all[at.to_u64()] = json_put(all[at.to_u64()], told_fields(args, 3)?) }
+    if what == "remove" { let left: Vec<std.json.Value> = []; for x in all { if fk_str(x, "id") != id { left.push(x.clone()) } }; all = left }
+    if what == "order" { all = thing_moved(all, id, if args.len() > 3 { args[3].clone() } else { "front" }) }
+    d.root = with(d.root, parts_of("scenes/$s/objects"), 0, .Some(json_list(all)))
+    told_save(res, dir, d, s)?
+    tell(match what { "remove" => "Took $id out of $s.", _ => "Changed $id in $s." })
+}
+/// `set SCENE KEY field=value …`: the place and look of any element. An empty value takes the setting out.
+fn set_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let d = load_doc(dir)?
+    let s = told_scene(d, args, 0)?
+    if args.len() < 3 { fail Trouble { why: "Write it such as ./studio set $s text.title color=accent x=5", code: "bad_argument" } }
+    let key = args[1].clone()
+    if is_thing(key) && thing_at(d.things(s), thing_id(key)) < 0 { fail Trouble { why: "$s has no object called ${thing_id(key)}.", code: "no_object", scene: s } }
+    for x in told_fields(args, 2)? {
+        let area = if side_has(["x", "y", "s", "px", "py"], x.0) { "place" } else { "fx" }
+        let p = if key == "captions" { "captions/$area/captions/${x.0}" } else { "scenes/$s/$area/$key/${x.0}" }
+        d.root = with(d.root, parts_of(p), 0, if x.1.is_null() { .None } else { .Some(x.1.clone()) })
+    }
+    told_save(res, dir, d, s)?
+    tell("Changed $key in $s.")
+}

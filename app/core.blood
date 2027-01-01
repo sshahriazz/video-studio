@@ -34,7 +34,18 @@ pub struct Doc {
     /// The path the last undo step belongs to, and when it was last touched.
     group: str = "", touched: u64 = 0
 }
-fn parts_of(path: str) -> Vec<str> { let out: Vec<str> = []; for p in path.split("/") { if !p.is_empty() { out.push(p.clone()) } }; out }
+/// What was added to a scene keeps its own look, place and movement: `scenes/S/fx/objects.ID/color` is `scenes/S/objects/ID/color`.
+fn parts_of(path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in path.split("/") { if !p.is_empty() { out.push(p.clone()) } }
+    if out.len() < 4 || !out[3].starts_with("objects.") || out[0] != "scenes" || (out[2] != "fx" && out[2] != "place" && out[2] != "move") { return out }
+    let more: Vec<str> = [out[0].clone(), out[1].clone(), "objects", out[3][8..out[3].len()].clone()]
+    if out[2] == "move" { more.push("move") }
+    for i in 4..out.len() { more.push(out[i].clone()) }
+    more
+}
+/// Whether the members of this list are found by their `id`.
+fn by_name(ps: Vec<str>, i: u64) -> bool { ps[0] == "scenes" && (i == 1 || (i == 3 && ps[2] == "objects")) }
 fn child_index(v: std.json.Value, part: str, by_id: bool) -> Option<u64> {
     match v {
         .Object { keys, .. } => { for i in 0..keys.len() { if keys[i] == part { return .Some(i) } }; .None }
@@ -48,10 +59,14 @@ fn child_index(v: std.json.Value, part: str, by_id: bool) -> Option<u64> {
     }
 }
 /// Only what was asked for is copied: a panel reads dozens of fields each time it is drawn.
-pub fn Doc.get(d: Doc, path: str) -> std.json.Value { walk(d.root, parts_of(path), 0) }
+pub fn Doc.get(d: Doc, path: str) -> std.json.Value {
+    let (base, part) = mix_split(path)
+    if !part.is_empty() { return mix_get(mix_read(walk(d.root, parts_of(base), 0).as_str() ?? ""), part) }
+    walk(d.root, parts_of(path), 0)
+}
 fn walk(v: std.json.Value, ps: Vec<str>, i: u64) -> std.json.Value {
     if i >= ps.len() { return v.clone() }
-    let Some(k) = child_index(v, ps[i], i == 1 && ps[0] == "scenes") else { return std.json.Value.Null }
+    let Some(k) = child_index(v, ps[i], by_name(ps, i)) else { return std.json.Value.Null }
     match v { .Object { values, .. } => walk(values[k], ps, i + 1), .List { items } => walk(items[k], ps, i + 1), _ => std.json.Value.Null }
 }
 pub fn Doc.has(d: Doc, path: str) -> bool { !d.get(path).is_null() }
@@ -78,7 +93,7 @@ pub fn json_text(v: str) -> std.json.Value { std.json.Value.Str { value: v.clone
 fn with(v: std.json.Value, ps: Vec<str>, i: u64, new: Option<std.json.Value>) -> std.json.Value {
     if i >= ps.len() { if new is .Some(x) { return x.clone() }; return std.json.Value.Null }
     let last = i + 1 == ps.len()
-    let at = child_index(v, ps[i], i == 1 && ps[0] == "scenes")
+    let at = child_index(v, ps[i], by_name(ps, i))
     match v {
         .List { items } => {
             let out: Vec<std.json.Value> = []

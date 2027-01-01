@@ -511,6 +511,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
             let lines: Vec<str> = []
             match fk_sub(sc, "items") { .List { items } => for k in 0..items.len() { lines.push(fk_word(items[k])) }, _ => {} }
             let style = fk_styles(mut s, res, dir, id, fk_sub(sc, "fx"), mut more)
+            let moves = fk_moves(fk_sub(sc, "move"))
             // A thing keeps its place and its look with itself; the engine finds them by its key.
             let place = fk_places(fk_sub(sc, "place"))
             let added = fk_sub(sc, "objects")
@@ -520,8 +521,9 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
                 let k = "objects.${fk_str(o, "id")}"
                 if !o.is_object() || k == "objects." { continue }
                 style.push(fk_style(mut s, res, dir, id, k, o, mut more))
-                place.push(FkPlace { k, x: fk_num(o, "x", 0.0), y: fk_num(o, "y", 0.0), s: fk_num(o, "s", 1.0), px: 50.0, py: 50.0, aim: false })
+                place.push(FkPlace { k: k.clone(), x: fk_num(o, "x", 0.0), y: fk_num(o, "y", 0.0), s: fk_num(o, "s", 1.0), px: 50.0, py: 50.0, aim: false })
                 fk_file(mut s, res, dir, id, fk_str(o, "file"), wait, mut files)
+                if fk_has(o, "move") { for x in fk_moves(json_put(std.json.Value.Null, [(k.clone(), fk_sub(o, "move"))])) { moves.push(x.clone()) } }
             }, _ => {} }
             let painted: Vec<str> = []
             fk_painted(added, mut painted)
@@ -536,7 +538,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
                 id, layout, transition: fk_or(sc, "transition", usual), start: span.start, end: span.end
                 media, media_start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), captions: fk_flag(sc, "captions", true)
                 speed: std.num.clamp<f64>(fk_num(sc, "speed", 1.0), 0.05, 20.0), freeze: fk_num(sc, "freeze", -1.0), transition_len: std.num.clamp<f64>(fk_num(sc, "transitionLen", 0.45), 0.05, 3.0)
-                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place, style, words: said.clone(), shown: fk_shown(said, caps), moves: fk_moves(fk_sub(sc, "move")), tone: fk_str(sc, "tone"), things
+                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place, style, words: said.clone(), shown: fk_shown(said, caps), moves: moves, tone: fk_str(sc, "tone"), things
             })
             s.words.push(said)
             s.spans.push(span)

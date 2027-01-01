@@ -28,6 +28,7 @@ fn schema_look(all: std.json.Value, rule: std.json.Value, v: std.json.Value, pat
             for i in 0..items.len() { let n = items[i].as_str() ?? ""; if n == s { some = true }; if !n.is_empty() { names.push(n) } }
             if !some { out.push(schema_issue("unknown_value", "problem", path, "$path is \"$s\".", "It can be ${std.text.join(names, ", ")}.")) }
         }, _ => {} }
+        if fk_str(rule, "format") == "paint" { let why = mix_wrong(s); if !why.is_empty() { out.push(schema_issue("not_a_colour", "problem", path, "$path $why.", "Write it such as #e4572e, accent, or linear(90, #ff0080, #ffb020).")) } }
         if fk_str(rule, "format") == "colour" && !s.is_empty() && side_hex(s) is .None { out.push(schema_issue("not_a_colour", "problem", path, "$path is \"$s\", which is not a colour.", "Write it such as #e4572e.")) }
     }
     if want == "number" {
@@ -59,7 +60,7 @@ fn schema_look(all: std.json.Value, rule: std.json.Value, v: std.json.Value, pat
 fn schema_issue(code: str, level: str, path: str, message: str, fix: str) -> Issue {
     let p = path.split("/")
     let scene = if p.len() > 1 && p[0] == "scenes" { p[1].clone() } else { "" }
-    let key = if p.len() > 3 && (p[2] == "fx" || p[2] == "place" || p[2] == "move") { p[3].clone() } else if p.len() > 3 && p[2] == "text" { "text.${p[3]}" } else { "" }
+    let key = if p.len() > 3 && (p[2] == "fx" || p[2] == "place" || p[2] == "move") { p[3].clone() } else if p.len() > 3 && p[2] == "objects" { "objects.${p[3]}" } else if p.len() > 3 && p[2] == "text" { "text.${p[3]}" } else { "" }
     Issue { code: code.clone(), level: level.clone(), scene, key, path: path.clone(), message: message.clone(), fix: fix.clone() }
 }
 fn schema_number(n: f64) -> str { let s = fixed(n, 2); while s.contains(".") && (s.ends_with("0") || s.ends_with(".")) { let dot = s.ends_with("."); s = s[0..s.len() - 1].clone(); if dot { break } }; s }

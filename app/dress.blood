@@ -1,0 +1,207 @@
+/// The parts of the element panel for objects and for the richer looks: outlines and depth, lettering, effects, and how
+/// something arrives, stays and leaves.
+namespace studio
+
+/// Symbols to choose from, seven in a line.
+fn side_symbols(a: App, mut v: ui.View<Msg>, key: str, all: Vec<ThingKind>, now: str, what: str, before: str) {
+    let k = a.look.clone()
+    let w = (a.side_w() - 6.0 * 6.0) / 7.0
+    v.col(key, ui.Box { gap: 6.0 }) { mut v =>
+        for r in 0..(all.len() + 6) / 7 { v.row_ix(r, ui.Box { gap: 6.0 }) { mut v =>
+            for i in r * 7..std.num.min<u64>(r * 7 + 7, all.len()) {
+                let on = all[i].value == now
+                let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, radius: 7.0 })
+                v.stack(all[i].value, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 32.0 }, style: st }) { mut v =>
+                    v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); let ink = v.style(ui.Style { color: .Some(if on { k.accent } else { k.ink }) }); v.icon_styled("i", all[i].symbol, ui.Size { w: 20.0, h: 20.0 }, ui.IconSpec { pt_size: 15.0 }, ink) }
+                    let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+                    v.button_box("hit", all[i].name, .Fill, .Fill, hit, act(what, "$before${all[i].value}"))
+                }
+            }
+        } }
+    }
+}
+/// What can be added to a scene.
+fn view_add(a: App, mut v: ui.View<Msg>) {
+    side_section(a, mut v, "add", "Add to this scene", a.key.is_empty()) { mut v =>
+        v.row("r1", ui.Box { gap: 6.0 }) { mut v =>
+            push_button(a.look, mut v, "text", "Text", .Secondary, act("thing.add", "text"))
+            push_button(a.look, mut v, "shape", "Shape", .Secondary, act("thing.adding", "shape"))
+            push_button(a.look, mut v, "icon", "Icon", .Secondary, act("thing.adding", "icon"))
+            push_button(a.look, mut v, "line", "Line", .Secondary, act("thing.add", "line"))
+        }
+        v.row("r2", ui.Box { gap: 6.0 }) { mut v =>
+            push_button(a.look, mut v, "arrow", "Arrow", .Secondary, act("thing.add", "line|arrow"))
+            push_button(a.look, mut v, "picture", "Picture", .Secondary, act("thing.adding", "picture"))
+            push_button(a.look, mut v, "pieces", "Confetti and more", .Secondary, act("thing.adding", "pieces"))
+        }
+        match a.side.adding {
+            "shape" => side_symbols(a, mut v, "shapes", thing_shapes(), "", "thing.add", "shape|")
+            "icon" => side_symbols(a, mut v, "icons", thing_icons(), "", "thing.add", "icon|")
+            "pieces" => side_symbols(a, mut v, "kinds", thing_pieces(), "", "thing.add", "pieces|")
+            "picture" => { side_files(a, mut v, "picture video", "", "thing.addfile"); v.row("files", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Add files", .Secondary, act("side.add", "")) } }
+            _ => {}
+        }
+    }
+}
+/// What the picked object is, and its place among the others.
+fn view_thing(a: App, mut v: ui.View<Msg>) {
+    let kind = a.thing_type()
+    if kind.is_empty() { return }
+    side_section(a, mut v, "thing", "Object", true) { mut v =>
+        v.row("acts", ui.Box { gap: 6.0 }) { mut v =>
+            push_button(a.look, mut v, "copy", "Duplicate", .Secondary, act("thing.copy", ""))
+            push_button(a.look, mut v, "every", "Add to every scene", .Secondary, act("thing.every", ""))
+            push_button(a.look, mut v, "drop", "Delete", .Secondary, act("thing.drop", ""))
+        }
+        v.row("order", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            small(a.look, mut v, "l", "Layer")
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            side_small_button(a.look, mut v, "back", "Send to the back", "square.3.layers.3d.bottom.filled", act("thing.order", "back"))
+            side_small_button(a.look, mut v, "down", "One layer down", "arrow.down", act("thing.order", "down"))
+            side_small_button(a.look, mut v, "up", "One layer up", "arrow.up", act("thing.order", "up"))
+            side_small_button(a.look, mut v, "front", "Bring to the front", "square.3.layers.3d.top.filled", act("thing.order", "front"))
+        }
+        if kind != "group" { side_flag(a, mut v, a.of_key("behind"), "Behind the scene's words", false) }
+        if kind == "group" { v.row("un", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Ungroup", .Secondary, act("thing.ungroup", "")) } }
+        match kind {
+            "text" => {
+                num_row(a, mut v, a.of_key("size"), "Letter size", 1.0, 40.0, 0.25, 8.0, "")
+                num_row(a, mut v, a.of_key("w"), "Widest line", 5.0, 180.0, 1.0, 84.0, "")
+                side_pick(a, mut v, a.of_key("face"), "Kind of letters", a.doc.text(a.of_key("face")), [SideChoice { value: "", name: "Headline" }, SideChoice { value: "body", name: "Other text" }, SideChoice { value: "bold", name: "Other text, bold" }])
+                num_row(a, mut v, a.of_key("align"), "Left, middle or right", 0.0, 1.0, 0.5, 0.5, "")
+            }
+            "shape" => {
+                side_symbols(a, mut v, "shapes", thing_shapes(), a.doc.text(a.of_key("shape")), "thing.shape", "")
+                thing_size(a, mut v, 30.0)
+                let s = a.doc.text(a.of_key("shape"))
+                if side_has(["box", "pill", "bubble", "ticket", "tag", "ribbon", "slant", "plus", ""], s) { num_row(a, mut v, a.of_key("corner"), "Round corners", 0.0, 40.0, 0.5, 0.0, "") }
+                if side_has(["polygon", "star", "burst", "flower", "sparkle"], s) { num_row(a, mut v, a.of_key("sides"), "Points", 0.0, 40.0, 1.0, 0.0, "") }
+                num_row(a, mut v, a.of_key("hole"), "Hole in the middle", 0.0, 0.97, 0.01, 0.0, "")
+                let all: Vec<SideChoice> = [SideChoice { value: "", name: "Nothing" }]
+                for x in thing_shapes() { all.push(SideChoice { value: x.value.clone(), name: x.name.clone() }) }
+                side_pick(a, mut v, a.of_key("becomes"), "Turns into", a.doc.text(a.of_key("becomes")), all)
+                if a.doc.has(a.of_key("becomes")) { num_row(a, mut v, a.of_key("becomesAt"), "Turns at", 0.0, 20.0, 0.1, 1.0, " s"); num_row(a, mut v, a.of_key("becomesLen"), "Turning takes", 0.05, 4.0, 0.05, 0.6, " s") }
+            }
+            "icon" => { side_symbols(a, mut v, "icons", thing_icons(), a.doc.text(a.of_key("shape")), "thing.shape", ""); thing_size(a, mut v, 16.0); num_row(a, mut v, a.of_key("wide"), "Line weight", 0.3, 3.0, 0.05, 1.0, "×") }
+            "line" => {
+                num_row(a, mut v, a.of_key("wide"), "Line weight", 0.1, 12.0, 0.1, 1.0, "")
+                num_row(a, mut v, a.of_key("dash"), "Dashes", 0.0, 10.0, 0.1, 0.0, "")
+                side_flag(a, mut v, a.of_key("bend"), "Soft bends", false)
+                side_pick(a, mut v, a.of_key("ends"), "Ends", a.doc.text(a.of_key("ends")), [SideChoice { value: "", name: "Round" }, SideChoice { value: "arrow", name: "Arrow at the end" }, SideChoice { value: "both", name: "Arrows at both ends" }, SideChoice { value: "dots", name: "Dots at both ends" }])
+                let n = a.doc.count(a.of_key("points"))
+                for i in 0..n { num_row(a, mut v, "${a.of_key("points")}/$i/0", "Point ${i + 1}, left or right", -60.0, 60.0, 0.5, 0.0, "%"); num_row(a, mut v, "${a.of_key("points")}/$i/1", "Point ${i + 1}, up or down", -60.0, 60.0, 0.5, 0.0, "%") }
+                v.row("pts", ui.Box { gap: 6.0 }) { mut v => push_button(a.look, mut v, "more", "Add a point to the line", .Ghost, act("thing.point", "add")); if n > 2 { push_button(a.look, mut v, "less", "Take out the last point", .Ghost, act("thing.point", "drop")) } }
+            }
+            "picture" | "drawing" => { thing_size(a, mut v, 40.0); side_files(a, mut v, "picture video", a.doc.text(a.of_key("file")), "thing.file") }
+            "pieces" => { side_symbols(a, mut v, "kinds", thing_pieces(), a.doc.text(a.of_key("shape")), "thing.shape", ""); num_row(a, mut v, a.of_key("amount"), "How many", 1.0, 400.0, 1.0, 40.0, ""); num_row(a, mut v, a.of_key("size"), "Size of a piece", 1.0, 30.0, 0.5, 8.0, "") }
+            _ => {}
+        }
+        if kind != "group" && side_has(a.side.folds, "thing-more") {
+            num_row(a, mut v, a.of_key("from"), "Shows from", 0.0, 20.0, 0.1, 0.0, " s")
+            num_row(a, mut v, a.of_key("to"), "Shows until", -1.0, 20.0, 0.1, -1.0, " s")
+            small(a.look, mut v, "until", "-1 is until the end of the scene.")
+        }
+        if kind != "group" { side_more(a, mut v, "thing-more") }
+    }
+}
+fn thing_size(a: App, mut v: ui.View<Msg>, other: f64) { num_row(a, mut v, a.of_key("w"), "Width", 0.5, 220.0, 0.5, other, ""); num_row(a, mut v, a.of_key("h"), "Height", 0.0, 220.0, 0.5, 0.0, ""); small(a.look, mut v, "same", "Height 0 keeps its shape.") }
+/// Lines elements up. Shown for anything that can be moved.
+fn view_align(a: App, mut v: ui.View<Msg>) {
+    v.row("align", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+        small(a.look, mut v, "l", "Line up")
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        for x in [("left", "Line up on the left", "align.horizontal.left"), ("middle", "Line up in the middle", "align.horizontal.center"), ("right", "Line up on the right", "align.horizontal.right"), ("top", "Line up at the top", "align.vertical.top"), ("centre", "Line up at half height", "align.vertical.center"), ("bottom", "Line up at the bottom", "align.vertical.bottom")] { side_small_button(a.look, mut v, x.0, x.1, x.2, act("thing.align", x.0)) }
+        if a.pick_count() > 2 { side_small_button(a.look, mut v, "across", "Even gaps from left to right", "distribute.horizontal.center", act("thing.align", "across")); side_small_button(a.look, mut v, "down", "Even gaps from top to bottom", "distribute.vertical.center", act("thing.align", "down")) }
+    }
+}
+/// The lines round an element, from the shape outwards, its depth and its shadow.
+fn view_outline(a: App, mut v: ui.View<Msg>) {
+    let picture = a.side_kind() == "picture"
+    let path = a.of_key("outline")
+    let n = a.doc.count(path)
+    side_section(a, mut v, "edge", if picture { "Shadow and light" } else { "Outline, depth and shadow" }, n > 0 || a.doc.has(a.of_key("depth"))) { mut v =>
+        if !picture {
+            for i in 0..n { v.col_at("rim", i, ui.Box { gap: 6.0 }) { mut v =>
+                side_colour(a, mut v, "$path/$i/color", if n > 1 { "Outline ${i + 1}" } else { "Outline" }, "#ffffff")
+                num_row(a, mut v, "$path/$i/wide", "Outline width", 0.05, 8.0, 0.05, 1.0, "")
+            } }
+            v.row("rims", ui.Box { gap: 8.0 }) { mut v =>
+                if n < 6 { push_button(a.look, mut v, "more", if n == 0 { "Add an outline" } else { "Add another outline" }, .Secondary, act("dress.outline", "add")) }
+                if n > 0 { push_button(a.look, mut v, "less", "Take out the last outline", .Ghost, act("dress.outline", "drop")) }
+            }
+            num_row(a, mut v, a.of_key("depth"), "Depth", 0.0, 20.0, 0.1, 0.0, "")
+            if a.doc.num(a.of_key("depth"), 0.0) > 0.0 { num_row(a, mut v, a.of_key("depthTurn"), "Depth goes towards", 0.0, 360.0, 5.0, 135.0, "°"); side_colour(a, mut v, a.of_key("depthColor"), "Sides", "") }
+        }
+        num_row(a, mut v, a.of_key("shadow"), "Shadow", 0.0, 1.0, 0.05, 0.0, "")
+        if a.doc.num(a.of_key("shadow"), 0.0) > 0.0 { side_colour(a, mut v, a.of_key("shadowColor"), "Shadow colour", ""); num_row(a, mut v, a.of_key("shadowX"), "Shadow left or right", -15.0, 15.0, 0.1, 0.0, ""); num_row(a, mut v, a.of_key("shadowY"), "Shadow up or down", -15.0, 15.0, 0.1, 0.0, "") }
+        num_row(a, mut v, a.of_key("glow"), "Glow", 0.0, 1.0, 0.05, 0.0, "")
+        if a.doc.num(a.of_key("glow"), 0.0) > 0.0 { side_colour(a, mut v, a.of_key("glowColor"), "Glow colour", "") }
+    }
+}
+fn view_lettering(a: App, mut v: ui.View<Msg>) {
+    let used = false
+    for f in LOOK_WORDS.to_vec() { if a.doc.has(a.of_key(f)) { used = true } }
+    side_section(a, mut v, "letters", "Lettering", used) { mut v =>
+        num_row(a, mut v, a.of_key("spacing"), "Space between letters", -0.1, 0.6, 0.01, 0.0, "")
+        num_row(a, mut v, a.of_key("leading"), "Space between lines", 0.7, 2.2, 0.02, 1.06, "")
+        num_row(a, mut v, a.of_key("stretch"), "Width of the letters", 0.5, 2.0, 0.02, 1.0, "×")
+        num_row(a, mut v, a.of_key("slant"), "Slant", -30.0, 30.0, 1.0, 0.0, "°")
+        num_row(a, mut v, a.of_key("curve"), "Curve", -350.0, 350.0, 5.0, 0.0, "°")
+        side_pick(a, mut v, a.of_key("caps"), "Capitals", a.doc.text(a.of_key("caps")), [SideChoice { value: "", name: "As written" }, SideChoice { value: "upper", name: "ALL CAPITALS" }, SideChoice { value: "lower", name: "all small" }])
+        side_colour(a, mut v, a.of_key("mark"), "Marked words", "")
+        small(a.look, mut v, "how", "Put stars round words to give them this colour: a *very* good day.")
+    }
+}
+fn view_effects(a: App, mut v: ui.View<Msg>) {
+    let (picture, used) = (a.side_kind() == "picture", false)
+    for f in ["shine", "glitch", "wobble", "streak", "noise"] { if a.doc.has(a.of_key(f)) { used = true } }
+    side_section(a, mut v, "effects", "Effects", used) { mut v =>
+        if !picture { num_row(a, mut v, a.of_key("shine"), "Shine passing over", 0.0, 1.0, 0.05, 0.0, ""); num_row(a, mut v, a.of_key("glitch"), "Glitch", 0.0, 2.0, 0.05, 0.0, "") }
+        num_row(a, mut v, a.of_key("wobble"), "Hand-drawn wobble", 0.0, 2.0, 0.05, 0.0, "")
+        num_row(a, mut v, a.of_key("streak"), "Light streaks", 0.0, 12.0, 0.1, 0.0, "")
+        if a.doc.num(a.of_key("streak"), 0.0) > 0.0 { num_row(a, mut v, a.of_key("streakTurn"), "Streaks go towards", 0.0, 180.0, 5.0, 90.0, "°") }
+        num_row(a, mut v, a.of_key("noise"), "Rough grain", 0.0, 1.0, 0.05, 0.0, "")
+    }
+}
+fn ways_in(line: bool) -> Vec<SideChoice> {
+    let out: Vec<SideChoice> = [SideChoice { value: "", name: "As designed" }, SideChoice { value: "rise", name: "Rise" }, SideChoice { value: "fall", name: "Fall" }, SideChoice { value: "left", name: "From the left" }, SideChoice { value: "right", name: "From the right" }, SideChoice { value: "pop", name: "Pop" }, SideChoice { value: "zoom", name: "From close up" }
+        SideChoice { value: "bounce", name: "Bounce" }, SideChoice { value: "spin", name: "Spin in" }, SideChoice { value: "swing", name: "Swing in" }, SideChoice { value: "blur", name: "Out of a blur" }, SideChoice { value: "scatter", name: "Fly together" }, SideChoice { value: "fade", name: "Fade" }, SideChoice { value: "type", name: "Typed" }]
+    if line { out.push(SideChoice { value: "draw", name: "Drawn", note: "The line draws itself" }) }
+    out
+}
+fn view_arrive(a: App, mut v: ui.View<Msg>) {
+    let words = a.side_kind() == "text"
+    let (kind, used) = (a.thing_type(), a.doc.has(a.of_key("arrive")) || a.doc.has(a.of_key("stay")) || a.doc.has(a.of_key("leave")))
+    side_section(a, mut v, "arrive", "Arrive, stay and leave", used) { mut v =>
+        let now = a.doc.text(a.of_key("arrive"))
+        side_pick(a, mut v, a.of_key("arrive"), "Arrives", now, ways_in(kind == "line" || kind == "icon"))
+        if !now.is_empty() {
+            if words { side_pick(a, mut v, a.of_key("by"), "One after another", a.doc.text(a.of_key("by")), [SideChoice { value: "", name: "Words" }, SideChoice { value: "letters", name: "Letters" }, SideChoice { value: "all", name: "All at once" }]) }
+            num_row(a, mut v, a.of_key("arriveAt"), "Arrives at", 0.0, 20.0, 0.05, 0.0, " s")
+            num_row(a, mut v, a.of_key("arriveLen"), "Arriving takes", 0.05, 4.0, 0.05, 0.45, " s")
+            if words && a.doc.text(a.of_key("by")) != "all" { num_row(a, mut v, a.of_key("arriveStep"), "Wait between two", 0.0, 1.0, 0.01, if a.doc.text(a.of_key("by")) == "letters" { 0.03 } else { 0.07 }, " s") }
+            if !a.doc.text(a.of_scene("say")).is_empty() { text_row(a, mut v, a.of_key("arriveOn"), "When the voice says this word") }
+        }
+        let stays = a.doc.text(a.of_key("stay"))
+        side_pick(a, mut v, a.of_key("stay"), "While it is there", stays, [SideChoice { value: "", name: "Stands still" }, SideChoice { value: "float", name: "Floats" }, SideChoice { value: "pulse", name: "Pulses" }, SideChoice { value: "beat", name: "Beats" }, SideChoice { value: "wave", name: "Waves", note: if words { "Letter by letter" } else { "" } }, SideChoice { value: "swing", name: "Swings" }, SideChoice { value: "wiggle", name: "Wiggles" }, SideChoice { value: "spin", name: "Keeps turning" }, SideChoice { value: "blink", name: "Blinks" }])
+        if !stays.is_empty() { num_row(a, mut v, a.of_key("stayMuch"), "How strongly", 0.1, 4.0, 0.1, 1.0, "×"); num_row(a, mut v, a.of_key("stayLen"), "One round takes", 0.2, 12.0, 0.1, 2.4, " s") }
+        let goes = ways_in(false)
+        goes[0].name = "Stays to the end"
+        let keep: Vec<SideChoice> = []
+        for g in goes { if g.value != "type" { keep.push(g.clone()) } }
+        side_pick(a, mut v, a.of_key("leave"), "Leaves", a.doc.text(a.of_key("leave")), keep)
+        if a.doc.has(a.of_key("leave")) { num_row(a, mut v, a.of_key("leaveAt"), "Leaves at", 0.0, 20.0, 0.05, if a.side_span() is .Some(s) { std.num.max<f64>(s.end - s.start - 0.45, 0.0) } else { 2.5 }, " s") }
+    }
+}
+/// `dress.outline|add` and `drop`.
+pub fn do_dress(mut a: App, what: str, arg: str) -> bool {
+    if what != "outline" || a.key.is_empty() { return false }
+    let path = a.of_key("outline")
+    let list: Vec<std.json.Value> = []
+    for i in 0..a.doc.count(path) { list.push(a.doc.get("$path/$i")) }
+    if arg == "add" { list.push(json_put(std.json.Value.Null, [("color", json_text(["#ffffff", "#111111", "accent"][list.len() % 3])), ("wide", json_num(if list.is_empty() { 0.8 } else { 0.5 }))])) }
+    else { let _ = try { let _ = list.pop()?; true } catch { _ => false } }
+    a.doc.group = ""
+    if list.is_empty() { a.unset(path) } else { a.edit(path, json_list(list)) }
+    true
+}
