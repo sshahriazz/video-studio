@@ -187,7 +187,7 @@ The script changes the version everywhere it is named, updates the app's package
 | A push to `main` | Also updates FEATURES.md with the new build, what changed, the commands, templates, layouts and parts, and anything not described yet. Run `git pull` before your next change |
 | A tag such as `v0.2.0` | Also publishes the app under **Releases**, with checksums and the source of ffmpeg |
 
-The website is the `site/` folder, plain HTML, CSS and JavaScript. [`pages.yml`](.github/workflows/pages.yml) publishes it when it changes on `main`. Its download button always gets the newest release.
+The website is the `site/` folder, plain HTML, CSS and JavaScript. Its template videos, ready looks and numbers come from the app's own files: run `python3 tools/site.py` before you open it locally, and again after you change a template or a look. [`pages.yml`](.github/workflows/pages.yml) publishes it when it changes on `main`. Its download button always gets the newest release.
 
 To publish a version, set `version` in `app/package.blood`, push, and then:
 
