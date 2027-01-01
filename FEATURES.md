@@ -7,7 +7,16 @@ Each build on GitHub updates this file. The parts between `auto` marks are writt
 ## This build
 
 <!-- auto:build -->
-Not built on GitHub yet.
+**Version 0.2.0, build 5** (2027-01-01, commit `d04a9b0`), for macOS 26 or later on Apple silicon.
+
+Changes since the start:
+
+- Keep the finished ffmpeg as soon as it is built (d04a9b0)
+- Wait until the open 3D shot is put away before big work starts (6dd70bf)
+- Fetch the interface library before the first check (3833c48)
+- Build the app on GitHub, and add guides for users and developers (5f5178d)
+- Add a license: the published app is free to use, the code is not (22b6a8d)
+- Add Video Studio, a Mac app for making short promo videos (7843245)
 <!-- /auto -->
 
 ## Contents
