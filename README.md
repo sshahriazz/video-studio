@@ -70,7 +70,7 @@ shasum -a 256 ~/Downloads/Video-Studio-*.zip
 3. In **Brief**, write who the video is for, what they should do and what it must say. Press **Add files** for your pictures and logo.
 4. Press **Write it with Claude** and watch the scenes appear.
 5. Click anything in the picture to change it, or press **Ask Claude** and say what you want.
-6. Press **Export**. The finished video is in the `exports` folder of your video.
+6. Press **Export**. The finished video is in the `exports` folder of your video, or in the folder you choose there.
 
 [FEATURES.md](FEATURES.md) explains the rest.
 
@@ -88,7 +88,7 @@ For anything else, [open an issue](https://github.com/sshahriazz/video-studio/is
 
 ### Remove it
 
-Delete the app. To free the space of the downloaded parts, delete `~/Library/Application Support/studio.video.desktop`. Your videos are in `~/Movies/Video Studio` and stay until you delete them.
+Delete the app. To free the space of the downloaded parts, delete `~/Library/Application Support/studio.video.desktop`. That folder also holds your saved brands, in `brands`, so copy them first if you want to keep them. Your videos are in `~/Movies/Video Studio`, or in the folder you chose, and stay until you delete them.
 
 ## For developers
 

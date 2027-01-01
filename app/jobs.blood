@@ -369,7 +369,7 @@ fn view_export(a: App, mut v: ui.View<Msg>) {
         let (_ok, todo) = a.voice_count()
         v.col("sum", ui.Box { gap: 4.0 }) { mut v =>
             plain(a.look, mut v, "a", "${fixed(a.film.w.to_f64() * k, 0)} by ${fixed(a.film.h.to_f64() * k, 0)}, ${fixed(a.film.dur, 1)} seconds, about ${gb(bytes)}")
-            if a.jobs.free > 0 { small(a.look, mut v, "b", "${gb(a.jobs.free)} free there.") }
+            if a.jobs.free > 0 && a.jobs.where_bad.is_empty() { small(a.look, mut v, "b", "${gb(a.jobs.free)} free there.") }
             if a.jobs.free > 0 && a.jobs.free < bytes + bytes / 2 + 300000000 { warn_line(a.look, mut v, "c", "There is not enough free space for this. Choose a smaller size.") }
             if todo > 0 { warn_line(a.look, mut v, "d", if todo == 1 { "1 voice line is not recorded or has changed since." } else { "$todo voice lines are not recorded or have changed since." }) }
             if !a.film.missing.is_empty() { warn_line(a.look, mut v, "e", "Fix this first. ${std.text.join(a.film.missing, "; ")}") }

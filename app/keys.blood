@@ -16,6 +16,9 @@ fn key_rows() -> Vec<KeyRow> { [
     KeyRow { keys: "Option Command V", what: "Paste that look on the picked element" }
     KeyRow { keys: "Arrows, element picked", what: "Move it a little. With Shift, ten times as far" }
     KeyRow { keys: "Return, text picked", what: "Change its words" }
+    KeyRow { keys: "Command A", what: "Pick every scene" }
+    KeyRow { keys: "Shift click", what: "In the picture: pick one more. In the timeline: all scenes up to there" }
+    KeyRow { keys: "Command click, a scene", what: "Pick one more scene, or let go of it" }
     KeyRow { keys: "Command, dragging", what: "Move freely, without snapping" }
     KeyRow { keys: "Arrows, 3D editor", what: "Turn the camera, or move what is picked" }
     KeyRow { keys: "Escape", what: "Let go of what is picked, or close the window on top" }

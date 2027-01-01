@@ -118,8 +118,8 @@ fn view_movement(a: App, mut v: ui.View<Msg>) {
             }
         }
         v.row("more", ui.Box { gap: 8.0 }) { mut v =>
-            if !many { push_button(a.look, mut v, "here", "Add a point here", .Ghost, act("side.move", "here")) }
-            if !all.is_empty() { push_button(a.look, mut v, "fold", if side_has(a.side.folds, "move-add") { "Less" } else { "More movements" }, .Ghost, act("side.fold", "move-add")); push_button(a.look, mut v, "none", "Stand still", .Ghost, act("side.move", "none")) }
+            if !many { push_button(a.look, mut v, "here", "Add a point", .Ghost, act("side.move", "here")) }
+            if !all.is_empty() { push_button(a.look, mut v, "fold", if side_has(a.side.folds, "move-add") { "Less" } else { "More moves" }, .Ghost, act("side.fold", "move-add")); push_button(a.look, mut v, "none", "Stand still", .Ghost, act("side.move", "none")) }
         }
         if all.is_empty() { return }
         if many { small(a.look, mut v, "one", "Pick one element to change its points."); return }

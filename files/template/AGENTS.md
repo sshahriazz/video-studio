@@ -21,6 +21,7 @@ A request that starts "Change one thing I picked" comes from a click in the prev
 - For words, pictures or voice, edit the named field. `scenes[hook]` means the scene whose `id` is `hook`. If a spoken line should match, change `say` too and run `./studio voice hook`.
 - For position or size, set the scene's `place/KEY`. For colour, font, opacity, blur, shadow, grading or a green screen, set the scene's `fx/KEY`. Both are described below, and the person can still adjust them by hand afterwards.
 - Change `scenes.blood` only when the scene needs a different design or motion, not for one colour or position.
+- "Change these 3 things I picked" names several: make the same change to each of them, and to nothing else.
 - Run `./studio stills` with the time that was given and look at the result. Then say in one sentence what you changed.
 
 ## project.json
@@ -58,6 +59,9 @@ The person sees each scene you change before and after, and can put it back. So 
 - `vignette` and `grain` on a scene, 0 to 1: darker corners and film grain.
 - `place/KEY` on a scene: where the person dragged or resized something. `x`, `y` move it by percent of the frame, `s` is its size. For a full-frame picture `s` zooms in and `px`, `py` are the point that stays in view (50 is the middle). Leave these as they are. If the person asks you to move or resize one element, set `place`.
 - `fx/KEY` on a scene: the look of one element. Everything is optional: `opacity` (1), `turn` in degrees, `blur`, `glow`, `shadow`, `round`, `exposure` in stops (0), `contrast` (1), `saturation` (1), `warmth` and `tint` (-1 to 1), `hidden`, `color` of the words, `fill` of the shape behind them, `blend` (`multiply`, `screen`, `overlay`, `add`, `softlight`), and `font`, a file in `assets/fonts/`. A green screen: `key` (0 to 1, how much to remove), `key_edge` (0.2), `screen` (the colour, such as `#00ff00`).
+- `move/KEY` on a scene: how one element moves over time, on top of its `place`. A list of points such as `[{ "at": 0, "x": -40, "opacity": 0 }, { "at": 0.6 }]`. `at` is seconds from the start of the scene. `x`, `y` are percent of the frame, `s` is size, `turn` is degrees and `opacity` goes from 0 to 1; what a point leaves out is as designed. It moves softly from point to point, and with `"even": true` at one speed up to that point. Use it for a slow zoom on a picture (`media`), or for something that comes in, leaves or points at a moment. Keep it calm: one thing at a time. The layout has its own entrance too, so look at the stills.
+- `captions/style`: `box`, `plain`, `bold`, `word` (one large word at a time) or `brand`. `captions/lit` is the colour of the word being spoken, and `captions/upper: true` writes in capitals.
+- `captions/respell`: words that are shown in another way than they are said, in small letters, such as `{ "twenty-nine dollars": "$29" }`. Use this, and not a new recording, when only the writing is wrong.
 - `captions/place/captions` and `captions/fx/captions` do the same for the captions of the whole video.
 - `looks`: changes the person made by hand to a 3D clip, by clip name. Each entry is a thing in drawing order (`kind` and `was` say which one it is; `camera` is the whole picture) with its new `color`, `gloss`, `coat`, `metal`, `size`, `turn`, `move`, `power` or `exposure`. `./studio clip` and `clip-check` apply them on top of the script. Leave them as they are. If you change the same thing in the script, or add or remove objects, update or remove the entry so the two do not fight.
 - `captions: false` on a scene hides them there.
@@ -197,6 +201,7 @@ Do not run Bloodshot directly or install anything; the app manages it.
 | `./studio layouts` | build `scenes.blood` |
 | `./studio import FILE ...` | copy files into `assets/` |
 | `./studio clip NAME`, `clip-check NAME f0,f30` | 3D shots |
-| `./studio export` | the finished video. `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores` |
+| `./studio brand` | the brands the person keeps for all videos. `brand use NAME` puts one on this video: colours, fonts, logo and caption style. `brand save NAME` keeps this one; only when asked |
+| `./studio export` | the finished video. `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores`. It is saved where the person chose; `--to FOLDER` is for another place, when they ask for it |
 
-`status`, `check`, `voice` and `export` take `--json`: one JSON object on the standard output, with `ok`, and for a failure `error` with its `code`, `scene`, `message` and `fix`.
+`status`, `check`, `voice`, `brand` and `export` take `--json`: one JSON object on the standard output, with `ok`, and for a failure `error` with its `code`, `scene`, `message` and `fix`.

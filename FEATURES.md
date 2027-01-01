@@ -52,9 +52,19 @@ Your changes are saved by themselves, shortly after you make them. **Undo** and 
 
 The start screen shows your videos, the last changed first.
 
+**Where your videos are:** new videos go in `~/Movies/Video Studio` until you choose another place.
+
+- **Change folder** picks any folder on this Mac or on another disk for new videos. The videos you have stay where they are, and stay in the list. **Use the usual folder** goes back.
+- **Open a video** opens one from anywhere, such as a client's folder or a disk. Choose the folder of the video, the one with `project.json` in it. From then on it is in the list too, with the name of the folder it is in.
+- **Off list** takes such a video out of the list. Nothing is deleted.
+- A video on a disk that is not connected is left out of the list until the disk is back. When the folder for new videos is not there, the app says so and uses the usual one meanwhile.
+- macOS may ask whether Video Studio may use your Desktop, Documents, Downloads or another disk. Press Allow. You can change that later in System Settings, Privacy & Security, Files and Folders.
+
 - **New video**: give it a **Name**, pick a **Format**, and choose what to start from. **Create** makes it, **Cancel** closes the window.
   - Formats: 9:16 for Reels, TikTok and Shorts, 4:5 for Instagram and Facebook feed, 1:1 for square posts, 16:9 for YouTube and websites.
+  - **Brand**, when you have saved one: the colours, fonts, logo and caption style to start with.
   - **Start from**: **Blank** (“Start with no scenes”), one of the templates below, or a copy of one of your videos.
+  - **Keep it in** shows where the video goes. **Choose folder** picks another place for this video alone.
 - **Open** opens a video. **Copy** and then **Make a copy** makes a new one with the same scenes, files and voice. Finished videos stay with the original.
 - **Show in Finder** shows the video's folder.
 - **Restore** appears when a video cannot be opened because its `project.json` is damaged. It brings back the last version that worked and keeps the damaged file as `project-damaged.json`.
@@ -105,6 +115,7 @@ A mistake in the changed file, such as a number in quotes, is shown at the foot 
 - **Drag a corner** to change its size.
 - **Pictures that fill the frame:** zoom in first, then drag to choose which part shows.
 - A small card beside the picked element has its size, colours, **Hide** or **Show**, **Reset**, **Ask Claude** and **Show code**.
+- **Hold Shift and click** to pick several things. See [several at once](#several-at-once).
 - **Show code** opens the file the element comes from and says which line.
 - **Show hidden** brings back everything hidden in this scene. It appears only when something is hidden.
 - **Phone guides** shows what TikTok, Reels and Shorts cover with their own buttons. **Hide phone guides** takes them away.
@@ -120,7 +131,8 @@ Rows: scenes, voice, music, effects, and the sound of videos.
 |---|---|
 | Go to a moment | Click or drag the ruler |
 | Pick a scene | Click it |
-| Change the order | Drag a scene |
+| Pick more scenes | Hold Command and click each one, or hold Shift and click the last one. Command A picks all |
+| Change the order | Drag a scene. Scenes that are picked together move together |
 | Change how long a scene is | Drag its right edge. It never gets shorter than its voice line |
 | Choose where a scene's video begins | Drag the left edge of the scene |
 | Move an effect | Drag it. It belongs to the scene it starts in |
@@ -132,7 +144,8 @@ Rows: scenes, voice, music, effects, and the sound of videos.
 
 - **Add scene** offers the built-in layouts, and those made for this video.
 - **Split at the playhead** makes two scenes out of one. A voice line is cut between two words, so both halves still speak.
-- **Duplicate** and **Delete** work on the picked scene or effect.
+- **Duplicate** and **Delete** work on the picked scenes or effect.
+- **Small dots** on a picked scene are the points of the picked element's [movement](#movement).
 - Things snap to each other while you drag. Hold Command to stop that.
 
 **How a scene comes in:** Cut, Fade, Slide, Rise, Zoom or Wipe. **Takes** sets how long that lasts. **Use for all** gives every scene the same one.
@@ -167,7 +180,9 @@ Pick a scene in the timeline and open the **Scene** tab.
 - **Timing:** **Length**, **How it comes in** and how long that **Takes**.
 - **More:** **Dark edges**, **Film grain**, **Captions in this scene** and **Captions in the whole video**.
 
-Captions are the spoken words, timed from the recording. To change them, change the spoken line and record it again.
+With several scenes picked, this tab changes all of them: **How they come in**, how long that takes, and **Captions in these scenes**.
+
+Captions are the spoken words, timed from the recording. Their look and their words are under [Captions](#captions).
 
 ## 7. Elements
 
@@ -195,6 +210,41 @@ Click something in the picture, or pick it from the list in the **Element** tab.
 | Soft light | A gentle overlay |
 | Add | Like light on light |
 
+### Several at once
+
+Hold Shift and click things in the picture, or press **Pick it in every scene** to pick, for example, the title of each scene.
+
+- What you change in the **Element** tab then changes for all of them: size, colours, font, opacity, movement and the rest. Only what fits an element is changed.
+- Drag one and they all move. Drag a corner and they all change size. Arrows and Delete work on all of them too.
+- **Ask Claude** tells Claude Code about every one of them.
+- **Only this one** or Escape lets go of the others. Each change is one undo step.
+
+### Movement
+
+**Movement** lets an element move, grow, turn or fade while its scene plays.
+
+- **Ready-made:** Slow zoom in, Slow zoom out, Drift left, Drift right, Fade in, Fade out, and under **More moves** In from the left, In from the right, Drop in, Out to the right, Pulse here and Turn once. You can put several together, such as one to come in and one to leave.
+- **Your own:** go to a moment and press **Add a point**. Set **Left or right**, **Up or down**, **Size**, **Turn** and **Opacity** for that moment. Go to another moment and add the next point. The element moves from one to the other.
+- **Time** moves a point, **Even speed up to here** takes away the soft start and stop, and **Take out this point** removes it.
+- **Stand still** takes the movement away.
+- A picture that fills the frame never shows its edges, so zoom in a little when you want it to drift.
+
+### Captions
+
+Click the captions in the picture, or pick them in the **Element** tab. This is for the whole video.
+
+| Style | Looks like |
+|---|---|
+| Box | White words on a dark box |
+| Plain | White words with a shadow |
+| Bold | Large, in the title font |
+| One word | One large word at a time |
+| Brand | On a box in the accent colour |
+
+- **Spoken word** is the colour of the word that is being said. **Capital letters** writes everything in capitals.
+- **Change a word without recording again:** pick the word, and write how it should look, such as `$29` for “twenty-nine dollars”. **Add the next word** takes in the word after it. **As it is said** goes back. It counts everywhere in the video.
+- Position, size, font and colours work as for other elements.
+
 **Choosing a colour:** use the square and the hue bar, type a code such as `#e4572e`, or take one of the brand's colours, white or black.
 
 ## 8. Brand
@@ -205,6 +255,7 @@ These settings are for the whole video.
 - **Add font** brings in your own `.ttf` or `.otf` file, and **Use in titles** applies it. In lists it is marked **Your font**. The app tells you when a font has no shape for a letter your video uses.
 - **Colours:** **Background**, **Text** and **Accent**.
 - **Logo:** pick a picture, **Add files**, or **Take out** the one that is there.
+- **Saved brands:** give this video's brand a name and press **Save**. It keeps the colours, fonts, logo and caption style, with their files. In any other video press **Use** to put it on. **Undo** brings the old one back. With the same name the button says **Replace**. The bin moves a saved brand to the Trash. Videos that use it stay as they are.
 
 ## 9. Sound and voice
 
@@ -272,21 +323,23 @@ Words in such a layout stay editable in the **Scene** tab, and its elements can 
 
 ## 12. Export
 
-Press **Export**. Finished videos go to the `exports` folder of your video and are never written over.
+Press **Export**. Finished videos go to the `exports` folder of your video, or to a folder you choose, and are never written over.
 
 | Setting | Choices |
 |---|---|
 | File name | Your own |
+| Save in | **Choose folder** takes any folder on this Mac or on another disk. The app remembers it for this video. **Use its own** goes back to the video's `exports` folder |
 | Size | 720p, 1080p, 1440p or 4K |
 | Frames a second | 24, 30 or 60 |
 | Format | H.264 plays everywhere. HEVC makes smaller files. ProRes 422 HQ is for more editing and makes very large files |
 | Quality | Small file, High or Best. Not for ProRes |
-| Motion blur on moving parts, takes longer | On or off. Not for ProRes |
+| Motion blur, takes longer | On or off. Not for ProRes |
 | Show in Finder when done | On or off |
 
 - The window shows about how big the file will be and how much space is free.
 - **Record voice first** appears when lines are missing or out of date (**Recording voice** while it runs).
 - **Worth a look before you export** lists what a viewer would have trouble with: words that are hard to read, run off the picture, lie over each other or under the buttons of phone apps, and more than 2.5 seconds without sound. **Show** takes you there. You can export all the same.
+- When the chosen folder is not there, because its disk is not connected, the app says so before it starts. If the disk goes away during the export, the video is saved in its own `exports` folder.
 - The button says **Exporting** while it works.
 - The app plays every finished file to the end and checks it before you get it. A file that fails is not saved.
 
@@ -347,6 +400,9 @@ Press `?`, or **Shortcuts** at the top, to see this list in the app.
 | Option Command V | Paste that look on the picked element |
 | Arrows, element picked | Move it a little. With Shift, ten times as far |
 | Return, text picked | Change its words |
+| Command A | Pick every scene |
+| Shift click | In the picture: pick one more. In the timeline: all scenes up to there |
+| Command click, a scene | Pick one more scene, or let go of it |
 | Command, dragging | Move freely, without snapping |
 | Arrows, 3D editor | Turn the camera, or move what is picked |
 | Escape | Let go of what is picked, or close the window on top |
@@ -369,13 +425,15 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio stills [SECONDS ...]       pictures side by side in .studio/sheet.jpg
 ./studio layouts                    build the scene layouts in scenes.blood
 ./studio import FILE ...            copy files into assets/
+./studio brand [save|use|remove NAME]  brands kept for every video
 ./studio clip NAME                  build a 3D shot from clips/NAME.blood
 ./studio clip-check NAME FRAMES     look at frames of a 3D shot
 ./studio catalog [WORDS]            find things for 3D shots
 ./studio bloodshot ARGS             run Bloodshot itself
 ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
                 [--quality small|high|best] [--name NAME] [--blur]
-status, check, voice and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+                [--to FOLDER]           save there and not in the chosen folder
+status, check, voice, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
 What project.json may hold is in .studio/project.schema.json.
 ```
 <!-- /auto -->
@@ -391,7 +449,7 @@ With `--json` the answer is one JSON object, and everything meant for people goe
 
 ## 17. Files of a video
 
-Every video is a folder in `~/Movies/Video Studio`. You can copy, move and back it up like any other folder.
+Every video is a folder in `~/Movies/Video Studio`, or wherever you put it. You can copy, move and back it up like any other folder.
 
 | File or folder | What it is |
 |---|---|
@@ -400,7 +458,7 @@ Every video is a folder in `~/Movies/Video Studio`. You can copy, move and back 
 | `assets/` | Your pictures, videos, sound and fonts |
 | `voice/` | The recorded lines |
 | `clips/` | The scripts of 3D shots |
-| `exports/` | Finished videos |
+| `exports/` | Finished videos, unless you chose another folder |
 | `brief.md`, `AGENTS.md`, `CLAUDE.md`, `studio` | What Claude Code reads and uses |
 | `.studio/` | Working files. The app makes them again when they are gone |
 
