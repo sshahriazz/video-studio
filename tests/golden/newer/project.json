@@ -1,0 +1,196 @@
+{
+ "format": "9:16",
+ "fps": 30,
+ "brand": {
+  "background": "#f4efe2",
+  "text": "#1c1a33",
+  "accent": "#e4572e",
+  "font": "Archivo Black",
+  "bodyFont": "Poppins",
+  "ground": "rays"
+ },
+ "captions": {
+  "on": false
+ },
+ "transition": "cut",
+ "name": "Newer layouts",
+ "scenes": [
+  {
+   "id": "words",
+   "layout": "words",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "Say it very large",
+    "highlight": "very large"
+   },
+   "tone": "accent"
+  },
+  {
+   "id": "rows",
+   "layout": "rows",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "New",
+    "rows": "Your words"
+   }
+  },
+  {
+   "id": "before",
+   "layout": "before-after",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "What changed",
+    "before": "Before",
+    "after": "After"
+   },
+   "media": "assets/card.png",
+   "data": {
+    "before": "assets/green.png"
+   }
+  },
+  {
+   "id": "product",
+   "layout": "product",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "Lamp",
+    "price": "$45"
+   },
+   "media": "assets/card.png"
+  },
+  {
+   "id": "labels",
+   "layout": "labels",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "What is in it"
+   },
+   "media": "assets/card.png",
+   "items": [
+    "First | 30 | 35",
+    "Second | 60 | 55"
+   ]
+  },
+  {
+   "id": "phone",
+   "layout": "phone",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "On your phone",
+    "screen": "My app",
+    "button": "Start"
+   },
+   "items": [
+    "Today | calendar",
+    "Done | check"
+   ]
+  },
+  {
+   "id": "browser",
+   "layout": "browser",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "On the web",
+    "address": "yourshop.com",
+    "button": "Buy"
+   },
+   "items": [
+    "Lamp | $45 | star"
+   ]
+  },
+  {
+   "id": "chart",
+   "layout": "chart",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "How it grew"
+   },
+   "items": [
+    "Jan | 20",
+    "Feb | 35",
+    "Mar | 60"
+   ]
+  },
+  {
+   "id": "numbers",
+   "layout": "numbers",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "Today"
+   },
+   "items": [
+    "100 | of this",
+    "50% | of that"
+   ]
+  },
+  {
+   "id": "steps",
+   "layout": "steps",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "How it works"
+   },
+   "items": [
+    "First | | star",
+    "Second | | check"
+   ]
+  },
+  {
+   "id": "verdict",
+   "layout": "verdict",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "People believe this",
+    "stamp": "Myth",
+    "subtitle": "This is true"
+   }
+  },
+  {
+   "id": "plans",
+   "layout": "plans",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "Pick one",
+    "best": "Grow"
+   },
+   "items": [
+    "Start | $9 | One",
+    "Grow | $19 | Five"
+   ]
+  },
+  {
+   "id": "place",
+   "layout": "place",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "Find us",
+    "address": "4 Mill Lane",
+    "hours": "7 to 18"
+   }
+  },
+  {
+   "id": "idea",
+   "layout": "idea",
+   "say": "",
+   "duration": 1.4,
+   "text": {
+    "title": "One idea",
+    "icon": "bulb"
+   },
+   "tone": "ink"
+  }
+ ]
+}

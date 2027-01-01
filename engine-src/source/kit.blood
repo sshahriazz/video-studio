@@ -325,7 +325,7 @@ fn chart(f: Film, s: SceneFile, n: Now, mut p: Pen) {
     p.column(m, left, 1.6 * u, if wide { 0.5 } else { 0.0 })
     if count == 0 { return }
     let used = p.bounds(m, p.all.len())
-    let top = if wide || used.h <= 0.0 { safe.y + 8.0 * u } else { used.y + used.h + 9.0 * u }
+    let top = if wide || used.h <= 0.0 { safe.y + 8.0 * u } else { used.y + used.h + 12.5 * u }
     let low = safe.y + safe.h - 7.0 * u
     let most: f64 = 0.0
     for x in s.items { most = std.num.max<f64>(most, number_in(part(x, 1))) }

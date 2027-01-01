@@ -16,8 +16,9 @@ import argparse, array, json, math, os, pathlib, re, shutil, subprocess, sys, te
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests/golden"
-VIDEOS = ["layouts", "effects", "voice", "moves"]
+VIDEOS = ["layouts", "effects", "voice", "moves", "newer", "objects"]
 STILLS = 12                 # from every video, spread evenly
+MORE = {"newer": 28, "objects": 15}  # from those with many short scenes
 MOST_SPOT, MOST_ALL = 10, 1.8   # of 255: the worst spot of 8 by 8 points, and the whole picture on average
 OTHER_SPOT, OTHER_ALL = 16, 3.0  # the same on another Mac: those of GitHub came to 12 and 1.97
 MOST_DB, MOST_MOMENTS = 1.5, 1   # of loudness, and how many moments of 50 ms may be further off
@@ -48,10 +49,10 @@ def media(ff, folder):
     make("beep.wav", "-f", "lavfi", "-i", "sine=880:r=48000:d=0.4")
 
 
-def sheet(ff, film, out, frames, wide):
-    at = [round((i + 0.5) * frames / STILLS) for i in range(STILLS)]
+def sheet(ff, film, out, frames, wide, stills):
+    at = [round((i + 0.5) * frames / stills) for i in range(stills)]
     pick = "+".join(f"eq(n\\,{n})" for n in at)
-    run(ff, "-v", "error", "-y", "-i", film, "-vf", f"select='{pick}',scale={wide}:-2:flags=area,tile=6x2", "-frames:v", "1", "-fps_mode", "vfr", out)
+    run(ff, "-v", "error", "-y", "-i", film, "-vf", f"select='{pick}',scale={wide}:-2:flags=area,tile=6x{math.ceil(stills / 6)}", "-frames:v", "1", "-fps_mode", "vfr", out)
 
 
 def grey(ff, graph, *files):
@@ -96,7 +97,7 @@ def videos(app, a, home):
         film = place / "exports/golden.mp4"
         frames = int(re.findall(r"frame=\s*(\d+)", run(ff, "-hide_banner", "-i", film, "-map", "0:v", "-f", "null", "-"))[-1])
         new = place / "sheet.png"
-        sheet(ff, film, new, frames, 400 if name == "effects" else 270)
+        sheet(ff, film, new, frames, 400 if name == "effects" else 270, MORE.get(name, STILLS))
         sound = {"frames": frames, "loudness": loudness(ff, film)}
         if a.keep:
             shutil.copy(new, a.keep / f"{name}.png")

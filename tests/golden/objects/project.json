@@ -1,0 +1,331 @@
+{
+ "format": "9:16",
+ "fps": 30,
+ "brand": {
+  "background": "#f4efe2",
+  "text": "#1c1a33",
+  "accent": "#e4572e",
+  "font": "Archivo Black",
+  "bodyFont": "Poppins",
+  "ground": "rays"
+ },
+ "captions": {
+  "on": false
+ },
+ "transition": "cut",
+ "name": "Objects",
+ "scenes": [
+  {
+   "id": "shapes",
+   "layout": "media",
+   "say": "",
+   "duration": 1.4,
+   "text": {},
+   "objects": [
+    {
+     "id": "a",
+     "type": "shape",
+     "shape": "star",
+     "w": 34,
+     "x": -22,
+     "y": -26,
+     "color": "linear(90, #ff0080, #ffd05a)",
+     "outline": [
+      {
+       "color": "#1c1a33",
+       "wide": 1
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "type": "shape",
+     "shape": "flower",
+     "w": 34,
+     "x": 22,
+     "y": -26,
+     "color": "corners(#5ce1e6, #7b5cff, #ff5fa2, #ffd05a)"
+    },
+    {
+     "id": "c",
+     "type": "shape",
+     "shape": "heart",
+     "w": 34,
+     "x": -22,
+     "y": 0,
+     "color": "stripes(45, 3, #e4572e, #ffffff)",
+     "depth": 2,
+     "depthColor": "text"
+    },
+    {
+     "id": "d",
+     "type": "shape",
+     "shape": "blob",
+     "w": 34,
+     "x": 22,
+     "y": 0,
+     "color": "radial(#ffffff, accent)"
+    },
+    {
+     "id": "e",
+     "type": "shape",
+     "shape": "bubble",
+     "w": 34,
+     "h": 20,
+     "x": -22,
+     "y": 26,
+     "color": "dots(2, #1c1a33, #ffffff)"
+    },
+    {
+     "id": "f",
+     "type": "shape",
+     "shape": "hexagon",
+     "w": 34,
+     "x": 22,
+     "y": 26,
+     "color": "picture(assets/card.png)",
+     "hole": 0.4
+    }
+   ]
+  },
+  {
+   "id": "letters",
+   "layout": "media",
+   "say": "",
+   "duration": 1.4,
+   "text": {},
+   "objects": [
+    {
+     "id": "a",
+     "type": "text",
+     "text": "CURVED WORDS",
+     "size": 8,
+     "y": -30,
+     "curve": 120,
+     "color": "accent"
+    },
+    {
+     "id": "b",
+     "type": "text",
+     "text": "Deep",
+     "size": 20,
+     "y": -8,
+     "depth": 2.5,
+     "depthColor": "text",
+     "color": "#ffd05a",
+     "outline": [
+      {
+       "color": "#ffffff",
+       "wide": 0.5
+      },
+      {
+       "color": "#1c1a33",
+       "wide": 0.5
+      }
+     ]
+    },
+    {
+     "id": "c",
+     "type": "text",
+     "text": "A *marked* word",
+     "size": 9,
+     "y": 14,
+     "mark": "accent",
+     "spacing": 0.06
+    },
+    {
+     "id": "d",
+     "type": "text",
+     "text": "Slanted",
+     "size": 12,
+     "y": 30,
+     "slant": 14,
+     "stretch": 1.3,
+     "caps": "upper",
+     "font": "Bangers"
+    }
+   ]
+  },
+  {
+   "id": "arrive",
+   "layout": "media",
+   "say": "",
+   "duration": 1.4,
+   "text": {},
+   "objects": [
+    {
+     "id": "a",
+     "type": "text",
+     "text": "Letter by letter",
+     "size": 10,
+     "y": -28,
+     "arrive": "bounce",
+     "by": "letters"
+    },
+    {
+     "id": "b",
+     "type": "text",
+     "text": "Typed in",
+     "size": 10,
+     "y": -10,
+     "arrive": "type"
+    },
+    {
+     "id": "c",
+     "type": "icon",
+     "shape": "bulb",
+     "w": 26,
+     "y": 8,
+     "arrive": "draw",
+     "arriveLen": 1.0
+    },
+    {
+     "id": "d",
+     "type": "line",
+     "points": [
+      [
+       -35,
+       28
+      ],
+      [
+       0,
+       22
+      ],
+      [
+       35,
+       30
+      ]
+     ],
+     "bend": true,
+     "wide": 1.5,
+     "ends": "arrow",
+     "arrive": "draw",
+     "arriveLen": 1.0
+    },
+    {
+     "id": "e",
+     "type": "shape",
+     "shape": "circle",
+     "w": 16,
+     "y": 38,
+     "becomes": "star",
+     "becomesAt": 0.3,
+     "becomesLen": 0.8
+    }
+   ]
+  },
+  {
+   "id": "effects",
+   "layout": "media",
+   "say": "",
+   "duration": 1.4,
+   "text": {},
+   "tone": "ink",
+   "objects": [
+    {
+     "id": "a",
+     "type": "text",
+     "text": "Glow",
+     "size": 16,
+     "y": -32,
+     "color": "none",
+     "outline": [
+      {
+       "color": "#39f6ff",
+       "wide": 0.4
+      }
+     ],
+     "glow": 0.6,
+     "glowColor": "#39f6ff"
+    },
+    {
+     "id": "b",
+     "type": "text",
+     "text": "Glitch",
+     "size": 16,
+     "y": -14,
+     "color": "#ffffff",
+     "glitch": 0.6
+    },
+    {
+     "id": "c",
+     "type": "text",
+     "text": "Streak",
+     "size": 14,
+     "y": 4,
+     "color": "#ffd05a",
+     "streak": 3
+    },
+    {
+     "id": "d",
+     "type": "text",
+     "text": "Hand",
+     "size": 16,
+     "y": 22,
+     "color": "#ffffff",
+     "wobble": 0.5
+    },
+    {
+     "id": "e",
+     "type": "text",
+     "text": "Shine",
+     "size": 14,
+     "y": 38,
+     "color": "accent",
+     "shine": 0.8
+    }
+   ]
+  },
+  {
+   "id": "pieces",
+   "layout": "media",
+   "say": "",
+   "duration": 1.4,
+   "text": {},
+   "tone": "accent",
+   "objects": [
+    {
+     "id": "a",
+     "type": "pieces",
+     "shape": "confetti",
+     "amount": 60,
+     "color": "#ffffff, #ffd05a, #1c1a33",
+     "size": 5
+    },
+    {
+     "id": "b",
+     "type": "pieces",
+     "shape": "hearts",
+     "amount": 20,
+     "color": "#ffffff/60",
+     "size": 7,
+     "behind": true
+    },
+    {
+     "id": "g",
+     "type": "group",
+     "x": 6,
+     "y": 6,
+     "turn": 12
+    },
+    {
+     "id": "c",
+     "type": "shape",
+     "shape": "box",
+     "w": 40,
+     "corner": 4,
+     "color": "#1c1a33/60",
+     "group": "g"
+    },
+    {
+     "id": "d",
+     "type": "text",
+     "text": "Grouped",
+     "size": 7,
+     "color": "#ffffff",
+     "group": "g"
+    }
+   ]
+  }
+ ]
+}

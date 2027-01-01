@@ -1,0 +1,35 @@
+/// Checks on templates: the facts they ask for, and that the ones of the app are complete.
+namespace studio
+
+test "a template says what it is for, unless its brief only names facts" {
+    let d = Doc {}
+    assert d.take("{\"brief\":\"A plate of the week\\nDish: Soup\",\"scenes\":[]}", 1)
+    assert temp_about(d) == "A plate of the week"
+    assert d.take("{\"brief\":\"Dish: Soup\\nPrice: 9\",\"scenes\":[]}", 2)
+    assert temp_about(d) == ""
+}
+test "the drawing of a picture stands beside it" {
+    assert drawing_of("assets/logo.png") == "assets/logo.svg"
+    assert drawing_of("assets/photo.jpg") == ""
+}
+test "every size of a preview is even, which the encoder needs" {
+    for f in ["9:16", "4:5", "1:1", "16:9"] { for n in [216u64, 320u64, 324u64] { let (w, h) = temp_size(f, n); assert w % 2 == 0 && h % 2 == 0 && w > 0 && h > 0 } }
+}
+test "every built-in font has its files" {
+    provide { std.sys.SystemFs } {
+        for f in built_fonts() { for n in [f.title.clone(), f.text.clone()] { let b = std.sys.Fs.read("../files/fonts/$n.ttf")?; assert fk_font_whole(b.view_of()) } }
+    }
+}
+test "every template has a moving picture, a goal, and asks for the facts it uses" {
+    provide { std.sys.SystemFs } {
+        let all = std.json.Value.parse(std.sys.Fs.read_text("../files/templates.json")?)?
+        let list = home_items(all)
+        assert list.len() >= 30
+        for t in list {
+            assert std.sys.Fs.exists("../files/previews/${fk_str(t, "id")}.mp4")?
+            assert !fk_str(t, "group").is_empty() && !fk_str(t, "about").is_empty()
+            let text = fk_sub(t, "project").encode()
+            for x in home_items(fk_sub(t, "facts")) { assert text.contains("[${fk_str(x, "name")}]") && !fk_str(x, "ask").is_empty() && !fk_str(x, "sample").is_empty() }
+        }
+    }
+}
