@@ -27,6 +27,8 @@ namespace bloodshot.studio
     pub transition_len: f64 = 0.45, pub vignette: f64 = 0.0, pub grain: f64 = 0.0
     pub text: Vec<Pair> = [], pub items: Vec<str> = [], pub data: Vec<Pair> = []
     pub place: Vec<Place> = [], pub style: Vec<Style> = [], pub words: Vec<Said> = []
+    /// The words as the captions write them, when that is not how they are said: `$29` for `twenty-nine dollars`.
+    pub shown: Vec<Said> = []
 }
 @derive(std.Json) pub struct Brand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str = "", pub tracking: f64 = 0.0 }
 @derive(std.Json) pub struct Fonts { pub display: str, pub body: str, pub bold: str
@@ -36,6 +38,8 @@ namespace bloodshot.studio
 @derive(std.Json) pub struct FilmFile {
     pub title: str, pub width: u32, pub height: u32, pub fps: u32, pub dur: f64
     pub brand: Brand, pub fonts: Fonts, pub captions: bool = true, pub caption_place: Vec<Place> = [], pub caption_style: Vec<Style> = []
+    /// `box`, `plain`, `bold`, `word` or `brand`, and the colour of the word that is being said, when it is not the usual one.
+    pub caption_look: str = "box", pub caption_lit: str = ""
     pub files: Vec<FileInfo> = [], pub scenes: Vec<SceneFile> = [], pub sound: Vec<Sound> = []
     /// How loud the finished sound is, in LUFS.
     pub loudness: f64 = -14.0
@@ -169,7 +173,7 @@ pub fn Film.wide(f: Film) -> bool { f.w > f.h }
 /// The part of the frame clear of app buttons and captions.
 pub fn Film.safe(f: Film) -> ui.Rect {
     // One line of captions is about 9.4 u high and stands 0.18 of the height up, which is much in a square frame.
-    let over = std.num.max<f32>(0.29, 0.18 + 13.4 * f.u / f.h)
+    let over = std.num.max<f32>(0.29, 0.18 + (if f.file.caption_look == "word" { 16.0 } else { 13.4 }) * f.u / f.h)
     let (x, top, low): (f32, f32, f32) = if f.wide() { (0.09, 0.09, if f.file.captions { 0.23 } else { 0.12 }) } else { (0.08, 0.11, if f.file.captions { over } else { 0.14 }) }
     ui.Rect.new(f.w * x, f.h * top, f.w * (1.0 - 2.0 * x), f.h * (1.0 - top - low))
 }

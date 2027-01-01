@@ -1,0 +1,67 @@
+/// How captions look and how they write what is said. The look is `captions/style` and `captions/lit`, and words that
+/// are written another way than they are spoken are in `captions/respell`. None of it needs a new recording.
+namespace studio
+
+/// The looks a person can start from. Colours, font, place and size can still be changed for each.
+fn caption_looks() -> Vec<SideChoice> { [
+    SideChoice { value: "", name: "Box", note: "White words on a dark box" }
+    SideChoice { value: "plain", name: "Plain", note: "White words with a shadow" }
+    SideChoice { value: "bold", name: "Bold", note: "Large, in the title font" }
+    SideChoice { value: "word", name: "One word", note: "One large word at a time" }
+    SideChoice { value: "brand", name: "Brand", note: "On a box in the accent colour" }
+] }
+/// The spoken words of the picked scene.
+fn App.said(a: App) -> Vec<FkSaid> { for i in 0..a.film.spans.len() { if a.film.spans[i].id == a.scene && i < a.film.words.len() { return a.film.words[i].clone() } }; [] }
+/// The name under which the picked words are kept: small letters, without signs around them.
+fn App.caption_key(a: App) -> str {
+    let all = a.said()
+    let out = ""
+    for i in a.side.word..a.side.word + a.side.word_n { if i < all.len() { if !out.is_empty() { out.push(" ") }; out.push(fk_bare(all[i].w).0) } }
+    out
+}
+fn view_captions(a: App, mut v: ui.View<Msg>) {
+    side_section(a, mut v, "capstyle", "Style", true) { mut v =>
+        let now = a.doc.text("captions/style")
+        side_pick(a, mut v, "captions/style", "Look", if now == "box" { "" } else { now }, caption_looks())
+        side_colour(a, mut v, "captions/lit", if a.doc.text("captions/style") == "word" { "Word" } else { "Spoken word" }, if a.doc.text("captions/style") == "brand" || a.doc.text("captions/style") == "word" { "" } else { "#ffd05a" })
+        side_flag(a, mut v, "captions/upper", "Capital letters", false)
+    }
+    let all = a.said()
+    if all.is_empty() { return }
+    let k = a.look.clone()
+    side_section(a, mut v, "capwords", "Words", true) { mut v =>
+        small(a.look, mut v, "why", "Pick a word to write it another way. The voice stays as it is.")
+        let lines: Vec<(u64, u64)> = []
+        let (from, used): (u64, f32) = (0, 0.0)
+        for x in 0..all.len() {
+            let wide = v.measure_text(all[x].w, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 16.0
+            if x > from && used + wide > a.side_w() { lines.push((from, x)); from = x; used = 0.0 }
+            used += wide + 4.0
+        }
+        lines.push((from, all.len()))
+        for l in lines {
+            v.row_at("words", l.0, ui.Box { gap: 4.0 }) { mut v =>
+                for x in l.0..l.1 {
+                    let on = a.side.word_n > 0 && x >= a.side.word && x < a.side.word + a.side.word_n
+                    let other = a.doc.has("captions/respell/${fk_bare(all[x].w).0}")
+                    let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on || other { k.accent } else { k.line }), border_w: 1.0, color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 6.0, pad: ui.Insets.xy(7.0, 0.0) })
+                    v.button_box("w$x", all[x].w, .Hug, .Fixed { pt: 24.0 }, st, act("side.word", "$x"))
+                    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, if other { "${all[x].w}, written another way" } else { all[x].w })
+                }
+            }
+        }
+        let key = a.caption_key()
+        if key.is_empty() || key.contains("/") { return }
+        let path = "captions/respell/$key"
+        v.col("edit", ui.Box { gap: 6.0 }) { mut v =>
+            small(a.look, mut v, "l", "“$key” is written")
+            let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+            v.field("f", "How it is written", if a.doc.has(path) { a.doc.text(path) } else { key.clone() }, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
+            v.row("acts", ui.Box { gap: 8.0 }) { mut v =>
+                if a.side.word + a.side.word_n < all.len() && a.side.word_n < 5 { push_button(a.look, mut v, "more", "Add the next word", .Ghost, act("side.word", "more")) }
+                if a.doc.has(path) { push_button(a.look, mut v, "drop", "As it is said", .Ghost, act("doc.drop", path)) }
+            }
+            small(a.look, mut v, "all", "It counts for the whole video. Empty leaves it out.")
+        }
+    }
+}

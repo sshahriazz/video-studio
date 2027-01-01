@@ -7,7 +7,9 @@ fn wide_white(accent: ui.Color) -> ui.Color {
     if 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 * 0.8 { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) } else { ui.Color.srgb(17u8, 17u8, 17u8, 1.0) }
 }
 fn slot_of(fonts: Fonts, path: str) -> Option<u8> { if !path.is_empty() { for i in 0..fonts.more.len() { if fonts.more[i] == path { return .Some(19u8 + i.to_u8()) } } }; .None }
-fn caption_slot(file: FilmFile) -> u8 { for x in file.caption_style { if x.k == "captions" { return slot_of(file.fonts, x.font) ?? 18u8 } }; 18u8 }
+fn caption_slot(file: FilmFile) -> u8 { for x in file.caption_style { if x.k == "captions" { return slot_of(file.fonts, x.font) ?? caption_own(file) } }; caption_own(file) }
+/// The letters a look comes with: the title font for the loud ones.
+fn caption_own(file: FilmFile) -> u8 { if file.caption_look == "bold" || file.caption_look == "word" { 16u8 } else { 18u8 } }
 /// Draws one emoji to a picture file and writes its path, in `src/mac/studio_emoji_mac.m`. A film's `main` provides it.
 pub shareable extern service EmojiHost { fn draw(text: [u8], mut path: [u8]) -> u64 = "bloodshot_studio_emoji" }
 fn emoji_picture(text: str) -> Option<str> needs { EmojiHost } {
@@ -58,6 +60,7 @@ fn open(path: str, short: u32, own: fn(Film, SceneFile, Now, mut Pen) -> bool, m
         for x in s.items { type.shape_all(used.view_of(), x, track) }
         for x in s.data { type.shape_all(used.view_of(), x.v, track) }
         for x in s.words { type.shape_all([18u8, caption_slot(file)], x.w, track) }
+        for x in s.shown { type.shape_all([18u8, caption_slot(file)], x.w, track) }
     }
     let audio: Vec<bloodshot.AudioClip> = []
     for i in 0..file.sound.len() {

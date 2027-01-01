@@ -41,6 +41,8 @@ pub struct Side {
     takes: Vec<Take> = [], take: u64 = 0, takes_of: str = ""
     /// The look that was copied from an element: its settings as JSON, and its name.
     look: str = "", look_from: str = ""
+    /// The caption words that are picked: the first, and how many. None when it is 0.
+    word: u64 = 0, word_n: u64 = 0, word_of: str = ""
 }
 
 // ---------- small helpers
@@ -702,6 +704,7 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
         push_button(a.look, mut v, "copy", "Copy look", .Secondary, act("side.copylook", ""))
         ui.kit.button(mut v, "paste", "Paste look", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.side.look.is_empty() }, a.look.theme, act("side.pastelook", ""))
     }
+    if a.key == "captions" { view_captions(a, mut v) }
     let words = a.key.starts_with("text.")
     if words { side_box(a, mut v, a.of_scene("text/${a.key[5..a.key.len()]}"), if a.key == "text.stars" { "How many, up to 5" } else { "Words" }, "", 1) }
     if !full {
@@ -1167,6 +1170,15 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             a.doc.set(path, std.json.Value.from_f64(std.f64.floor(at * 100.0) / 100.0), a.now)
             true
         }
+        "word" => {
+            if arg == "more" { a.side.word_n += 1 } else {
+                let n = side_num(arg).to_u64()
+                a.side.word_n = if a.side.word_n == 1 && a.side.word == n { 0 } else { 1 }
+                a.side.word = n
+            }
+            a.side.word_of = a.scene.clone()
+            true
+        }
         "item" => {
             let path = a.of_scene("items")
             let list: Vec<std.json.Value> = []
@@ -1235,6 +1247,7 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
 }
 /// Runs on every turn of the main loop.
 pub fn tick_side(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.side.word_n > 0 && a.side.word_of != a.scene { a.side.word_n = 0; a.side.word = 0 }
     if a.side.seen_dir != a.dir || a.side.stale || a.now > a.side.seen_at + 2000000000 { side_look_for(mut a) }
     if !a.side.kept.is_empty() && a.doc.rev != a.side.kept_rev { side_before(mut a, false) }
     let at = "${a.scene} ${a.doc.rev} ${a.side.seen_at}"

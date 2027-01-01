@@ -250,15 +250,17 @@ fn Film.vignette(f: Film, s: SceneFile, p: Pen, shot: Shot, mut st: bloodshot.St
 
 fn cut_chunks(file: FilmFile) -> Vec<Chunk> {
     let out: Vec<Chunk> = []
+    let most: u64 = match file.caption_look { "word" => 1, "bold" => 3, _ => 4 }
     for i in 0..file.scenes.len() {
         if !file.scenes[i].captions { continue }
         let first = out.len()
-        for w in file.scenes[i].words {
+        for w in (if file.scenes[i].shown.len() > 0 { file.scenes[i].shown.clone() } else { file.scenes[i].words.clone() }) {
             let n = out.len()
-            let fresh = n == first || out[n - 1].words.len() >= 4 || ends_with_any(out[n - 1].words[out[n - 1].words.len() - 1].w, true) || (out[n - 1].words.len() > 1 && ends_with_any(out[n - 1].words[out[n - 1].words.len() - 1].w, false))
+            let fresh = n == first || out[n - 1].words.len() >= most || ends_with_any(out[n - 1].words[out[n - 1].words.len() - 1].w, true) || (out[n - 1].words.len() > 1 && ends_with_any(out[n - 1].words[out[n - 1].words.len() - 1].w, false))
             if fresh { out.push(Chunk { scene: i, words: [w.clone()] }) } else { out[n - 1].words.push(w.clone()) }
         }
     }
+    if most < 4 { return out }
     // Never leave one short word alone at the end of a line.
     for i in 1..std.num.max<u64>(out.len(), 1) {
         if out[i].scene == out[i - 1].scene && out[i].words.len() == 1 && out[i - 1].words.len() == 4 && !ends_with_any(out[i - 1].words[3].w, true) && !ends_with_any(out[i - 1].words[3].w, false) {
@@ -283,9 +285,18 @@ fn Film.caption(f: Film, t: f64) -> Option<(u64, Pen)> {
         for k in 0..c.words.len() { if k > 0 { text.push(" ") }; text.push(c.words[k].w); if t >= c.words[k].s - 0.03 && t < c.words[k].e + 0.05 { lit = k.to_i64() } }
         let p = Pen { all: [], block: 0, joined: false, within: -1, now: Now { t: 0.0, dur: 1.0, p: 0.0, first: false }, fonts: [("captions", caption_slot(f.file))] }
         let low = if f.wide() { 0.08 } else { 0.18 }
-        let _ = p.text(f, "captions", text, ui.Rect.new(f.w * 0.06, f.h * 0.3, f.w * 0.88, f.h * (0.7 - low)), Text {
-            size: 4.8 * f.u, face: Face.Bold, ink: ui.Color.srgb(255u8, 255u8, 255u8, 1.0), valign: 1.0, leading: 1.2, fill: ui.Color.srgb(21u8, 20u8, 18u8, 0.975), pad_x: 3.2 * f.u, pad_y: 1.8 * f.u, radius: 2.8 * f.u, lit, lit_ink: ui.Color.srgb(255u8, 208u8, 90u8, 1.0)
-        }, Motion {})
+        let (white, warm) = (ui.Color.srgb(255u8, 255u8, 255u8, 1.0), colour(f.file.caption_lit, ui.Color.srgb(255u8, 208u8, 90u8, 1.0)))
+        let u = f.u
+        let look = match f.file.caption_look {
+            "plain" => Text { size: 5.4 * u, face: Face.Bold, ink: white, valign: 1.0, leading: 1.2, shadow: 2.4 * u, lit, lit_ink: warm }
+            "bold" => Text { size: 7.0 * u, face: Face.Display, ink: white, valign: 1.0, leading: 1.08, shadow: 2.8 * u, lit, lit_ink: warm }
+            "word" => Text { size: 10.5 * u, face: Face.Display, ink: if f.file.caption_lit.is_empty() { white } else { warm }, valign: 1.0, leading: 1.05, shadow: 3.2 * u }
+            "brand" => Text { size: 4.8 * u, face: Face.Bold, ink: f.on_accent, valign: 1.0, leading: 1.2, fill: f.accent, pad_x: 3.2 * u, pad_y: 1.8 * u, radius: 2.8 * u, lit: if f.file.caption_lit.is_empty() { -1i64 } else { lit }, lit_ink: warm }
+            _ => Text { size: 4.8 * u, face: Face.Bold, ink: white, valign: 1.0, leading: 1.2, fill: ui.Color.srgb(21u8, 20u8, 18u8, 0.975), pad_x: 3.2 * u, pad_y: 1.8 * u, radius: 2.8 * u, lit, lit_ink: warm }
+        }
+        // A single word lands with a small jump, in step with the voice.
+        let jump = if f.file.caption_look == "word" { Motion { scale: 0.82 + 0.18 * settle((t - c.words[0].s + 0.05).to_f32() / 0.16) } } else { Motion {} }
+        let _ = p.text(f, "captions", text, ui.Rect.new(f.w * 0.06, f.h * 0.3, f.w * 0.88, f.h * (0.7 - low)), look, jump)
         return .Some((c.scene, p))
     }
     .None

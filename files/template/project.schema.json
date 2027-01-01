@@ -235,6 +235,34 @@
      "additionalProperties": {
       "$ref": "#/$defs/fx"
      }
+    },
+    "style": {
+     "type": "string",
+     "description": "How captions look: box, plain, bold (large), word (one at a time) or brand",
+     "enum": [
+      "",
+      "box",
+      "plain",
+      "bold",
+      "word",
+      "brand"
+     ]
+    },
+    "lit": {
+     "type": "string",
+     "format": "colour",
+     "description": "The colour of the word that is being said"
+    },
+    "upper": {
+     "type": "boolean",
+     "description": "Capital letters"
+    },
+    "respell": {
+     "type": "object",
+     "description": "Words that captions write another way than they are said, such as \"twenty nine dollars\": \"$29\"",
+     "additionalProperties": {
+      "type": "string"
+     }
     }
    },
    "additionalProperties": false

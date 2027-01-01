@@ -64,7 +64,7 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 @derive(std.Json) struct FkScene {
     pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64, pub media: str, pub media_start: f64, pub captions: bool
     pub speed: f64, pub freeze: f64, pub transition_len: f64, pub vignette: f64, pub grain: f64
-    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>
+    pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>
 }
 @derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64 }
 @derive(std.Json) struct FkFonts { pub display: str, pub body: str, pub bold: str, pub more: Vec<str> }
@@ -72,7 +72,7 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 /// `loudness` and `sound` are added as text, because they never change the picture.
 @derive(std.Json) struct FkFilm {
     pub title: str, pub width: u32, pub height: u32, pub fps: u32, pub dur: f64, pub brand: FkBrand, pub fonts: FkFonts
-    pub captions: bool, pub caption_place: Vec<FkPlace>, pub caption_style: Vec<FkStyle>, pub files: Vec<FkFile>, pub scenes: Vec<FkScene>
+    pub captions: bool, pub caption_place: Vec<FkPlace>, pub caption_style: Vec<FkStyle>, pub caption_look: str, pub caption_lit: str, pub files: Vec<FkFile>, pub scenes: Vec<FkScene>
 }
 /// A voice recording's own file, `voice/ID.json`.
 @derive(std.Json) struct FkVoice { pub key: str = "", pub text: str = "", pub dur: f64 = 0.0, pub words: Vec<FkSaid> = []
@@ -353,6 +353,43 @@ fn fk_voice(mut s: FilmState, res: str, dir: str, doc: Doc, sc: std.json.Value, 
     let words = if r.words.len() == 0 { fk_spread(r.text, r.dur) } else { r.words.clone() }
     (Span { voice: state, voice_file: "voice/$id.wav", voice_len: r.dur, ..o }, words)
 }
+/// A word without what stands around it, in small letters, and the signs after it.
+fn fk_bare(w: str) -> (str, str) {
+    let (from, to) = (0u64, w.len())
+    while to > from && fk_sign(w.byte(to - 1)) { to -= 1 }
+    while from < to && fk_sign(w.byte(from)) { from += 1 }
+    (std.text.lower(w[from..to]), w[to..w.len()].clone())
+}
+fn fk_sign(b: u8) -> bool { match b { 46u8 | 44u8 | 33u8 | 63u8 | 58u8 | 59u8 | 34u8 | 40u8 | 41u8 => true, _ => false } }
+/// The words as the captions write them. Empty when that is how they are said, which is most of the time.
+fn fk_shown(said: Vec<FkSaid>, caps: std.json.Value) -> Vec<FkSaid> {
+    let pairs: Vec<(Vec<str>, str)> = []
+    match fk_sub(caps, "respell") { .Object { keys, values } => for i in 0..keys.len() {
+        let ws: Vec<str> = []
+        for w in keys[i].split(" ") { if !w.trim().is_empty() { let b = fk_bare(w.trim()); ws.push(b.0.clone()) } }
+        if !ws.is_empty() && values[i].as_str() is .Some(_) { pairs.push((ws, values[i].as_str() ?? "")) }
+    }, _ => {} }
+    let big = fk_flag(caps, "upper", false)
+    if pairs.is_empty() && !big { return [] }
+    let out: Vec<FkSaid> = []
+    let i: u64 = 0
+    while i < said.len() {
+        // The longest one that fits wins: "New York" before "New".
+        let (len, new, tail): (u64, str, str) = (0, "", "")
+        for p in pairs {
+            let n = p.0.len()
+            if n <= len || i + n > said.len() { continue }
+            let same = true
+            for k in 0..n { if fk_bare(said[i + k].w).0 != p.0[k] { same = false } }
+            if same { len = n; new = p.1.clone(); tail = fk_bare(said[i + n - 1].w).1 }
+        }
+        if len == 0 { out.push(said[i].clone()); i += 1; continue }
+        if !new.trim().is_empty() { out.push(FkSaid { w: "${new.trim()}$tail", s: said[i].s, e: said[i + len - 1].e }) }
+        i += len
+    }
+    if big { for w in mut out { w.w = std.text.upper(w.w) } }
+    out
+}
 /// The width and height of a format, in pixels.
 pub fn film_size(format: str) -> (u32, u32) { match format { "4:5" => (1080u32, 1350u32), "1:1" => (1080u32, 1080u32), "16:9" => (1920u32, 1080u32), _ => (1080u32, 1920u32) } }
 
@@ -411,7 +448,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
                 id, layout, transition: fk_or(sc, "transition", usual), start: span.start, end: span.end
                 media, media_start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), captions: fk_flag(sc, "captions", true)
                 speed: std.num.clamp<f64>(fk_num(sc, "speed", 1.0), 0.05, 20.0), freeze: fk_num(sc, "freeze", -1.0), transition_len: std.num.clamp<f64>(fk_num(sc, "transitionLen", 0.45), 0.05, 3.0)
-                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone()
+                vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place: fk_places(fk_sub(sc, "place")), style, words: said.clone(), shown: fk_shown(said, caps)
             })
             s.words.push(said)
             s.spans.push(span)
@@ -434,7 +471,7 @@ fn fk_make(res: str, dir: str, doc: Doc, move old: FilmState, wait: bool) -> Fil
         // The app's own title font is drawn for letters a little closer together. Other fonts keep the spacing they came with.
         brand: FkBrand { background: fk_or(brand, "background", "#f6f1e7"), text: fk_or(brand, "text", "#1d1b18"), accent: fk_or(brand, "accent", "#e4572e"), on_accent: "", logo, tracking: fk_num(brand, "tracking", if display.ends_with("/BricolageGrotesque-ExtraBold.ttf") { -0.03 } else { 0.0 }) }
         fonts: FkFonts { display, body, bold, more }
-        captions: fk_flag(caps, "on", true), caption_place: fk_places(fk_sub(caps, "place")), caption_style, files, scenes
+        captions: fk_flag(caps, "on", true), caption_place: fk_places(fk_sub(caps, "place")), caption_style, caption_look: fk_or(caps, "style", "box"), caption_lit: fk_str(caps, "lit"), files, scenes
     }
     let text = std.json.encode(film)
     let sound = sound_pieces(res, dir, doc, s.spans)
