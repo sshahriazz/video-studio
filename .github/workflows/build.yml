@@ -194,6 +194,19 @@ jobs:
           pattern: Inhouse-*
           path: dist
           merge-multiple: true
+      # The app takes an update only with this signature. The other half of the key is in app/update.blood.
+      - name: Sign the download
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          zip="dist/Inhouse-${GITHUB_REF_NAME#v}-macOS26-arm64.zip"
+          key="$RUNNER_TEMP/update-key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s\n' "$UPDATE_KEY" > "$key")
+          ssh-keygen -Y sign -f "$key" -n inhouse "$zip"
+          sed -nE 's/^const UPDATE_KEY: str = "(.*)"$/\1/p' app/update.blood > "$RUNNER_TEMP/allowed"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed" -I inhouse -n inhouse -s "$zip.sig" < "$zip"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -61,6 +61,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
                 let s = v.style(ui.Style { color: .Some(if a.bad { k.bad } else { k.soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
                 v.text("note", if a.note.is_empty() { "Ready" } else { a.note.clone() }, s)
                 v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                view_update(a, mut v)
                 view_jobs(a, mut v)
             }
         }
@@ -111,7 +112,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             _ => false
         }
         "home" => do_home(mut a, rest, arg), "place" => do_place(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "thing" => if rest == "addfile" { do_thing(mut a, "add", "picture|$arg") } else if rest == "file" { a.edit(a.of_key("file"), json_text(arg)); true } else { do_thing(mut a, rest, arg) }, "paint" => do_paint(mut a, rest, arg), "look" => do_look(mut a, rest, arg), "temp" => do_temp(mut a, rest, arg), "dress" => do_dress(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg), "view" => do_view(mut a, rest, arg)
-        "sound" => do_sound(mut a, rest, arg), "music" => do_music(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg)
+        "sound" => do_sound(mut a, rest, arg), "music" => do_music(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg), "update" => do_update(mut a, rest, arg)
         _ => false
     }
     if !done { a.warn("Nothing answers to $what") }
@@ -123,7 +124,7 @@ fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Cloc
     let todo = a.todo.clone()
     a.todo = []
     for m in todo { match m { .Do { what, arg } => carry_out(mut a, what, arg), _ => {} } }
-    tick_home(mut a); tick_jobs(mut a); tick_health(mut a)
+    tick_home(mut a); tick_jobs(mut a); tick_health(mut a); tick_update(mut a)
     // Before the way out: a video that was closed while playing has to fall silent.
     tick_sound(mut a)
     if a.dir.is_empty() { return }
@@ -140,6 +141,8 @@ fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
     if std.sys.Env.var("VS_GUARD") is .Some(x) { start_guard((std.num.parse_f64(x) ?? 1500000.0).to_u64()) }
     let a = App { w, h, res: g[2].clone(), root: g[3].clone(), pane: ui.terminal.PaneState.new(40, 60, .Dark), places: read_places() }
     start_look(mut a)
+    a.update = read_update(contents_of(a.res))
+    a.update.due = std.u64.MAX
     let r = a.pane_rect()
     let cell = ui.terminal.CellMetrics.default_mono()
     let grid = cell.grid_for(r.w, r.h)
@@ -276,6 +279,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
     let a = App { w, h, res: res.clone(), root: root.clone(), pane: ui.terminal.PaneState.new(24, 80, .Dark), now: std.sys.Clock.now(), places: read_places() }
     if !a.places.videos.is_empty() && a.places.videos != root { a.warn("The folder for your videos is not there: ${a.places.videos}. Connect its disk and open the app again, or choose another folder.") }
     start_look(mut a)
+    update_started(mut a)
     if !first.is_empty() { a.send("home.open", first) }
     let shell = try { shell_in(a, root, metrics)? } catch { _ => { sh.close(); return 3u8 } }
     let term = Term { shell: move shell, dir: root.clone(), tracker: ui.terminal.InputTracker.new(), metrics }
@@ -285,6 +289,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
     let alive = true
     while alive {
         turn(mut a)
+        if a.update.leave { break }
         term.follow(mut a)
         link.follow(mut a, mut sh)
         if a.look_new { a.look_new = false; let _ = sh.set_theme(a.look.theme) }

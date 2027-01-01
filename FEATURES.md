@@ -573,6 +573,8 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 <!-- /auto -->
 
 - **Install**, **Repair** and **Update** put a part right.
+- **Inhouse** with its version says whether there is a newer one. With **Get updates by itself** on, the app looks once a day, while nothing else works, and downloads a new version. It sends nothing about you or your videos. **Look now** looks at once, and **What is new** opens the page with the changes.
+- A new version that is downloaded shows **Restart to update** here, and with its number at the top of your videos and at the foot of the window. Press it when it suits you: the app saves your video, closes, and opens again as the new version. It uses only downloads that carry our signature. If the new version does not open, the one you had comes back by itself.
 - **Update ready** beside Bloodshot 3D means that a new version of the app needs a newer one. Press **Update** before you make a 3D shot or a layout of your own. It takes a few minutes.
 - **Appearance** makes the app light or dark. **Same as this Mac** follows macOS, also when it changes during the day. Your videos look the same in both.
 - **Remove** frees the space of the Expressive voice or the composer, and **Keep** changes your mind. Music and effects you made stay.
@@ -646,6 +648,7 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio clip-check NAME FRAMES     look at frames of a 3D shot
 ./studio catalog [WORDS]            find things for 3D shots
 ./studio bloodshot ARGS             run Bloodshot itself
+./studio update                     get the newest version of the app
 ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
                 [--quality small|high|best] [--name NAME] [--blur]
                 [--to FOLDER]           save there and not in the chosen folder

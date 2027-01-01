@@ -334,5 +334,6 @@ Do not run Bloodshot directly or install anything; the app manages it.
 | `./studio export` | the finished video. `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores`. It is saved where the person chose; `--to FOLDER` is for another place, when they ask for it |
 | `./studio export --formats all --versions all` | a video for each format and each version, named such as `Summer sale 16x9 Hook price.mp4`. Or name them: `--formats 9:16,1:1 --versions hook,hook-price` |
 | `./studio export --continue` | goes on with an export that was stopped, without making finished parts again |
+| `./studio update` | gets the newest version of the app, only when the person asks. They press **Restart to update** in the app. `update look` only says whether there is one |
 
 `status`, `check`, `voice`, `brand` and `export` take `--json`: one JSON object on the standard output, with `ok`, and for a failure `error` with its `code`, `scene`, `message` and `fix`.

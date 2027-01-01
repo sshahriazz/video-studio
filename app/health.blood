@@ -32,7 +32,7 @@ pub fn view_health(a: App, mut v: ui.View<Msg>) {
     if !a.health.opened { return }
     over(a.look, mut v, "health", 660.0, "System", false, act("health.close", "")) { mut v =>
         wrapped(a.look, mut v, "intro", "What Inhouse needs on this Mac, what each part is for and how much space it takes.", 618.0, false)
-        let h = std.num.max<f32>(std.num.min<f32>(a.h - 330.0, 780.0), 200.0)
+        let h = std.num.max<f32>(std.num.min<f32>(a.h - 386.0, 780.0), 200.0)
         if a.health.seen is .Some(c) {
             v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0 }) { mut v =>
                 for i in 0..c.needs_of.len() {
@@ -46,6 +46,7 @@ pub fn view_health(a: App, mut v: ui.View<Msg>) {
                 small(a.look, mut v, "t", "Looking at this Mac")
             }
         }
+        view_version(a, mut v)
         choice_of(a.look, mut v, "look", "Appearance", ["Same as this Mac", "Light", "Dark"], ["auto", "light", "dark"], a.look_pick, "", "health.look", "", 440.0)
         v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             if a.health.seen is .Some(c) { small(a.look, mut v, "sum", "Installed parts ${gb(c.used)}. Your videos ${gb(c.videos)}. ${gb(c.free)} free.") }
@@ -121,7 +122,8 @@ pub fn tick_health(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, s
 }
 /// What is ready, as lines for `./studio status`.
 pub fn health_report(res: str, _dir: str) -> str needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
-    let out = "On this Mac:"
+    let out = update_said(res)
+    out.push(if out.is_empty() { "On this Mac:" } else { "\nOn this Mac:" })
     for x in look_over(res, "").needs_of {
         let word = match x.state { "ready" => "ready", "optional" => "not installed, optional", "missing" => "missing", "old" => "update ready", _ => "needs attention" }
         out.push("\n  ${x.name}: $word")

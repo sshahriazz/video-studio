@@ -53,7 +53,7 @@ The app downloads the rest when you ask for it in its **System** window: the voi
 3. Open it once. The app is not signed with an Apple developer account, so macOS says it cannot check it. Close that message, and do not move the app to the Trash.
 4. Go to **System Settings**, **Privacy & Security**, scroll down to **Security** and press **Open Anyway** next to Inhouse. macOS may ask for your login password. The button is there for about an hour after you tried to open the app.
 
-macOS asks again after each update. Allow only a copy that you downloaded from this page.
+Allow only a copy that you downloaded from this page. You do this once: from version 0.9 the app gets new versions by itself and asks you to press **Restart to update**. Turn that off in **System** if you would rather not.
 
 #### With Terminal instead
 
@@ -92,6 +92,7 @@ shasum -a 256 ~/Downloads/Inhouse-*.zip
 | Problem | What to do |
 |---|---|
 | "Inhouse" cannot be opened, or is damaged | Follow step 4 of Install |
+| The app says to move it to Applications before it can update | Quit it, drag it from Downloads to your **Applications** folder and open it there |
 | A part is missing or broken | Press **System**, then **Install** or **Repair** |
 | The picture shows an error | Press **Ask Claude to fix it** |
 | An export is stopped for memory | Choose a smaller size, and close other large apps |
@@ -193,7 +194,7 @@ The script changes the version everywhere it is named, updates the app's package
 |---|---|
 | Every push and pull request, unless only the website changes | Checks, tests, builds the engine, ffmpeg and the app, then makes a small video with the packed app. The app is under **Artifacts** for 30 days |
 | A push to `main` | Also updates FEATURES.md with the new build, what changed, the commands, templates, layouts and parts, and anything not described yet. Run `git pull` before your next change |
-| A tag such as `v0.2.0` | Also publishes the app under **Releases**, with checksums and the source of ffmpeg |
+| A tag such as `v0.2.0` | Also publishes the app under **Releases**, with checksums, the signature that the app asks for before it updates itself, and the source of ffmpeg |
 
 The website is the `site/` folder, plain HTML, CSS and JavaScript. Its template videos, ready looks and numbers come from the app's own files: run `python3 tools/site.py` before you open it locally, and again after you change a template or a look. [`pages.yml`](.github/workflows/pages.yml) publishes it when it changes on `main`. Its download button always gets the newest release.
 
@@ -207,7 +208,9 @@ A release stops when the tag and the version differ, or when FEATURES.md leaves 
 
 ### Signing
 
-Builds are signed for no one in particular, which is why users have to press **Open Anyway**. With a paid Apple developer account the app can be signed and notarised, and then it opens like any other app.
+Builds are signed for no one in particular, which is why users have to press **Open Anyway** the first time. With a paid Apple developer account the app can be signed and notarised, and then it opens like any other app.
+
+Updates have a signature of their own. The release job signs the download with `UPDATE_KEY`, a secret of this repository, and the app checks it with the public half in `app/update.blood`. Keep a copy of the private half somewhere safe. An app that is out there accepts no other key, so without it people have to download the next version by hand.
 
 ## Licence
 

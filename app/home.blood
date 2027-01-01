@@ -926,6 +926,7 @@ pub fn view_home(a: App, mut v: ui.View<Msg>) {
             head(a.look, mut v, "name", "Inhouse")
             small(a.look, mut v, "tag", "Your video team, in-house")
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            view_update(a, mut v)
             push_button(a.look, mut v, "check", "System", .Ghost, act("health.open", ""))
         }
         let paper = v.style(ui.Style { bg: .Some(k.panel) })

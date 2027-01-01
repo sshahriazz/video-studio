@@ -39,7 +39,7 @@ const WATCH: str = "app=$$1; log=$$2; shift 2; \"$$@\" & job=$$!; exec 2>/dev/nu
 /// Starts `studio DIR args…` in the background. A running job of the same kind is left alone.
 pub fn App.start_job(mut a: App, kind: str, title: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     if a.busy(kind) { return }
-    let quiet = kind == "probe" || kind == "review" || kind == "look"
+    let quiet = kind == "probe" || kind == "review" || kind == "look" || kind == "newer"
     let me = try { std.sys.Process.self_path()? } catch { _ => { a.warn("$title could not start: the app cannot find itself."); return } }
     let (path, id) = try { next_log(a.dir, quiet)? } catch { _ => { a.warn("$title could not start: its log cannot be written."); return } }
     // The command reads the project from disk, so what is on screen is saved first.
@@ -178,6 +178,7 @@ fn job_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.Env,
     if j.kind == "export" { a.jobs.left_in = "" }
     note_time(mut a, j)
     if j.kind == "probe" || j.kind.starts_with("install:") { health_ended(mut a, j); if j.quiet { return } }
+    if j.kind == "update" || j.kind == "newer" { update_ended(mut a, j); if j.quiet { return } }
     // Without its pictures the list of changes is still of use.
     if j.kind == "review" { return }
     if j.kind == "look" { a.jobs.found = checked(j.data); return }
@@ -615,6 +616,7 @@ const HELP: str = "Commands, all run in this folder:
   ./studio clip-check NAME FRAMES     look at frames of a 3D shot
   ./studio catalog [WORDS]            find things for 3D shots
   ./studio bloodshot ARGS             run Bloodshot itself
+  ./studio update                     get the newest version of the app
   ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
                   [--quality small|high|best] [--name NAME] [--blur]
                   [--to FOLDER]           save there and not in the chosen folder
@@ -665,6 +667,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "clip" | "clip-check" | "catalog" | "bloodshot" => code = clip_command(res, dir, cmd, args)
             "probe" => tell("%%data ${std.json.encode(look_over(res, if args.is_empty() { "" } else { args[0].clone() }))}")
             "review-pics" => review_pics_command(res, dir)?
+            "update" => update_command(res, args)?
             "install" => install_command(res, if args.is_empty() { "" } else { args[0].clone() })?
             "remove" => remove_command(if args.is_empty() { "" } else { args[0].clone() })?
             _ => fail Trouble { why: "There is no command called $cmd. Run ./studio help." }

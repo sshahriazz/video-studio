@@ -1,0 +1,228 @@
+/// New versions of the app: looks for one, downloads it, makes sure it comes from us, and puts it in the place of this one.
+///
+/// A version counts only when its `.sig` was made with our key. The key's public half is below, the other one is a secret
+/// of the repository. macOS does not stop an app that the app itself downloaded, so no Apple certificate is needed.
+/// The old app stays beside the new one until that has opened its window. When it does not, the old one comes back.
+namespace studio
+
+const UPDATES: str = "https://github.com/sshahriazz/video-studio/releases"
+const UPDATE_KEY: str = "inhouse ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPxSKqxnnrbkHvoVlo+HAOIBtUcTlA9F5ZJupLQMd1FY"
+const A_DAY: i64 = 86400000000000
+
+/// What is known about updates. `update/state.json` in the app's data holds the saved part.
+pub struct Update {
+    /// The version of this app, and the newest one there is when it was last looked at.
+    mine: str = "", newest: str = ""
+    /// A version that is downloaded and checked, and one that did not open on this Mac.
+    ready: str = "", failed: str = ""
+    /// Look once a day and download by itself.
+    auto: bool = true, looked: i64 = 0
+    /// When to think about it next, and whether the app should close now.
+    due: u64 = 0, leave: bool = false }
+
+fn update_dir() -> str needs { std.sys.Env } { "${data_dir()}/update" }
+/// Where versions are published. Another place can be named to try an update; it still needs our key.
+fn updates_at() -> str needs { std.sys.Env } { std.sys.Env.var("VIDEO_STUDIO_UPDATES") ?? UPDATES }
+/// The version in an app's Info.plist.
+fn plist_version(text: str) -> str {
+    let at = try { std.text.find(text, "<key>CFBundleShortVersionString</key>")? } catch { _ => return "" }
+    between(text[at..text.len()], "<string>", "</string>")
+}
+pub fn app_version(contents: str) -> str needs { std.sys.Fs } { plist_version(home_read("$contents/Info.plist")) }
+/// Three numbers, or nothing when it is not a version.
+fn version_parts(v: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for p in v.split(".") { if p.is_empty() || p.len() > 6 { return [] }; for i in 0..p.len() { if p.byte(i) < 48u8 || p.byte(i) > 57u8 { return [] } }; out.push(std.num.parse_u64(p) ?? 0) }
+    if out.len() == 3 { out } else { [] }
+}
+pub fn is_newer(v: str, than: str) -> bool {
+    let (a, b) = (version_parts(v), version_parts(than))
+    if a.is_empty() || b.is_empty() { return false }
+    for i in 0..3 { if a[i] != b[i] { return a[i] > b[i] } }
+    false
+}
+fn read_update(contents: str) -> Update needs { std.sys.Fs, std.sys.Env } {
+    let u = Update { mine: app_version(contents) }
+    let d = Doc {}
+    if !d.take(home_read("${update_dir()}/state.json"), 1) { return u }
+    u.auto = d.flag("auto", true)
+    u.looked = d.num("looked", 0.0).to_i64() * 1000000000
+    u.newest = d.text("newest")
+    u.failed = d.text("failed")
+    // What was downloaded for an older app than this one is of no use.
+    let got = d.text("ready")
+    if is_newer(got, u.mine) && is_there("${update_dir()}/new/Inhouse.app") { u.ready = got }
+    u
+}
+fn keep_update(u: Update) needs { std.sys.Fs, std.sys.Env } {
+    let o = std.json.object()
+    o.push("auto", std.json.Value.Bool { value: u.auto })
+    o.push("looked", std.json.Value.from_f64((u.looked / 1000000000).to_f64()))
+    o.push("newest", json_text(u.newest)); o.push("ready", json_text(u.ready)); o.push("failed", json_text(u.failed))
+    let _ = try { std.sys.Fs.make_dir_all(update_dir())?; std.sys.Fs.write_atomic("${update_dir()}/state.json", std.bytes.of_str(o.finish().encode()).view_of())?; true } catch { _ => false }
+}
+/// The folder inside an app that holds everything, from the folder of its resources.
+fn contents_of(res: str) -> str { if res.ends_with("/Resources") { res[0..res.len() - 10].clone() } else { res.clone() } }
+
+// ---------- the command
+
+/// The newest version that is published.
+fn newest_now() -> str needs { std.sys.Process, std.sys.Env } fails { Trouble } {
+    let said = ask_tool("/usr/bin/curl", ["-sS", "-o", "/dev/null", "-w", "%{redirect_url}", "--max-time", "20", "${updates_at()}/latest"], "", [], 25)
+    let v = try { said.text.trim()[std.text.rfind(said.text.trim(), "/tag/v")? + 6..said.text.trim().len()].clone() } catch { _ => "" }
+    if !said.ok || version_parts(v).is_empty() { fail Trouble { why: "The list of versions could not be reached. Check the internet connection, then try again." } }
+    v
+}
+/// Downloads a version and makes sure of it. Nothing of it is kept unless all of it is right.
+fn get_update(v: str, mine: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    let at = update_dir()
+    let name = "Inhouse-$v-macOS26-arm64.zip"
+    for x in ["$at/get", "$at/new"] { let _ = try { std.sys.Fs.remove_tree(x)?; true } catch { _ => false } }
+    try { std.sys.Fs.make_dir_all("$at/get/app")?; std.sys.Fs.write_atomic("$at/get/key", std.bytes.of_str("$UPDATE_KEY\n").view_of())? } catch { _ => fail Trouble { why: "The update could not be saved. Check the free space on this Mac." } }
+    tell_part(0.05, "Downloading Inhouse $v")
+    let from = "${updates_at()}/download/v$v/$name"
+    for x in [("$from.sig", "$at/get/sig", "60"), (from, "$at/get/zip", "3600")] {
+        try { run_tool("/usr/bin/curl", ["-sSfL", "--retry", "3", "--max-time", x.2.clone(), "-o", x.1.clone(), x.0.clone()], "", [], .Quiet)? } catch { _ => fail Trouble { why: "Inhouse $v could not be downloaded. Check the internet connection, then try again." } }
+    }
+    tell_part(0.8, "Checking that it is the real one")
+    let signed = ask_tool("/bin/sh", ["-c", "exec /usr/bin/ssh-keygen -Y verify -f \"$$1/key\" -I inhouse -n inhouse -s \"$$1/sig\" < \"$$1/zip\"", "sh", "$at/get"], "", [], 60)
+    let app = "$at/get/app/Inhouse.app"
+    let whole = signed.ok && ask_tool("/usr/bin/ditto", ["-x", "-k", "$at/get/zip", "$at/get/app"], "", [], 300).ok && ask_tool("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.clone()], "", [], 120).ok
+    // An old version has our signature too, so what counts is the version inside it.
+    if !whole || app_version("$app/Contents") != v || !is_newer(v, mine) {
+        let _ = try { std.sys.Fs.remove_tree("$at/get")?; true } catch { _ => false }
+        fail Trouble { why: "The download of Inhouse $v is not what we published, so it was thrown away. This app stays as it is. Try again later." }
+    }
+    try { std.sys.Fs.make_dir_all("$at/new")?; std.sys.Fs.rename(app, "$at/new/Inhouse.app")? } catch { _ => fail Trouble { why: "The update could not be saved. Check the free space on this Mac." } }
+    let _ = try { std.sys.Fs.remove_tree("$at/get")?; true } catch { _ => false }
+}
+/// `update` gets the newest version, `update look` only says which one there is.
+fn update_command(res: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    let what = if args.is_empty() { "" } else { args[0].clone() }
+    if what != "" && what != "look" && what != "auto" { fail Trouble { why: "Write update, or update look." } }
+    let u = read_update(contents_of(res))
+    if u.mine.is_empty() { fail Trouble { why: "This copy of the app has no version, so it cannot be updated." } }
+    let v = newest_now()?
+    u.newest = v.clone()
+    u.looked = std.time.wall_ns()
+    keep_update(u)
+    if !is_newer(v, u.mine) { tell("Inhouse ${u.mine} is the newest version"); return }
+    if what == "look" { tell("Inhouse $v is there. You have ${u.mine}. Run ./studio update to get it"); return }
+    // By itself the app does not try one again that did not open here.
+    if what == "auto" && u.failed == v { return }
+    if u.ready != v { get_update(v, u.mine)?; u.ready = v.clone(); keep_update(u) }
+    tell_part(1.0, "Inhouse $v is ready")
+    tell("Inhouse $v is ready. Press Restart to update in the app")
+}
+
+// ---------- in the app
+
+/// Waits until the app $1 is gone, puts the new app $3 in the place of $2, and opens it. The old one waits beside it. When
+/// the new one has not written $4/started after 40 seconds, the old one comes back.
+const CHANGE: str = "app=$$1; here=$$2; new=$$3; at=$$4; v=$$5; side=$${here%/*}; old=$$side/.inhouse-old.app; next=$$side/.inhouse-new.app
+n=0; while kill -0 $$app 2>/dev/null && [ $$n -lt 300 ]; do sleep 0.1; n=$$((n + 1)); done
+rm -rf \"$$old\" \"$$next\"; rm -f \"$$at/started\"
+/usr/bin/ditto \"$$new\" \"$$next\" && mv \"$$here\" \"$$old\" || { rm -rf \"$$next\"; printf %s \"$$v\" > \"$$at/failed\"; /usr/bin/open -n \"$$here\"; exit; }
+mv \"$$next\" \"$$here\" || { mv \"$$old\" \"$$here\"; printf %s \"$$v\" > \"$$at/failed\"; /usr/bin/open -n \"$$here\"; exit; }
+/usr/bin/open -n \"$$here\"
+n=0; while [ ! -f \"$$at/started\" ] && [ $$n -lt 80 ]; do sleep 0.5; n=$$((n + 1)); done
+if [ -f \"$$at/started\" ]; then rm -rf \"$$old\" \"$$at/new\"; exit; fi
+mv \"$$here\" \"$$next\" && mv \"$$old\" \"$$here\" && rm -rf \"$$next\" \"$$at/new\"; printf %s \"$$v\" > \"$$at/failed\"; /usr/bin/open -n \"$$here\""
+
+/// The window is open: says so to what may have put this version here, and takes in how that went.
+fn update_started(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+    a.update = read_update(contents_of(a.res))
+    let at = update_dir()
+    if !is_there(at) { return }
+    let _ = try { std.sys.Fs.write_atomic("$at/started", std.bytes.of_str(a.update.mine).view_of())?; true } catch { _ => false }
+    let bad = home_read("$at/failed").trim().clone()
+    if bad.is_empty() { return }
+    let _ = try { std.sys.Fs.remove("$at/failed")?; true } catch { _ => false }
+    a.update.failed = bad.clone()
+    a.update.ready = ""
+    keep_update(a.update)
+    a.warn("Inhouse $bad could not be put in place, so you still have ${a.update.mine}. You can download it from the website.")
+}
+/// Looks once a day, while nothing else works. The app itself is never closed without the person.
+fn tick_update(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.update.due == 0 { a.update.due = a.now + 20000000000; return }
+    if a.now < a.update.due { return }
+    a.update.due = a.now + 600000000000
+    if !a.update.auto || a.update.mine.is_empty() || !a.update.ready.is_empty() { return }
+    let now = std.time.wall_ns()
+    if now > a.update.looked && now - a.update.looked < A_DAY { return }
+    for j in a.jobs.all { if j.state == "running" { return } }
+    a.update.looked = now
+    a.start_job("newer", "Looking for a new version", ["update", "auto"])
+}
+fn update_ended(mut a: App, j: Job) needs { std.sys.Fs, std.sys.Env } {
+    let was = a.update.ready.clone()
+    a.update = Update { due: a.update.due, ..read_update(contents_of(a.res)) }
+    a.dirty = true
+    if j.kind == "newer" && !a.update.ready.is_empty() && was != a.update.ready && a.note.is_empty() { a.say("Inhouse ${a.update.ready} is ready. Restart to update when it suits you.") }
+}
+pub fn do_update(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    match what {
+        "get" => a.start_job("update", "Update of Inhouse", ["update"])
+        "auto" => { a.update.auto = arg == "on"; keep_update(a.update); a.update.due = 0 }
+        "notes" => { let _ = try { ui.desktop.open_url("$UPDATES/latest")?; true } catch { _ => false } }
+        "restart" => {
+            if a.update.ready.is_empty() { a.warn("There is no update to put in place."); return true }
+            for j in a.jobs.all { if j.state == "running" && !j.quiet { a.warn("Wait until this is done, or stop it: ${j.title}."); return true } }
+            let here = contents_of(a.res).replace("/Contents", "")
+            let side = try { here[0..std.text.rfind(here, "/")?].clone() } catch { _ => "" }
+            // macOS runs an app that was never moved out of Downloads from a place that nobody can write to.
+            if !here.ends_with(".app") || here.contains("/AppTranslocation/") { a.warn("Move Inhouse to your Applications folder first. Then open it there and update."); return true }
+            if !ask_tool("/bin/sh", ["-c", "[ -w \"$$1\" ] && [ -w \"$$2\" ]", "sh", here.clone(), side], "", [], 5).ok { a.warn("This Mac does not let you change $here. Ask whoever looks after it, or move Inhouse to a folder of your own."); return true }
+            let said = home_run("/bin/sh", ["-c", "(/bin/sh -c \"$$0\" change \"$$@\") >/dev/null 2>&1 </dev/null &", CHANGE, "${std.sys.Process.pid()}", here, "${update_dir()}/new/Inhouse.app", update_dir(), a.update.ready.clone()])
+            if !said.ok { a.warn("The update could not start. Try again."); return true }
+            a.update.leave = true
+        }
+        _ => return false
+    }
+    a.dirty = true
+    true
+}
+/// The button of an update that is there, for the start page and the foot of the window. Nothing when there is none.
+pub fn view_update(a: App, mut v: ui.View<Msg>) {
+    if a.update.ready.is_empty() { return }
+    push_button(a.look, mut v, "update", "Restart to update to ${a.update.ready}", .Secondary, act("update.restart", ""))
+}
+/// The row in System: this version, what there is to get, and whether the app does it by itself.
+pub fn view_version(a: App, mut v: ui.View<Msg>) {
+    let u = a.update
+    let busy = a.busy("update") || a.busy("newer")
+    v.row("version", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+        v.col("words", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+            head(a.look, mut v, "name", if u.mine.is_empty() { "Inhouse" } else { "Inhouse ${u.mine}" })
+            small(a.look, mut v, "said", if busy { "Looking for a new version" } else if !u.ready.is_empty() { "${u.ready} is ready. The app closes and opens again." } else if is_newer(u.newest, u.mine) { if u.failed == u.newest { "${u.newest} did not open on this Mac." } else { "${u.newest} is there." } } else if u.looked == 0 { "Not looked for a new version yet." } else { "This is the newest version." })
+        }
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        small(a.look, mut v, "by", "Get updates by itself")
+        ui.kit.switch(mut v, "auto", "Get updates by itself", u.auto, act("update.auto", if u.auto { "off" } else { "on" }), a.look.theme)
+        push_button(a.look, mut v, "notes", "What is new", .Ghost, act("update.notes", ""))
+        if u.ready.is_empty() { ui.kit.button(mut v, "get", if is_newer(u.newest, u.mine) { "Get ${u.newest}" } else { "Look now" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: busy }, a.look.theme, act("update.get", "")) }
+        else { push_button(a.look, mut v, "restart", "Restart to update", .Secondary, act("update.restart", "")) }
+    }
+}
+/// For `./studio status`.
+fn update_said(res: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let u = read_update(contents_of(res))
+    if u.mine.is_empty() { return "" }
+    "Inhouse ${u.mine}${if !u.ready.is_empty() { ", ${u.ready} is ready: press Restart to update in the app" } else if is_newer(u.newest, u.mine) { ", ${u.newest} is there: run ./studio update" } else { "" }}"
+}
+
+test "a version is newer by its numbers" {
+    assert is_newer("0.10.0", "0.9.9")
+    assert is_newer("1.0.0", "0.99.99")
+    assert !is_newer("0.9.0", "0.9.0")
+    assert !is_newer("0.8.2", "0.9.0")
+    assert !is_newer("0.9", "0.8.0")
+    assert !is_newer("latest", "0.8.0")
+    assert !is_newer("0.9.0;x", "0.8.0")
+}
+test "the version is read from Info.plist" {
+    let p = "<key>CFBundleName</key><string>Inhouse</string>\n<key>CFBundleShortVersionString</key><string>0.9.1</string><key>A</key><string>x</string>"
+    assert plist_version(p) == "0.9.1"
+    assert plist_version("<string>0.9.1</string>") == ""
+}
