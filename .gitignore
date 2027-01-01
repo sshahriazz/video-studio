@@ -20,6 +20,10 @@
 # Programs that are built or downloaded (see Build in README.md)
 /files/bin/
 
+/ffmpeg-bin/
+/ffmpeg-sources/
+/dist/
+
 # Compiler output
 .blood/
 target/

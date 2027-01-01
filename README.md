@@ -1,34 +1,107 @@
 # Video Studio
 
+[![Build](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml/badge.svg)](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml)
+
 A Mac app for making short promo videos from a brief. You write what you want and add your pictures, video and sound. Claude Code, running in the app's own terminal, writes the scenes. You can then change everything by hand.
 
-The app is written in [Blood](https://github.com/anomalyco/blood). Video and 3D are drawn by [Bloodshot](https://github.com/anomalyco/bloodshot). It is an early version, built and tested only on an Apple silicon Mac.
+Voice, music, 3D and the finished video are all made on your Mac.
 
-## What it does
+- **Using the app:** [For users](#for-users)
+- **Every feature and how to use it:** [FEATURES.md](FEATURES.md)
+- **Building and changing the app:** [For developers](#for-developers)
 
-- Starts a video blank, from a template, or as a copy of one of yours.
-- Lets you click anything in the picture to move it, restyle it, or ask Claude Code to change it.
-- Has a timeline with trimming, splitting, sound levels and undo.
-- Records voice lines and composes music on your Mac.
-- Makes 3D clips, with an editor for their objects, lights and colours.
-- Uses your own fonts.
-- Exports H.264, HEVC or ProRes, up to 4K.
+It is an early version, tested only on one Mac: an M3 Pro with 18 GB of memory.
 
-Projects are ordinary folders in `~/Movies/Video Studio`. Everything in a video comes from its `project.json`, and its own layouts are in `scenes.blood`.
+## For users
 
-## Requirements
+### What you need
 
-- A Mac with Apple silicon and macOS 14 or later
-- Apple's Command Line Tools (`xcode-select --install`)
-- [Claude Code](https://code.claude.com/docs/en/setup)
+| | Minimum | Better |
+|---|---|---|
+| Mac | Apple silicon (M1 or later). Intel Macs do not work | M3 Pro or later |
+| Memory | 8 GB, not tested. Large jobs run one at a time | 16 GB or more for 4K, 3D and the Expressive voice |
+| Free space | 5 GB | 15 GB, with 3D, the Expressive voice and your videos |
+| Screen | 1180 by 700 points | 1440 by 900 or larger |
+| macOS | 26 | The newest version |
+| Internet | For the first setup and for Claude Code | |
 
-The **System** window shows what else is needed, why, and how much space it takes. It installs the voice and Bloodshot for you. Together they take about 3.3 GB. The optional expressive voice takes about 3.6 GB more.
+You also need:
 
-## Build
+- **[Claude Code](https://code.claude.com/docs/en/setup)** and your own Claude account. It writes the scenes. Without it you can still edit by hand.
+- **Apple's Command Line Tools**, free, only for 3D shots and for layouts made for one video. To install them, run `xcode-select --install` in Terminal.
 
-These steps are for the author and for people who have written permission. See [Licence](#licence).
+The app downloads the rest when you ask for it in its **System** window: the voice (about 1.5 GB), 3D (about 1.8 GB) and the Expressive voice (about 3.6 GB, optional).
 
-The film engine and ffmpeg are not in this repository, so get those first.
+### Install
+
+1. Download the `.zip` file from [Releases](https://github.com/sshahriazz/video-studio/releases) and open it. If there is no release yet, sign in to GitHub and take the newest successful run from [Actions](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess), under **Artifacts**.
+2. Move **Video Studio** to your **Applications** folder.
+3. Allow it to open. The app is not signed with an Apple developer account, so macOS says it cannot check it. Open Terminal and run:
+
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Video Studio.app"
+   ```
+
+4. Open the app.
+
+The command removes the mark macOS puts on downloads, for this app only. Use it only for a copy you downloaded from this page. You have to run it again after each update.
+
+To do it without Terminal: try to open the app once, then go to **System Settings**, **Privacy & Security**, scroll down and press **Open Anyway**.
+
+To check that a download is complete and unchanged, compare it with `SHA256SUMS.txt` from the same page:
+
+```sh
+shasum -a 256 ~/Downloads/Video-Studio-*.zip
+```
+
+### Your first video
+
+1. Press **System** and install **Voice**. Sign in to Claude Code there if it asks.
+2. Press **New video**, give it a name, choose 9:16 for a reel, and start blank or from a template.
+3. In **Brief**, write who the video is for, what they should do and what it must say. Press **Add files** for your pictures and logo.
+4. Press **Write it with Claude** and watch the scenes appear.
+5. Click anything in the picture to change it, or press **Ask Claude** and say what you want.
+6. Press **Export**. The finished video is in the `exports` folder of your video.
+
+[FEATURES.md](FEATURES.md) explains the rest.
+
+### When something is wrong
+
+| Problem | What to do |
+|---|---|
+| "Video Studio" cannot be opened, or is damaged | Run the command in step 3 of Install |
+| A part is missing or broken | Press **System**, then **Install** or **Repair** |
+| The picture shows an error | Press **Ask Claude to fix it** |
+| An export is stopped for memory | Choose a smaller size, and close other large apps |
+| A 3D shot looks rough in the video | Open it with **Edit in 3D** and press **Use in the video** |
+
+For anything else, [open an issue](https://github.com/sshahriazz/video-studio/issues). Say which build you have; it is at the top of FEATURES.md and in the app's **Get Info** window.
+
+### Remove it
+
+Delete the app. To free the space of the downloaded parts, delete `~/Library/Application Support/studio.video.desktop`. Your videos are in `~/Movies/Video Studio` and stay until you delete them.
+
+## For developers
+
+Reading the code is welcome. Copying, changing, building or reusing it needs written permission: see [Licence](#licence).
+
+### How it works
+
+| Part | What it does |
+|---|---|
+| The app, `app/` | The window, the editing and the `./studio` commands, written in [Blood](https://github.com/anomalyco/blood) |
+| The film engine, `engine-src/` | Draws every frame and mixes the sound. It is our source and patches on top of [Bloodshot](https://github.com/anomalyco/bloodshot) |
+| `files/` | What ships inside the app: fonts, templates, the voice program in Python, the guide for Claude Code |
+| `files-src/` | The small program that plays sound, in C |
+| `tools/` | The ffmpeg build, the trial of a packed app, and the script behind FEATURES.md |
+
+A video is a folder, and its `project.json` holds everything. The window, Claude Code and the commands all change that one file. Long work runs as a job: the app starts itself again with a command, so a button and the terminal run the same code. The preview and the export use the same engine, so what you see is what you get.
+
+`app/` has one file for each part of the window: `home` (videos), `stage` (picture), `line` (timeline), `side` (left panel), `sound`, `look3` (3D editor), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
+
+### Build it
+
+You need what users need, and Xcode's Command Line Tools for macOS 26. For ffmpeg also `brew install autoconf automake libtool meson ninja pkgconf`.
 
 ```sh
 # 1. Bloodshot, at the version this app is made for. Its setup also brings the Blood compiler.
@@ -41,43 +114,57 @@ mkdir -p files/bin
 ./engine-src/apply.sh ../bloodshot
 ./engine-src/build-engine.sh ../bloodshot files/bin/film
 
-# 3. ffmpeg: a build with libx264 and libx265 that does not depend on other installed libraries
-cp /path/to/ffmpeg files/bin/ffmpeg
+# 3. ffmpeg, from source. Takes some minutes, once.
+./tools/build-ffmpeg.sh files/bin ffmpeg-sources
 
 # 4. The app
-BLOOD=$(echo "$PWD"/../bloodshot/.toolchain/blood*/bin/blood) ./pack.sh
+export BLOOD=$(echo "$PWD"/../bloodshot/.toolchain/blood*/bin/blood)
+./pack.sh
+./tools/smoke.sh "build/Video Studio.app"
 ```
 
-The result is `build/Video Studio.app`. It is signed for your own Mac only. To give it to others, sign and notarise it with an Apple developer account.
+The result is `build/Video Studio.app`. An app you build yourself opens without the `xattr` command.
 
-To check the source and run the tests:
+Do not use just any ffmpeg. Many ready-made ones are built with `--enable-nonfree`, and an app with such a copy may not be given to anyone. `smoke.sh` refuses them.
+
+### Check your changes
 
 ```sh
-cd app
-BLOOD=$(echo "$PWD"/../../bloodshot/.toolchain/blood*/bin/blood)
-"$BLOOD" check
-"$BLOOD" test
+(cd app && "$BLOOD" check && "$BLOOD" test)
+python3 tools/features.py
 ```
 
-## Folders
+`features.py` lists controls that FEATURES.md does not describe yet. Describe them in the same change.
 
-| Path | What it is |
+### Builds on GitHub
+
+[`build.yml`](.github/workflows/build.yml) runs on a Mac with macOS 26:
+
+| When | What happens |
 |---|---|
-| `app/` | The app and its `./studio` commands, in Blood |
-| `engine-src/` | The film engine: our source and patches, applied to a Bloodshot checkout |
-| `files/` | What ships inside the app: fonts, templates, the voice program, the guide for Claude Code |
-| `files-src/` | The small sound player, in C |
-| `pack.sh` | Builds the app |
+| Every push and pull request | Checks, tests, builds the engine, ffmpeg and the app, then makes a small video with the packed app. The app is under **Artifacts** for 30 days |
+| A push to `main` | Also updates FEATURES.md with the new build, what changed, the commands, templates, layouts and parts, and anything not described yet. Run `git pull` before your next change |
+| A tag such as `v0.2.0` | Also publishes the app under **Releases**, with checksums and the source of ffmpeg |
+
+To publish a version, set `version` in `app/package.blood`, push, and then:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+A release stops when the tag and the version differ, or when FEATURES.md leaves a control out.
+
+### Signing
+
+Builds are signed for no one in particular, which is why users need the `xattr` command. With a paid Apple developer account the app can be signed and notarised, and then it opens like any other app.
 
 ## Licence
 
 Video Studio is not open source. You may use the app we publish, free of charge, for personal and commercial work, and what you make with it is yours. You may read the code here, but you may not copy, change, build or reuse it without written permission. The full terms are in [LICENSE](LICENSE).
 
-There is no published download yet. When there is, it will be under [Releases](https://github.com/sshahriazz/video-studio/releases).
-
-## Licences of other work
+### Work by others
 
 - The fonts in `files/fonts` are under the SIL Open Font License.
 - Bloodshot is under the MIT License. The patches here contain parts of its code.
 - Both texts are in `files/licenses`.
-- ffmpeg builds with libx264 or libx265 are under the GPL. Follow its terms if you hand out an app that contains one.
+- The app contains ffmpeg with x264, under the GNU GPL version 2 or later, as a separate program. Its source and build script are beside every download. zimg and dav1d are part of it.

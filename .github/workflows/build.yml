@@ -1,0 +1,200 @@
+# Builds Video Studio for Macs with Apple silicon.
+#   Every push and pull request: checks, tests, builds and tries the app. The app is under Artifacts of the run.
+#   A push to main: also brings FEATURES.md up to date with the source and this build.
+#   A tag such as v0.2.0: also publishes the app under Releases.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  # A newer push replaces an older build, but a release is never cut off.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  # The version of Bloodshot that engine-src/apply.sh is made for.
+  BLOODSHOT_SHA: ac8069bf77b0170f6466c7a34c805a3b1c2de61f
+
+jobs:
+  app:
+    name: Mac app
+    runs-on: macos-26
+    timeout-minutes: 75
+    # A branch of this repository with an open pull request would be built twice.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check the version and FEATURES.md
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^ *version: "([^"]+)".*/\1/p' app/package.blood | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "::error::The tag is $GITHUB_REF_NAME, but app/package.blood says $version."; exit 1; }
+            python3 tools/features.py --build "$GITHUB_RUN_NUMBER" --strict
+          else
+            python3 tools/features.py --build "$GITHUB_RUN_NUMBER"
+          fi
+
+      - name: Get Bloodshot and the Blood compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/engine"
+          mkdir -p "$engine/bloodshot"
+          mkdir -m 700 "$engine/cache"
+          cd "$engine/bloodshot"
+          git init -q
+          git remote add origin https://github.com/anomalyco/bloodshot.git
+          git fetch -q --depth 1 origin "$BLOODSHOT_SHA"
+          git checkout -q "$BLOODSHOT_SHA"
+          # The noise remover is for 3D shots, which the app sets up on the person's own Mac.
+          ./scripts/bloodshot setup --no-oidn
+          echo "ENGINE=$engine/bloodshot" >> "$GITHUB_ENV"
+          echo "BLOOD=$(echo "$PWD"/.toolchain/blood*/bin/blood)" >> "$GITHUB_ENV"
+          echo "XDG_CACHE_HOME=$engine/cache" >> "$GITHUB_ENV"
+
+      - name: Check the source and run the tests
+        working-directory: app
+        run: |
+          "$BLOOD" check
+          "$BLOOD" test
+
+      - name: Build the film engine
+        run: |
+          mkdir -p files/bin
+          ./engine-src/apply.sh "$ENGINE"
+          ./engine-src/build-engine.sh "$ENGINE" files/bin/film
+
+      - name: Keep ffmpeg between builds
+        id: ffmpeg
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ffmpeg-bin
+            ffmpeg-sources
+          key: ffmpeg-macos26-${{ hashFiles('tools/build-ffmpeg.sh') }}
+
+      - name: Build ffmpeg from source
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install --quiet autoconf automake libtool meson ninja pkgconf
+          ./tools/build-ffmpeg.sh ffmpeg-bin ffmpeg-sources
+
+      - name: Pack the app
+        env:
+          BUILD: ${{ github.run_number }}
+        run: |
+          cp ffmpeg-bin/ffmpeg files/bin/ffmpeg
+          ./pack.sh
+
+      - name: Try the packed app
+        env:
+          KEEP: ${{ runner.temp }}/smoke
+        run: ./tools/smoke.sh "build/Video Studio.app"
+
+      - name: Make the download
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          name="Video-Studio-$VERSION-macOS26-arm64"
+          ditto -c -k --keepParent "build/Video Studio.app" "dist/$name.zip"
+          tar -cf "dist/ffmpeg-sources-$VERSION.tar" -C ffmpeg-sources .
+          (cd dist && shasum -a 256 *.zip *.tar > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Video-Studio-${{ env.VERSION }}-build-${{ github.run_number }}
+          path: dist/
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: trial-pictures-${{ github.run_number }}
+          path: ${{ runner.temp }}/smoke
+          retention-days: 7
+          if-no-files-found: ignore
+
+  features:
+    name: Update FEATURES.md
+    needs: app
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Write this build into FEATURES.md
+        run: |
+          set -euo pipefail
+          python3 tools/features.py --build "$GITHUB_RUN_NUMBER" --commit "$GITHUB_SHA" --date "$(date -u +%F)"
+          git diff --quiet -- FEATURES.md && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Update FEATURES.md for build $GITHUB_RUN_NUMBER" -- FEATURES.md
+          # When main has moved on, the build of that newer push writes the file instead.
+          git push -q origin HEAD:main || echo "::notice::main has newer changes. Their build updates FEATURES.md."
+
+  release:
+    name: Publish the release
+    needs: app
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Video-Studio-*
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          {
+            echo "For Macs with Apple silicon and **macOS 26 or later**. Download the \`.zip\` file below, open it, and move **Video Studio** to your Applications folder."
+            echo
+            echo "The app is not signed with an Apple developer account, so macOS blocks it the first time. To allow it, open Terminal and run:"
+            echo
+            echo '```sh'
+            echo 'xattr -dr com.apple.quarantine "/Applications/Video Studio.app"'
+            echo '```'
+            echo
+            echo "Requirements and first steps: [README](https://github.com/$GITHUB_REPOSITORY#for-users). Every feature: [FEATURES.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/FEATURES.md)."
+            echo
+            echo "## What changed"
+            echo
+            python3 tools/features.py --notes
+            echo
+            echo "The app is free to use under [its licence](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/LICENSE). It contains ffmpeg, which is under the GPL. Its source and build script are in \`ffmpeg-sources-${GITHUB_REF_NAME#v}.tar\`."
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Video Studio ${GITHUB_REF_NAME#v}" --notes-file notes.md

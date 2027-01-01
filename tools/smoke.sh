@@ -1,0 +1,45 @@
+#!/bin/zsh
+# smoke.sh APP: proves that a packed app works, without opening its window. It makes a small project in a temporary folder,
+# brings in an HDR video, exports H.264 and ProRes, and lets the app check its own files. Needs a Mac with Metal.
+set -eu
+app=${${1:?path of Video Studio.app}:a}
+run=$app/Contents/MacOS/studio; res=$app/Contents/Resources; ff=$res/bin/ffmpeg
+t=$(mktemp -d); trap 'rm -rf $t' EXIT
+export HOME=$t; dir="$t/Movies/Video Studio/Smoke"; mkdir -p "$dir/assets"
+
+codesign --verify --deep --strict $app
+plist() { /usr/libexec/PlistBuddy -c "Print $1" $app/Contents/Info.plist }
+print "Video Studio $(plist CFBundleShortVersionString), build $(plist CFBundleVersion), for macOS $(plist LSMinimumSystemVersion) or later"
+if $ff -version | grep -q -- --enable-nonfree; then
+  print "ERROR This ffmpeg may not be given to others. Build it with tools/build-ffmpeg.sh."
+  [[ -n ${ALLOW_NONFREE:-} ]] || exit 1
+fi
+for p in $run $res/bin/*; do
+  min=$(otool -l $p | awk '/minos/ { print $2; exit }')
+  [[ ${min%%.*} -le $(plist LSMinimumSystemVersion | cut -d. -f1) ]] || { print "ERROR ${p:t} needs macOS $min"; exit 1 }
+done
+
+$ff -v error -f lavfi -i testsrc2=s=1280x720:r=30:d=2 -f lavfi -i sine=440:d=2 -vf format=yuv422p10le -c:v prores_ks \
+  -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc -c:a pcm_s16le $t/hdr.mov
+cat > "$dir/project.json" <<'J'
+{ "name": "Smoke", "format": "9:16", "fps": 30,
+  "brand": { "background": "#103c2d", "text": "#f3f7ee", "accent": "#9be15d", "font": "Bricolage Grotesque", "bodyFont": "DM Sans", "logo": "" },
+  "music": { "file": "", "volume": 0.35 }, "captions": { "on": true }, "transition": "slide",
+  "scenes": [
+    { "id": "one", "layout": "media", "duration": 1.5, "media": "assets/hdr.mp4", "mediaSound": true, "text": { "title": "It works" } },
+    { "id": "two", "layout": "list", "duration": 1.5, "text": { "title": "Points" }, "items": ["First", "Second"] } ] }
+J
+step() { print -r -- "> $*"; $run "$dir" "$@" }
+step import $t/hdr.mov
+[[ -s "$dir/assets/hdr.mp4" ]]
+step check
+step stills
+[[ -s "$dir/.studio/sheet.jpg" ]]
+step export --size 720 --name h264
+step export --size 720 --codec prores --name prores
+for f in "$dir"/exports/*; do
+  $ff -v error -i $f -f null - && print "${f:t}: $(stat -f %z $f) bytes, plays to the end"
+done
+[[ $(ls "$dir/exports" | wc -l) -eq 2 ]]
+[[ -z ${KEEP:-} ]] || { mkdir -p $KEEP; cp "$dir/.studio/sheet.jpg" "$dir"/exports/*.mp4 $KEEP/ }
+print "ok"
