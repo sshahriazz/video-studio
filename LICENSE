@@ -1,0 +1,84 @@
+Video Studio License
+
+Copyright (c) 2026-2027 sshahriazz (https://github.com/sshahriazz).
+All rights reserved.
+
+This is not an open source license. In short: you may use the app we publish,
+but you may not use its code.
+
+1. Meanings
+
+   "We" and "us" mean the copyright holder named above.
+   "The App" means Video Studio in the ready-to-run form that we publish.
+   "The Code" means everything in this repository, including source code,
+   scripts, patches, templates, text and artwork, in any form, except the
+   Third-Party Work described in section 6.
+
+2. What you may do with the App
+
+   You may download, install and run the App, free of charge, for personal or
+   commercial work, on any number of computers that you own or control. We may
+   offer later versions under different terms. That does not change your rights
+   to a version you already received under this license.
+
+3. What you make is yours
+
+   We claim no rights in the videos, sound, projects and other work you make
+   with the App. Files that the App places in your projects, such as templates,
+   scripts and guides, may be used, changed and shared as part of those
+   projects, but not to make another product like the App.
+
+4. What you may not do
+
+   Unless we give you written permission first, you may not:
+
+   a. copy, change, build, run, publish, share, sell or sublicense the Code, or
+      any part of it;
+   b. use the Code, or any part of it, in other software or services, or make
+      works based on it;
+   c. share, sell, rent or host copies of the App. You may share a link to the
+      place where we publish it;
+   d. decompile, disassemble or change the App, except where the law gives you
+      that right and it cannot be waived; or
+   e. remove copyright or license notices.
+
+5. Reading the Code
+
+   The Code is public so that people can read it. Being able to read it gives
+   you no other right to it. Where this repository is hosted on GitHub, you also
+   have the rights that GitHub's Terms of Service give its users, such as
+   viewing and forking the repository on GitHub. This license adds nothing to
+   those rights.
+
+6. Third-Party Work
+
+   The App and this repository contain or use work by others, such as Bloodshot,
+   fonts and ffmpeg. That work stays under its own license, and nothing here
+   limits the rights those licenses give you. License texts for work included in
+   this repository are in files/licenses. Our patches to Bloodshot contain parts
+   of Bloodshot, and those parts stay under the MIT License.
+
+7. Contributions
+
+   If you send us a change or suggestion, you allow us to use, change, publish
+   and license it as part of Video Studio, without payment and without a time
+   limit. Send only work that you have the right to send.
+
+8. Ending
+
+   Your rights under this license end if you break its terms. You must then stop
+   using the App and delete your copies of the App and the Code. Section 3 still
+   applies to work you made before then.
+
+9. No warranty
+
+   THE APP AND THE CODE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR
+   A PARTICULAR PURPOSE AND NONINFRINGEMENT. TO THE EXTENT THE LAW ALLOWS, WE
+   ARE NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM THE APP
+   OR THE CODE, OR FROM THEIR USE.
+
+10. Permission
+
+   To ask for permission for anything not allowed here, open an issue at
+   https://github.com/sshahriazz/video-studio/issues.

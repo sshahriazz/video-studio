@@ -16,6 +16,7 @@ clang -std=c17 -O2 -arch arm64 -arch x86_64 -framework AudioToolbox -framework C
 # -L: the working copy links to its tools; the app has to carry them.
 cp -RL files/. "$new/Contents/Resources/"
 cp icon.icns "$new/Contents/Resources/icon.icns"
+cp LICENSE "$new/Contents/Resources/licenses/VideoStudio-LICENSE.txt"
 cat > "$new/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -26,6 +26,8 @@ The **System** window shows what else is needed, why, and how much space it take
 
 ## Build
 
+These steps are for the author and for people who have written permission. See [Licence](#licence).
+
 The film engine and ffmpeg are not in this repository, so get those first.
 
 ```sh
@@ -66,6 +68,12 @@ BLOOD=$(echo "$PWD"/../../bloodshot/.toolchain/blood*/bin/blood)
 | `files/` | What ships inside the app: fonts, templates, the voice program, the guide for Claude Code |
 | `files-src/` | The small sound player, in C |
 | `pack.sh` | Builds the app |
+
+## Licence
+
+Video Studio is not open source. You may use the app we publish, free of charge, for personal and commercial work, and what you make with it is yours. You may read the code here, but you may not copy, change, build or reuse it without written permission. The full terms are in [LICENSE](LICENSE).
+
+There is no published download yet. When there is, it will be under [Releases](https://github.com/sshahriazz/video-studio/releases).
 
 ## Licences of other work
 
