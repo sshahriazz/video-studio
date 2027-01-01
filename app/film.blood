@@ -79,7 +79,7 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 @derive(std.Json) pub struct FkSaid { pub w: str, pub s: f64, pub e: f64 }
 @derive(std.Json) struct FkScene {
     pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64, pub media: str, pub media_start: f64, pub captions: bool
-    pub speed: f64, pub freeze: f64, pub transition_len: f64, pub vignette: f64, pub grain: f64
+    pub speed: f64, pub freeze: f64, pub cuts: Vec<Snip>, pub punch: f64, pub transition_len: f64, pub vignette: f64, pub grain: f64
     pub text: Vec<FkPair>, pub items: Vec<str>, pub data: Vec<FkPair>, pub place: Vec<FkPlace>, pub style: Vec<FkStyle>, pub words: Vec<FkSaid>, pub shown: Vec<FkSaid>, pub moves: Vec<FkMove>, pub tone: str, pub things: Vec<FkThing>
 }
 @derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64, pub ground: str }
@@ -418,6 +418,8 @@ fn fk_heard(mut s: FilmState, dir: str, place: str, rel: str) needs { std.sys.Fs
     let at = if inside(dir, rel) is .Some(path) { let x = fk_stat(path); s.watch.push((path.clone(), if x is .Some(y) { y.1 } else { 0 })); x is .Some(_) } else { false }
     if !at { s.missing.push("$place: \"$rel\" not found") }
 }
+/// The film is made again when this file changes.
+fn fk_looks(mut s: FilmState, path: str) needs { std.sys.Fs } { let x = fk_stat(path); s.watch.push((path.clone(), if x is .Some(y) { y.1 } else { 0 })) }
 /// Where the scene's voice line is, and its words from the start of the recording.
 fn fk_voice(mut s: FilmState, res: str, dir: str, doc: Doc, sc: std.json.Value, wait: bool) -> (Span, Vec<FkSaid>) needs { std.sys.Fs, std.sys.Process } {
     let id = fk_str(sc, "id")
@@ -425,7 +427,12 @@ fn fk_voice(mut s: FilmState, res: str, dir: str, doc: Doc, sc: std.json.Value, 
     let o = Span { id: id.clone(), start: 0.0, end: 0.0 }
     let own = fk_str(sc, "voiceFile")
     if !own.is_empty() {
-        if inside(dir, own) is .Some(path) { if fk_media(mut s, res, path, wait) is .Some(m) { return (Span { voice: "ok", voice_file: own.clone(), voice_len: m.dur, ..o }, fk_spread(say, m.dur)) } }
+        if inside(dir, own) is .Some(path) { if fk_media(mut s, res, path, wait) is .Some(m) {
+            let long = std.num.max<f64>(cut_onto(snips_of(sc, "voiceCuts"), 0.0, m.dur), 0.0)
+            fk_looks(mut s, heard_file(dir, own))
+            let words = rec_words(dir, sc, rec_of(sc))
+            return (Span { voice: "ok", voice_file: own.clone(), voice_len: long, ..o }, if words.is_empty() { fk_spread(say, long) } else { words })
+        } }
         s.missing.push("$id: \"$own\" not found")
     }
     if say.is_empty() { return (move o, []) }
@@ -512,11 +519,20 @@ fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> F
             let (span, said) = fk_voice(mut s, res, dir, doc, sc, wait)
             let say = fk_str(sc, "say")
             let need: f64 = if span.voice_file.is_empty() { 0.0 } else { LEAD + span.voice_len + TAIL }
-            let usual_len: f64 = if say.trim().is_empty() { 3.0 } else { LEAD + fk_words(say).len().to_f64() * 0.36 + 0.4 + TAIL }
+            // A video in which someone talks is as long as what is left of it, and its words are the captions.
+            let clip = rec_of(sc)
+            let talks = clip.talks && clip.field == "mediaCuts"
+            let rest: f64 = 0.0
+            if talks { if inside(dir, clip.file) is .Some(path) { if fk_media(mut s, res, path, wait) is .Some(m) { rest = cut_onto(snips_of(sc, clip.field), clip.start, m.dur) } } }
+            let usual_len: f64 = if rest > 0.1 { rest } else if say.trim().is_empty() { 3.0 } else { LEAD + fk_words(say).len().to_f64() * 0.36 + 0.4 + TAIL }
             let dur = std.num.clamp<f64>(if fk_has(sc, "duration") { std.num.max<f64>(fk_num(sc, "duration", usual_len), need) } else if need > 0.0 { need } else { usual_len }, 0.5, LONGEST)
             if span.voice_file.is_empty() && !say.trim().is_empty() { said = fk_spread(say, std.num.max<f64>(dur - LEAD - TAIL, 0.2)) }
             let at = t + LEAD
             for w in mut said { w.s = fk_ms(at + w.s); w.e = fk_ms(at + w.e) }
+            if talks {
+                fk_looks(mut s, heard_file(dir, clip.file))
+                for w in rec_words(dir, sc, clip) { if w.s < dur - 0.02 { said.push(FkSaid { w: w.w.clone(), s: fk_ms(t + w.s), e: fk_ms(std.num.min<f64>(t + w.e, t + dur)) }) } }
+            }
             span.start = fk_ms(t); span.end = fk_ms(t + dur); span.min = fk_ms(std.num.max<f64>(need, 0.5)); span.voice_at = fk_ms(at)
             let media = fk_str(sc, "media")
             fk_file(mut s, res, dir, id, media, wait, mut files)
@@ -558,6 +574,7 @@ fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> F
             scenes.push(FkScene {
                 id, layout, transition: fk_or(sc, "transition", usual), start: span.start, end: span.end
                 media, media_start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), captions: fk_flag(sc, "captions", true)
+                cuts: snips_of(sc, "mediaCuts"), punch: std.num.clamp<f64>(fk_num(sc, "cutZoom", 0.0), 0.0, 1.0)
                 speed: std.num.clamp<f64>(fk_num(sc, "speed", 1.0), 0.05, 20.0), freeze: fk_num(sc, "freeze", -1.0), transition_len: std.num.clamp<f64>(fk_num(sc, "transitionLen", 0.45), 0.05, 3.0)
                 vignette: fk_num(sc, "vignette", 0.0), grain: fk_num(sc, "grain", 0.0), text, items: lines, data, place, style, words: said.clone(), shown: fk_shown(said, caps), moves: moves, tone: fk_str(sc, "tone"), things
             })

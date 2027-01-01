@@ -1,0 +1,283 @@
+/// What is said in the person's own recordings, and what of it is cut out.
+///
+/// A recording is a scene's `voiceFile`, or its video when that keeps its own sound. Its words are in `words/FILE.json`,
+/// written by `files-src/listen.swift`, with the second each begins and ends in the file. What is cut is in the scene as
+/// seconds of the file, `voiceCuts` or `mediaCuts`: `[[1.2, 3.4]]`. The file itself is never changed, so a cut can always
+/// be taken back, and both halves of a split scene keep the same list.
+namespace studio
+
+@derive(std.Json, Copy, Eq) pub struct Snip { pub s: f64, pub e: f64 }
+/// The words of one file. Empty when nobody listened to it, or when the file is another one now.
+@derive(std.Json) pub struct Heard { pub file: str = "", pub size: u64 = 0, pub lang: str = "", pub dur: f64 = 0.0, pub words: Vec<FkSaid> = [] }
+/// A scene's recording: the file, where its cuts are written, and the second the scene begins at in it.
+@derive(Eq) pub struct Rec { file: str = "", field: str = "", start: f64 = 0.0, talks: bool = false }
+
+pub fn rec_of(sc: std.json.Value) -> Rec {
+    let own = fk_str(sc, "voiceFile")
+    if !own.is_empty() { return Rec { file: own, field: "voiceCuts", talks: true } }
+    let media = fk_str(sc, "media")
+    if file_kind(media) != "video" || !fk_flag(sc, "mediaSound", false) { return Rec {} }
+    let speed = fk_num(sc, "speed", 1.0)
+    // Its sound is only heard at normal speed. A voice line over the video is what the captions are for then.
+    let talks = speed > 0.995 && speed < 1.005 && !fk_has(sc, "freeze") && fk_str(sc, "say").trim().is_empty()
+    Rec { file: media, field: "mediaCuts", start: std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0), talks }
+}
+fn heard_file(dir: str, file: str) -> str { "$dir/words/${(if file.starts_with("assets/") { file[7..file.len()].clone() } else { file.clone() }).replace("/", "-")}.json" }
+fn read_heard(dir: str, file: str) -> Heard needs { std.sys.Fs } {
+    let Some(path) = inside(dir, file) else { return Heard {} }
+    let h = try { std.json.decode<Heard>(std.sys.Fs.read_text(heard_file(dir, file))?)? } catch { _ => return Heard {} }
+    if h.size != file_len(path) { Heard {} } else { h }
+}
+
+// ---------- the seconds of the file, and the seconds that are left
+
+/// In order, none touching another, and only what is long enough to matter.
+fn cuts_tidy(all: Vec<Snip>) -> Vec<Snip> {
+    let out: Vec<Snip> = []
+    for c in all {
+        if !(c.e > c.s + 0.004) || c.e <= 0.0 { continue }
+        let x = Snip { s: fk_ms(std.num.max<f64>(c.s, 0.0)), e: fk_ms(c.e) }
+        let at = out.len()
+        while at > 0 && out[at - 1].s > x.s { at -= 1 }
+        let _ = try { out.insert(at, x)?; true } catch { _ => false }
+    }
+    let one: Vec<Snip> = []
+    for c in out { let n = one.len(); if n > 0 { if c.s <= one[n - 1].e + 0.02 { one[n - 1] = Snip { s: one[n - 1].s, e: std.num.max<f64>(one[n - 1].e, c.e) }; continue } }; one.push(c) }
+    one
+}
+pub fn snips_of(sc: std.json.Value, field: str) -> Vec<Snip> {
+    let out: Vec<Snip> = []
+    if fk_sub(sc, field) is .List { items } { for i in 0..items.len() { if items[i] is .List { items: p } { if p.len() == 2 { out.push(Snip { s: p[0].as_f64() ?? 0.0, e: p[1].as_f64() ?? 0.0 }) } } } }
+    cuts_tidy(out)
+}
+fn snips_json(all: Vec<Snip>) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for c in all { out.push(json_list([std.json.Value.from_f64(c.s), std.json.Value.from_f64(c.e)])) }
+    json_list(out)
+}
+/// How much is cut between two seconds of the file.
+fn cut_within(cuts: Vec<Snip>, from: f64, to: f64) -> f64 {
+    let sum: f64 = 0.0
+    for c in cuts { let (s, e) = (std.num.max<f64>(c.s, from), std.num.min<f64>(c.e, to)); if e > s { sum += e - s } }
+    sum
+}
+/// The second of the scene at which a second of the file is heard or seen.
+pub fn cut_onto(cuts: Vec<Snip>, start: f64, x: f64) -> f64 { x - start - cut_within(cuts, start, x) }
+/// The second of the file that is played so long after the start. The engine does the same: see `SceneFile.moment`.
+pub fn cut_source(cuts: Vec<Snip>, start: f64, t: f64) -> f64 {
+    let x = start + t
+    for c in cuts {
+        if c.e <= start { continue }
+        let s = std.num.max<f64>(c.s, start)
+        if x < s { break }
+        x += c.e - s
+    }
+    x
+}
+/// The pieces that are played in so many seconds: when each begins, and its first and last second in the file.
+@derive(Copy, Eq) pub struct Piece { at: f64, from: f64, to: f64 }
+pub fn cut_pieces(cuts: Vec<Snip>, start: f64, long: f64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let (x, left, at): (f64, f64, f64) = (start, long, 0.0)
+    for c in cuts {
+        if c.e <= x { continue }
+        if left <= 0.0 { break }
+        let s = std.num.max<f64>(c.s, x)
+        let n = std.num.min<f64>(s - x, left)
+        if n > 0.001 { out.push(Piece { at: fk_ms(at), from: fk_ms(x), to: fk_ms(x + n) }); at += n; left -= n }
+        x = c.e
+    }
+    if left > 0.001 { out.push(Piece { at: fk_ms(at), from: fk_ms(x), to: fk_ms(x + left) }) }
+    out
+}
+
+// ---------- words
+
+/// Which words are cut: those whose middle is.
+fn words_out(words: Vec<FkSaid>, cuts: Vec<Snip>) -> Vec<bool> {
+    let out: Vec<bool> = []
+    let k: u64 = 0
+    for w in words { let m = (w.s + w.e) * 0.5; while k < cuts.len() && cuts[k].e <= m { k += 1 }; out.push(k < cuts.len() && cuts[k].s <= m) }
+    out
+}
+/// Which pauses are shortened. Number `k` is the pause before word `k`; the last one is the quiet at the end.
+fn pauses_out(words: Vec<FkSaid>, out: Vec<bool>, cuts: Vec<Snip>, dur: f64) -> Vec<bool> {
+    let n = words.len()
+    let all: Vec<bool> = []
+    for k in 0..n + 1 {
+        if (k > 0 && out[k - 1]) || (k < n && out[k]) { all.push(false); continue }
+        all.push(cut_within(cuts, if k == 0 { 0.0 } else { words[k - 1].e }, if k == n { dur } else { words[k].s }) > 0.05)
+    }
+    all
+}
+/// The quiet before word `k`, in seconds.
+fn pause_len(words: Vec<FkSaid>, k: u64, dur: f64) -> f64 { std.num.max<f64>((if k == words.len() { dur } else { words[k].s }) - (if k == 0 { 0.0 } else { words[k - 1].e }), 0.0) }
+/// A pause this long can be shortened, and then so much of it stays.
+const PAUSE_LONG: f64 = 0.6
+const PAUSE_LEFT: f64 = 0.25
+/// The cuts for the words and pauses that are out. A cut ends in the quiet beside a word and never inside one, and leaves
+/// the longer of the two pauses it joins, so it sounds as if it was said that way.
+fn cuts_from(words: Vec<FkSaid>, out: Vec<bool>, short: Vec<bool>, dur: f64) -> Vec<Snip> {
+    let n = words.len()
+    let all: Vec<Snip> = []
+    let i: u64 = 0
+    while i < n {
+        if !out[i] { i += 1; continue }
+        let j = i
+        while j < n && out[j] { j += 1 }
+        let (before, after) = (pause_len(words, i, dur), pause_len(words, j, dur))
+        let keep = std.num.min<f64>(std.num.max<f64>(before, after), 0.4)
+        let right = std.num.min<f64>(after, keep * 0.5)
+        let left = std.num.min<f64>(before, keep - right)
+        right = std.num.min<f64>(after, keep - left)
+        let s = if i == 0 { 0.0 } else if j == n { words[i - 1].e + std.num.min<f64>(before, PAUSE_LEFT) } else { words[i - 1].e + left }
+        let e = if j == n { dur } else if i == 0 { words[j].s - std.num.min<f64>(after, 0.12) } else { words[j].s - right }
+        all.push(Snip { s, e })
+        i = j
+    }
+    for k in 0..n + 1 {
+        if !short[k] || pause_len(words, k, dur) <= PAUSE_LEFT { continue }
+        all.push(Snip { s: if k == 0 { 0.0 } else { words[k - 1].e + (if k == n { PAUSE_LEFT } else { PAUSE_LEFT * 0.5 }) }, e: if k == n { dur } else { words[k].s - PAUSE_LEFT * 0.5 } })
+    }
+    cuts_tidy(all)
+}
+/// The sounds people make while they think, in a language.
+fn is_filler(w: str, lang: str) -> bool {
+    let k = fk_bare(w).0
+    let all: Vec<str> = match lang[0..std.num.min<u64>(lang.len(), 2)] {
+        "en" => ["um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "hm", "hmm", "mm", "mhm"], "de" => ["äh", "ähm", "öh", "öhm", "hm", "hmm"], "fr" => ["euh", "heu", "hum", "hm"], "es" => ["eh", "em", "ehm", "mmm"]
+        "it" => ["ehm", "eh", "mmm"], "pt" => ["hum", "hã", "ahn", "é"], "nl" => ["eh", "ehm", "uh", "uhm"], "sv" | "nb" | "da" => ["öh", "öhm", "eh", "øh", "øhm"], "ja" => ["えーと", "えっと", "あの", "えー"], _ => ["um", "uh", "eh", "hm", "hmm"] }
+    all.contains(k)
+}
+fn find_fillers(h: Heard) -> Vec<u64> { let out: Vec<u64> = []; for i in 0..h.words.len() { if is_filler(h.words[i].w, h.lang) { out.push(i) } }; out }
+/// Words said twice in a row, such as "it makes, it makes videos": the first of the two. `gone` is skipped.
+fn find_repeats(h: Heard, gone: Vec<bool>) -> Vec<u64> {
+    let at: Vec<u64> = []
+    let keys: Vec<str> = []
+    for i in 0..h.words.len() { if !gone[i] && !is_filler(h.words[i].w, h.lang) { at.push(i); keys.push(fk_bare(h.words[i].w).0.clone()) } }
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < at.len() {
+        let hit: u64 = 0
+        let n: u64 = 5
+        while n > 0 && hit == 0 {
+            if i + 2 * n <= at.len() {
+                let same = true
+                for k in 0..n { if keys[i + k] != keys[i + n + k] { same = false } }
+                // One word alone is said twice on purpose too: "very, very good". Little words are not.
+                if same && (n > 1 || ["i", "the", "a", "to", "and", "of", "in", "is", "it", "we", "you", "so", "but", "my", "this"].to_vec().contains(keys[i])) { hit = n }
+            }
+            n -= 1
+        }
+        for k in 0..hit { out.push(at[i + k]) }
+        i += std.num.max<u64>(hit, 1)
+    }
+    out
+}
+/// The words that are left, from the start of the scene.
+pub fn words_left(words: Vec<FkSaid>, cuts: Vec<Snip>, start: f64) -> Vec<FkSaid> {
+    let out: Vec<FkSaid> = []
+    let gone = words_out(words, cuts)
+    for i in 0..words.len() {
+        let w = words[i]
+        if gone[i] || (w.s + w.e) * 0.5 < start { continue }
+        let s = std.num.max<f64>(cut_onto(cuts, start, w.s), 0.0)
+        out.push(FkSaid { w: w.w.clone(), s: fk_ms(s), e: fk_ms(std.num.max<f64>(cut_onto(cuts, start, w.e), s + 0.04)) })
+    }
+    out
+}
+/// The line as the person wrote it, with the times of what was heard. They read what is written, more or less, and the
+/// Mac hears it, more or less.
+fn words_as(say: str, heard: Vec<FkSaid>) -> Vec<FkSaid> {
+    let ws = fk_words(say)
+    if ws.is_empty() || heard.is_empty() { return heard.clone() }
+    let (a, b): (Vec<str>, Vec<str>) = ([], [])
+    for w in ws { a.push(fk_bare(w).0.clone()) }
+    for w in heard { b.push(fk_bare(w.w).0.clone()) }
+    let twin: Vec<i64> = []
+    for _ in ws { twin.push(-1) }
+    let (i, j): (u64, u64) = (0, 0)
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] { twin[i] = j.to_i64(); i += 1; j += 1; continue }
+        // The nearest place where both go on alike.
+        let found = false
+        for far in 1..24u64 {
+            for x in 0..far + 1 {
+                let y = far - x
+                if i + x >= a.len() || j + y >= b.len() || a[i + x] != b[j + y] { continue }
+                let more = i + x + 1 < a.len() && j + y + 1 < b.len()
+                if far > 2 && more && a[i + x + 1] != b[j + y + 1] { continue }
+                i += x; j += y; found = true
+                break
+            }
+            if found { break }
+        }
+        if !found { i += 1; j += 1 }
+    }
+    let out: Vec<FkSaid> = []
+    i = 0
+    while i < ws.len() {
+        if twin[i] >= 0 { let h = heard[twin[i].to_u64()]; out.push(FkSaid { w: ws[i].clone(), s: h.s, e: h.e }); i += 1; continue }
+        let to = i
+        while to < ws.len() && twin[to] < 0 { to += 1 }
+        let (p, q): (u64, u64) = (if i == 0 { 0 } else { twin[i - 1].to_u64() + 1 }, if to == ws.len() { heard.len() } else { twin[to].to_u64() })
+        let s = if p < q { heard[p].s } else if p > 0 { heard[p - 1].e } else { heard[0].s }
+        let e = if p < q { heard[q - 1].e } else if q < heard.len() { heard[q].s } else { s }
+        let text = ""
+        for k in i..to { if k > i { text.push(" ") }; text.push(ws[k]) }
+        for x in fk_spread(text, std.num.max<f64>(e - s, 0.02)) { out.push(FkSaid { w: x.w.clone(), s: s + x.s, e: s + x.e }) }
+        i = to
+    }
+    out
+}
+/// The words of a scene's recording as they are said and left in, from where the recording begins in the scene.
+fn rec_words(dir: str, sc: std.json.Value, r: Rec) -> Vec<FkSaid> needs { std.sys.Fs } {
+    if !r.talks { return [] }
+    let h = read_heard(dir, r.file)
+    if h.words.is_empty() { return [] }
+    words_left(if r.field == "voiceCuts" { words_as(fk_str(sc, "say"), h.words) } else { h.words }, snips_of(sc, r.field), r.start)
+}
+
+// ---------- tests
+
+fn cut_test_words() -> Vec<FkSaid> { [FkSaid { w: "So,", s: 0.5, e: 0.8 }, FkSaid { w: "um,", s: 1.0, e: 1.4 }, FkSaid { w: "it", s: 1.9, e: 2.0 }, FkSaid { w: "makes,", s: 2.0, e: 2.4 }, FkSaid { w: "it", s: 2.5, e: 2.6 }, FkSaid { w: "makes", s: 2.6, e: 3.0 }, FkSaid { w: "videos.", s: 4.5, e: 5.0 }] }
+test "seconds of the file and of the scene" {
+    let c = cuts_tidy([Snip { s: 4.0, e: 5.0 }, Snip { s: 1.0, e: 2.0 }, Snip { s: 1.5, e: 2.5 }, Snip { s: 3.0, e: 3.0 }])
+    assert c == [Snip { s: 1.0, e: 2.5 }, Snip { s: 4.0, e: 5.0 }]
+    assert cut_onto(c, 0.0, 3.0) == 1.5
+    assert cut_source(c, 0.0, 0.99) == 0.99
+    assert cut_source(c, 0.0, 1.5) == 3.0
+    assert cut_source(c, 2.0, 0.0) == 2.5
+    assert cut_source(c, 2.0, 2.0) == 5.5
+    assert cut_pieces(c, 0.0, 3.0) == [Piece { at: 0.0, from: 0.0, to: 1.0 }, Piece { at: 1.0, from: 2.5, to: 4.0 }, Piece { at: 2.5, from: 5.0, to: 5.5 }]
+    assert cut_pieces(c, 1.2, 1.0) == [Piece { at: 0.0, from: 2.5, to: 3.5 }]
+    assert cut_pieces([], 2.0, 1.0) == [Piece { at: 0.0, from: 2.0, to: 3.0 }]
+}
+test "a cut word is out, and its neighbours stay whole" {
+    let w = cut_test_words()
+    let h = Heard { lang: "en-US", dur: 6.0, words: w.clone() }
+    assert find_fillers(h) == [1u64]
+    let out = words_out(w, [])
+    out[1] = true
+    assert find_repeats(h, out) == [2u64, 3u64]
+    let short = pauses_out(w, out, [], 6.0)
+    let c = cuts_from(w, out, short, 6.0)
+    assert c.len() == 1 && c[0].s >= 0.8 && c[0].e <= 1.9
+    assert words_out(w, c) == out
+    short[6] = true
+    short[7] = true
+    c = cuts_from(w, out, short, 6.0)
+    assert pauses_out(w, out, c, 6.0) == short
+    let left = words_left(w, c, 0.0)
+    assert left.len() == 6 && left[0].w == "So," && left[1].s > left[0].e && left[5].s - left[4].e < 0.26
+    for i in 0..w.len() { out[i] = i < 6 }
+    c = cuts_from(w, out, pauses_out(w, out, [], 6.0), 6.0)
+    assert c.len() == 1 && c[0].s == 0.0 && c[0].e < 4.5 && c[0].e > 4.3
+}
+test "the written line gets the times of what was heard" {
+    let heard: Vec<FkSaid> = [FkSaid { w: "It", s: 0.0, e: 0.2 }, FkSaid { w: "is", s: 0.2, e: 0.4 }, FkSaid { w: "in", s: 0.5, e: 0.6 }, FkSaid { w: "house", s: 0.6, e: 1.0 }, FkSaid { w: "today.", s: 1.2, e: 1.6 }]
+    let out = words_as("It is Inhouse, today!", heard)
+    assert out.len() == 4 && out[2].w == "Inhouse," && out[2].s == 0.5 && out[3].w == "today!" && out[3].s == 1.2
+    assert words_as("", heard).len() == 5
+    assert words_as("Nothing like that here at all", heard).len() == 6
+}

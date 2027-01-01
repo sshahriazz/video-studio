@@ -1,0 +1,461 @@
+/// Editing a recording by its words: writes down what is said, shows it as text, and cuts what the person takes out.
+/// The times and the cuts themselves are in cuts.blood. `./studio words` does the same from the terminal.
+namespace studio
+
+// ---------- listening
+
+const LANGUAGES: [str; 30] = ["en-US", "en-GB", "en-IN", "es-ES", "es-US", "fr-FR", "de-DE", "it-IT", "pt-BR", "pt-PT", "nl-NL", "sv-SE", "da-DK", "nb-NO", "fi-FI", "pl-PL", "cs-CZ", "ro-RO", "hu-HU", "el-GR", "tr-TR", "ru-RU", "uk-UA", "ar-SA", "he-IL", "hi-IN", "id-ID", "vi-VN", "ja-JP", "zh-CN"]
+const LANGUAGE_NAMES: [str; 30] = ["English, American", "English, British", "English, Indian", "Spanish", "Spanish, American", "French", "German", "Italian", "Portuguese, Brazilian", "Portuguese", "Dutch", "Swedish", "Danish", "Norwegian", "Finnish", "Polish", "Czech", "Romanian", "Hungarian", "Greek", "Turkish", "Russian", "Ukrainian", "Arabic", "Hebrew", "Hindi", "Indonesian", "Vietnamese", "Japanese", "Chinese"]
+
+/// Writes down a file's words and when each is said, on this Mac, and keeps them in `words/`.
+fn listen_to(res: str, dir: str, file: str, lang: str) -> Heard needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    let Some(path) = inside(dir, file) else { fail Trouble { why: "$file is not in this project." } }
+    if !is_there(path) { fail Trouble { why: "$file is not there.", code: "no_file" } }
+    let at = "$dir/.studio/hear-${std.sys.Process.pid()}"
+    let to = heard_file(dir, file)
+    try { std.sys.Fs.make_dir_all("$dir/.studio")?; std.sys.Fs.make_dir_all("$dir/words")? } catch { _ => fail Trouble { why: "The project folder cannot be written to." } }
+    tell_part(0.0, "Listening to ${side_leaf(file)}")
+    let copied = home_run("$res/bin/ffmpeg", ["-y", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path.clone(), "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "$at.wav"]).ok
+    let bad: Option<Trouble> = try {
+        if !copied { fail Trouble { why: "There is no sound in ${side_leaf(file)}.", code: "no_sound" } }
+        run_tool("$res/bin/listen", ["words", if lang.is_empty() { "mac" } else { lang.clone() }, "$at.wav", "$at.json"], "", [], .Parts)?
+        .None
+    } catch { e => .Some(e) }
+    let h = try { std.json.decode<Heard>(std.sys.Fs.read_text("$at.json")?)? } catch { _ => Heard {} }
+    for e in ["wav", "json"] { let _ = try { std.sys.Fs.remove("$at.$e")?; true } catch { _ => false } }
+    if bad is .Some(e) { fail Trouble { why: e.why.clone(), code: e.code.clone() } }
+    if h.words.is_empty() { fail Trouble { why: "No words were heard in ${side_leaf(file)}. If someone speaks in it, choose the language they speak.", code: "no_words" } }
+    h.file = file.clone()
+    h.size = file_len(path)
+    if !(try { std.sys.Fs.write_atomic(to, std.bytes.of_str(std.json.encode(h)).view_of())?; true } catch { _ => false }) { fail Trouble { why: "The words could not be saved." } }
+    h
+}
+
+// ---------- changes, the same for the panel and the command
+
+/// The scene with other cuts. A length of its own gets shorter or longer by as much, so it still ends where it did.
+fn scene_cut(sc: std.json.Value, r: Rec, dur: f64, cuts: Vec<Snip>) -> std.json.Value {
+    let old = snips_of(sc, r.field)
+    let out = line_with(sc, r.field, if cuts.is_empty() { .None } else { .Some(snips_json(cuts)) })
+    if !fk_has(sc, "duration") { return out }
+    let long = fk_num(sc, "duration", 0.0)
+    if r.field == "voiceCuts" { let new = long + cut_within(old, 0.0, dur) - cut_within(cuts, 0.0, dur); return line_with(out, "duration", line_num(std.num.max<f64>(new, 0.5))) }
+    let end = cut_source(old, r.start, long)
+    if end >= dur - 0.1 { return line_with(out, "duration", .None) }
+    line_with(out, "duration", line_num(std.num.max<f64>(cut_onto(cuts, r.start, end), 0.5)))
+}
+/// What `picks` are: numbers of words, and of pauses by the word they come before.
+struct Picks { words: Vec<u64> = [], pauses: Vec<u64> = [] }
+/// The cuts after a change, and how many words or pauses changed. `what` is `cut`, `back`, `fillers`, `repeats`, `pauses` or `all`.
+fn words_change(h: Heard, cuts: Vec<Snip>, what: str, p: Picks) -> (Vec<Snip>, u64) {
+    let out = words_out(h.words, cuts)
+    let short = pauses_out(h.words, out, cuts, h.dur)
+    let n: u64 = 0
+    match what {
+        "all" => { for x in out { if x { n += 1 } }; for x in short { if x { n += 1 } }; return ([], n) }
+        "fillers" => for i in find_fillers(h) { if !out[i] { out[i] = true; n += 1 } }
+        "repeats" => for i in find_repeats(h, out) { if !out[i] { out[i] = true; n += 1 } }
+        "pauses" => for k in long_pauses(h, out, short) { short[k] = true; n += 1 }
+        _ => {
+            for i in p.words { if i < out.len() && out[i] != (what == "cut") { out[i] = what == "cut"; n += 1 } }
+            for k in p.pauses { if k < short.len() && short[k] != (what == "cut") { short[k] = what == "cut"; n += 1 } }
+        }
+    }
+    (cuts_from(h.words, out, short, h.dur), n)
+}
+/// The pauses that can still be shortened.
+fn long_pauses(h: Heard, out: Vec<bool>, short: Vec<bool>) -> Vec<u64> {
+    let all: Vec<u64> = []
+    let n = out.len()
+    for k in 0..n + 1 { if !short[k] && !(k > 0 && out[k - 1]) && !(k < n && out[k]) && pause_len(h.words, k, h.dur) >= PAUSE_LONG { all.push(k) } }
+    all
+}
+fn none_left(h: Heard, cuts: Vec<Snip>) -> bool { for x in words_out(h.words, cuts) { if !x { return false } }; true }
+
+/// Where a sentence ends: at its sign, or at a long pause.
+fn ends_here(h: Heard, i: u64) -> bool {
+    if i + 1 >= h.words.len() { return true }
+    let w = h.words[i].w
+    for s in [".", "?", "!", "。", "？", "！", "।"] { if w.ends_with(s) { return true } }
+    pause_len(h.words, i + 1, h.dur) > 0.9
+}
+fn told_numbers(text: str, most: u64) -> Vec<u64> fails { Trouble } {
+    let out: Vec<u64> = []
+    for p in text.split(",") {
+        if p.trim().is_empty() { continue }
+        let ends = p.trim().split("-")
+        let a = std.num.parse_u64(ends[0].trim()) ?? 0
+        let b = if ends.len() == 2 { std.num.parse_u64(ends[1].trim()) ?? 0 } else { a }
+        if a == 0 || b < a || b > most || ends.len() > 2 { fail Trouble { why: "\"${p.trim()}\" is not among words 1 to $most. Write numbers such as 12-18,25.", code: "bad_argument" } }
+        for i in a - 1..b { out.push(i) }
+    }
+    out
+}
+/// `words SCENE`, with `--listen`, `--lang`, `--cut 3-5,9`, `--keep 3-5`, `--fillers`, `--repeats`, `--pauses`, `--all`.
+fn words_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    let d = load_doc(dir)?
+    let s = told_scene(d, args, 0)?
+    let sc = d.get("scenes/$s")
+    let r = rec_of(sc)
+    if r.file.is_empty() { fail Trouble { why: "$s has no recording. Give it a voiceFile, or a video with mediaSound true.", code: "no_recording", scene: s } }
+    let lang = d.text("speech")
+    let (again, show): (bool, bool) = (false, true)
+    let todo: Vec<(str, str)> = []
+    let i: u64 = 1
+    while i < args.len() {
+        let next = if i + 1 < args.len() { args[i + 1].clone() } else { "" }
+        match args[i] {
+            "--listen" => again = true
+            "--lang" => { lang = next; again = true; i += 1 }
+            "--cut" | "--keep" => { todo.push((if args[i] == "--cut" { "cut" } else { "back" }, next)); i += 1 }
+            "--fillers" | "--repeats" | "--pauses" | "--all" => todo.push((args[i][2..args[i].len()].clone(), ""))
+            _ => fail Trouble { why: "Unknown option ${args[i]}. There are --listen, --lang, --cut, --keep, --fillers, --repeats, --pauses and --all.", code: "bad_argument" }
+        }
+        i += 1
+    }
+    let h = read_heard(dir, r.file)
+    if again || h.words.is_empty() { h = listen_to(res, dir, r.file, lang)?; if in_job() { tell("%%made $s"); tell_part(1.0, "Wrote down ${h.words.len()} words"); return } }
+    let cuts = snips_of(sc, r.field)
+    let was = cuts.clone()
+    for x in todo {
+        let p = Picks { words: if x.1.is_empty() { [] } else { told_numbers(x.1, h.words.len())? } }
+        let (new, n) = words_change(h, cuts, x.0, p)
+        if none_left(h, new) { fail Trouble { why: "That would cut every word of $s. Nothing was changed.", code: "nothing_left", scene: s } }
+        cuts = new
+        tell(match x.0 { "pauses" => "Shortened $n pauses", "back" | "all" => "Put back $n", _ => "Cut $n words" })
+    }
+    if cuts != was { d.put("scenes/$s", scene_cut(sc, r, h.dur, cuts)); told_save(res, dir, d, s)? }
+    if as_json() {
+        let all: Vec<WordNow> = []
+        let out = words_out(h.words, cuts)
+        for k in 0..h.words.len() { all.push(WordNow { n: k + 1, w: h.words[k].w.clone(), s: h.words[k].s, e: h.words[k].e, cut: out[k] }) }
+        tell_json("{\"ok\":true,\"scene\":${std.json.encode(s)},\"file\":${std.json.encode(r.file)},\"seconds\":${fixed(h.dur, 3)},\"left\":${fixed(cut_onto(cuts, r.start, h.dur), 3)},\"words\":${std.json.encode(all)}}")
+        return
+    }
+    tell("$s: ${r.file}, ${fixed(h.dur, 1)} s, ${fixed(cut_onto(cuts, r.start, h.dur), 1)} s after the cuts. What is cut is in [[ ]].")
+    let out = words_out(h.words, cuts)
+    let short = pauses_out(h.words, out, cuts, h.dur)
+    let (from, line): (u64, str) = (0, "")
+    for k in 0..h.words.len() {
+        let gap = pause_len(h.words, k, h.dur)
+        if gap >= PAUSE_LONG && !(k > 0 && out[k - 1]) && !out[k] { line.push(if short[k] { "(short pause) " } else { "(pause ${fixed(gap, 1)} s) " }) }
+        if out[k] && (k == 0 || !out[k - 1]) { line.push("[[") }
+        line.push(h.words[k].w)
+        if out[k] && (k + 1 == h.words.len() || !out[k + 1]) { line.push("]]") }
+        if ends_here(h, k) || k - from > 24 { tell("  ${from + 1}-${k + 1}: $line"); from = k + 1; line = "" } else { line.push(" ") }
+    }
+}
+@derive(std.Json) struct WordNow { pub n: u64, pub w: str, pub s: f64, pub e: f64, pub cut: bool }
+
+/// `talk FILE …`: adds videos in which someone talks, each as a scene, or a sound file as the voice of a scene, and writes down what is said.
+fn talk_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    if args.is_empty() { fail Trouble { why: "Name the recording: ./studio talk \"/path/to/interview.mov\"", code: "bad_argument" } }
+    let (done, bad) = import_all(res, dir, args, true)
+    if done.is_empty() { fail Trouble { why: if bad.is_empty() { "Nothing was added." } else { bad[0].clone() }, code: "not_added" } }
+    let made: Vec<str> = []
+    for f in done {
+        let kind = file_kind(f)
+        if kind != "video" && kind != "audio" { bad.push("${side_leaf(f)} is not a recording."); continue }
+        let d = load_doc(dir)?
+        let heard = if read_heard(dir, f).words.is_empty() { try { listen_to(res, dir, f, d.text("speech"))? } catch { e => { bad.push(e.why.clone()); Heard {} } } } else { read_heard(dir, f) }
+        // The words can take a while, and the video may have been changed in the meantime.
+        d = load_doc(dir)?
+        let id = free_scene(d, clean_name(side_leaf(f)))
+        let o = std.json.object()
+        o.push("id", json_text(id)); o.push("layout", json_text(if kind == "video" { "media" } else { "title" }))
+        if kind == "video" { o.push("media", json_text(f)); o.push("mediaSound", std.json.Value.Bool { value: true }); o.push("mediaVolume", std.json.Value.from_f64(1.0)); if heard.words.is_empty() { o.push("duration", std.json.Value.from_f64(5.0)) } } else { o.push("voiceFile", json_text(f)) }
+        o.push("text", std.json.object().finish())
+        let all = home_items(d.get("scenes"))
+        all.push(o.finish())
+        d.put("scenes", json_list(all))
+        if !home_write("$dir/project.json", d.root) { fail Trouble { why: "project.json could not be written." } }
+        made.push(id)
+    }
+    for x in bad { tell(x) }
+    if made.is_empty() { fail Trouble { why: if bad.is_empty() { "Nothing was added." } else { bad[0].clone() }, code: "not_added" } }
+    tell_part(1.0, "Added ${std.text.join(made, ", ")}")
+    tell("Added ${if made.len() == 1 { "the scene" } else { "the scenes" }} ${std.text.join(made, ", ")}")
+}
+fn free_scene(d: Doc, base: str) -> str {
+    let all = d.all_scenes()
+    let name = if base.is_empty() { "talk" } else { base.clone() }
+    if !all.contains(name) { return name }
+    for n in 2..1000u64 { if !all.contains("$name-$n") { return "$name-$n" } }
+    name
+}
+
+// ---------- the panel
+
+/// One piece of the text: word `n`, or the pause before it. `from` and `to` are its letters in the whole text.
+@derive(Copy, Eq) struct Token { n: u64, pause: bool, from: u64, to: u64, at: f64 }
+pub struct Talk {
+    /// What this was worked out for, the recording, its words and what of them is out.
+    of: str = "", rec: Rec = Rec {}, heard: Heard = Heard {}, out: Vec<bool> = [], short: Vec<bool> = [], text: str = "", tokens: Vec<Token> = []
+    /// How many of each could still go.
+    fillers: u64 = 0, repeats: u64 = 0, pauses: u64 = 0, gone: u64 = 0
+    /// What is marked: the piece where it began and the one it goes to, or -1. `hold` while the button is down.
+    from: i64 = -1, to: i64 = -1, hold: bool = false
+    /// How the marked words should be written.
+    fix: str = "" }
+fn App.talk_video(a: App) -> bool {
+    let sc = a.doc.get("scenes/${a.scene}")
+    let media = fk_str(sc, "media")
+    if file_kind(media) != "video" || !fk_str(sc, "say").trim().is_empty() || !fk_str(sc, "voiceFile").is_empty() { return false }
+    if inside(a.dir, media) is .Some(p) { for m in a.film.media { if m.path == p { return m.audio } } }
+    false
+}
+/// Works out the text when the scene, its cuts or its words changed.
+fn tick_words(mut a: App) needs { std.sys.Fs } {
+    if a.tab != 1 || a.scene.is_empty() || a.dir.is_empty() { return }
+    let file = a.talk.rec.file.clone()
+    let of = "${a.scene}|${a.doc.rev}|${a.film.made}|${if file.is_empty() { 0 } else { home_stamp(heard_file(a.dir, file)) }}"
+    if of == a.talk.of { return }
+    let sc = a.doc.get("scenes/${a.scene}")
+    let r = rec_of(sc)
+    let t = Talk { rec: r.clone(), of: "${a.scene}|${a.doc.rev}|${a.film.made}|${if r.file.is_empty() { 0 } else { home_stamp(heard_file(a.dir, r.file)) }}" }
+    a.dirty = true
+    if r.file.is_empty() { a.talk = move t; return }
+    let h = if a.talk.heard.file == r.file && a.talk.heard.size > 0 && a.talk.of.ends_with(t.of[try { std.text.rfind(t.of, "|")? } catch { _ => 0 }..t.of.len()]) { a.talk.heard.clone() } else { read_heard(a.dir, r.file) }
+    let cuts = snips_of(sc, r.field)
+    t.out = words_out(h.words, cuts)
+    t.short = pauses_out(h.words, t.out, cuts, h.dur)
+    for x in t.out { if x { t.gone += 1 } }
+    for x in t.short { if x { t.gone += 1 } }
+    for i in find_fillers(h) { if !t.out[i] { t.fillers += 1 } }
+    for i in find_repeats(h, t.out) { if !t.out[i] { t.repeats += 1 } }
+    t.pauses = long_pauses(h, t.out, t.short).len()
+    let n = h.words.len()
+    for k in 0..n + 1 {
+        let near_out = (k > 0 && t.out[k - 1]) || (k < n && t.out[k])
+        if pause_len(h.words, k, h.dur) >= PAUSE_LONG && !near_out && (k == n || h.words[k].s >= r.start) {
+            if !t.text.is_empty() { t.text.push(" ") }
+            let from = t.text.len()
+            t.text.push("(${fixed(pause_len(h.words, k, h.dur), 1)} s)")
+            t.tokens.push(Token { n: k, pause: true, from, to: t.text.len(), at: if k == 0 { 0.0 } else { h.words[k - 1].e } })
+        }
+        if k == n || (h.words[k].s + h.words[k].e) * 0.5 < r.start { continue }
+        if !t.text.is_empty() { t.text.push(" ") }
+        let from = t.text.len()
+        t.text.push(h.words[k].w)
+        t.tokens.push(Token { n: k, pause: false, from, to: t.text.len(), at: h.words[k].s })
+    }
+    // What is marked stays marked as long as it is the same recording. Pauses come and go, so it is found again by its words.
+    if a.talk.rec.file == r.file && a.talk.from >= 0 && a.talk.tokens.len() > 0 {
+        t.from = token_again(a.talk.tokens, a.talk.from, t.tokens); t.to = token_again(a.talk.tokens, a.talk.to, t.tokens)
+        if t.from < 0 || t.to < 0 { t.from = -1; t.to = -1 }
+        t.fix = a.talk.fix.clone(); t.hold = a.talk.hold
+    }
+    t.heard = h
+    a.talk = move t
+}
+fn token_again(old: Vec<Token>, i: i64, new: Vec<Token>) -> i64 {
+    let x = old[std.num.min<u64>(i.to_u64(), old.len() - 1)]
+    for k in 0..new.len() { if new[k].n == x.n && new[k].pause == x.pause { return k.to_i64() } }
+    -1
+}
+fn Talk.range(t: Talk) -> (u64, u64) { if t.from < 0 || t.to < 0 || t.tokens.is_empty() { return (1, 0) }; let (x, y) = (t.from.to_u64(), t.to.to_u64()); (std.num.min<u64>(x, y), std.num.min<u64>(std.num.max<u64>(x, y), t.tokens.len() - 1)) }
+fn Talk.is_out(t: Talk, x: Token) -> bool { if x.pause { t.short[x.n] } else { t.out[x.n] } }
+fn Talk.picks(t: Talk) -> Picks { let p = Picks {}; let (x, y) = t.range(); if x <= y { for i in x..y + 1 { if t.tokens[i].pause { p.pauses.push(t.tokens[i].n) } else { p.words.push(t.tokens[i].n) } } }; p }
+/// The second of the whole video at which a piece of the text is heard.
+fn App.talk_time(a: App, at: f64) -> f64 {
+    let Some(s) = a.side_span() else { return a.t }
+    let cuts = snips_of(a.doc.get("scenes/${a.scene}"), a.talk.rec.field)
+    std.num.clamp<f64>((if a.talk.rec.field == "voiceCuts" { s.voice_at } else { s.start }) + std.num.max<f64>(cut_onto(cuts, a.talk.rec.start, at), 0.0), s.start, s.end - 0.02)
+}
+/// Carries out `words.*` actions.
+fn do_words(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let ps = side_split(arg)
+    let n = a.talk.tokens.len().to_i64()
+    match what {
+        "listen" => {
+            if a.talk.rec.file.is_empty() { a.doc.set(a.of_scene("mediaSound"), std.json.Value.Bool { value: true }, a.now) }
+            a.start_job("words", "Writing down what is said", ["words", a.scene.clone(), "--listen"])
+        }
+        "down" => {
+            let i = side_num(ps[0]).to_i64()
+            if i >= n { return true }
+            if ps[2] != "1" { a.talk.from = i }
+            if a.talk.from < 0 { a.talk.from = i }
+            a.talk.to = i
+            a.talk.hold = true
+            if ps[1] != "1" {
+                // Two clicks mark the sentence.
+                let k = i
+                while k > 0 && (a.talk.tokens[k.to_u64() - 1].pause || !ends_here(a.talk.heard, a.talk.tokens[k.to_u64() - 1].n)) { k -= 1 }
+                while i < n - 1 && (a.talk.tokens[i.to_u64()].pause || !ends_here(a.talk.heard, a.talk.tokens[i.to_u64()].n)) { i += 1 }
+                a.talk.from = k; a.talk.to = i; a.talk.hold = false
+            }
+            a.talk.fix = ""
+            a.t = a.talk_time(a.talk.tokens[std.num.max<i64>(a.talk.from, 0).to_u64()].at)
+        }
+        "over" => { let i = side_num(arg).to_i64(); if a.talk.hold && i < n { a.talk.to = i } }
+        "up" => a.talk.hold = false
+        "none" => { a.talk.from = -1; a.talk.to = -1 }
+        "everything" => if n > 0 { a.talk.from = 0; a.talk.to = n - 1 }
+        "go" => if n > 0 {
+            let i = std.num.clamp<i64>(a.talk.to + (if ps[0] == "left" { -1 } else { 1 }), 0, n - 1)
+            a.talk.to = i
+            if ps[1] != "1" { a.talk.from = i; a.t = a.talk_time(a.talk.tokens[i.to_u64()].at) }
+        }
+        "cut" | "back" | "fillers" | "repeats" | "pauses" | "all" => {
+            let (x, y) = a.talk.range()
+            if (what == "cut" || what == "back") && x > y { a.say("Mark some words first."); return true }
+            let path = "scenes/${a.scene}"
+            let sc = a.doc.get(path)
+            let (new, k) = words_change(a.talk.heard, snips_of(sc, a.talk.rec.field), what, a.talk.picks())
+            if none_left(a.talk.heard, new) { a.warn("That would cut every word. Delete the scene instead."); return true }
+            if k == 0 { return true }
+            a.doc.set(path, scene_cut(sc, a.talk.rec, a.talk.heard.dur, new), a.now)
+            a.doc.group = ""
+            a.say(match what { "cut" => "Cut. Undo or Put back brings it back.", "fillers" => if k == 1 { "Cut 1 um or uh" } else { "Cut $k ums and uhs" }, "repeats" => if k == 1 { "Cut 1 word that was said twice" } else { "Cut $k words that were said twice" }, "pauses" => if k == 1 { "Shortened 1 pause" } else { "Shortened $k pauses" }, _ => "Put back" })
+        }
+        "fix" => a.talk.fix = arg.clone()
+        "write" => {
+            // The captions write these words so wherever they are said in this video.
+            let keys: Vec<str> = []
+            for i in a.talk.picks().words { let k = fk_bare(a.talk.heard.words[i].w).0; if !k.is_empty() { keys.push(k.clone()) } }
+            if keys.is_empty() || a.talk.fix.trim().is_empty() { return true }
+            a.doc.set("captions/respell", json_put(a.doc.get("captions/respell"), [(std.text.join(keys, " "), json_text(a.talk.fix.trim()))]), a.now)
+            a.doc.group = ""
+            a.say("The captions now write ${a.talk.fix.trim()}")
+            a.talk.fix = ""
+        }
+        _ => return false
+    }
+    a.dirty = true
+    true
+}
+/// Under a scene with a recording: what is said, as text that can be cut.
+fn view_words(a: App, mut v: ui.View<Msg>) {
+    let t = a.talk
+    if t.rec.file.is_empty() && !a.talk_video() { return }
+    side_section(a, mut v, "said", "What is said", true) { mut v =>
+        let w = a.side_w()
+        let busy = a.busy("words")
+        if t.rec.file.is_empty() || t.heard.words.is_empty() {
+            wrapped(a.look, mut v, "why", "Write down what is said here. Then you cut the recording by its words, and the captions say the same. It stays on this Mac.", w, false)
+            view_speech(a, mut v)
+            v.row("go", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                if busy { ui.kit.spinner(mut v, "s", 12.0, a.look.accent); if a.job("words") is .Some(j) { small(a.look, mut v, "t", j.line) } }
+                else { push_button(a.look, mut v, "b", "Write it down", .Secondary, act("words.listen", "")) }
+            }
+            return
+        }
+        view_said(a, mut v, w)
+        let (x, y) = t.range()
+        if x <= y {
+            let back = true
+            for i in x..y + 1 { if !t.is_out(t.tokens[i]) { back = false } }
+            v.row("marked", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                if back { push_button(a.look, mut v, "back", "Put back", .Secondary, act("words.back", "")) } else { push_button(a.look, mut v, "cut", "Cut these words", .Primary, act("words.cut", "")) }
+                push_button(a.look, mut v, "none", "Mark nothing", .Ghost, act("words.none", ""))
+            }
+            if !back && !t.picks().words.is_empty() && y - x < 8 {
+                v.row("fix", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
+                    v.field("f", "Write it in the captions as", t.fix, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("words.fix", s) })
+                    ui.kit.button(mut v, "b", "Correct", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: t.fix.trim().is_empty() }, a.look.theme, act("words.write", ""))
+                }
+            }
+        } else { wrapped(a.look, mut v, "how", "Mark words with the mouse and press Delete. Click twice for a whole sentence.", w, false) }
+        if t.fillers + t.repeats + t.pauses + t.gone > 0 {
+            v.col("clean", ui.Box { gap: 6.0 }) { mut v =>
+                if t.fillers > 0 { v.row("f", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Cut um and uh (${t.fillers})", .Secondary, act("words.fillers", "")) } }
+                if t.repeats > 0 { v.row("r", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Cut words said twice (${t.repeats})", .Secondary, act("words.repeats", "")) } }
+                if t.pauses > 0 { v.row("p", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Shorten long pauses (${t.pauses})", .Secondary, act("words.pauses", "")) } }
+                if t.gone > 0 { v.row("a", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Put everything back", .Ghost, act("words.all", "")) } }
+            }
+        }
+        if t.rec.field == "mediaCuts" && a.doc.has(a.of_scene("mediaCuts")) { num_row(a, mut v, a.of_scene("cutZoom"), "Closer after every second cut", 0.0, 0.3, 0.01, 0.0, "") }
+        if !t.rec.talks { wrapped(a.look, mut v, "slow", "The sound plays only at normal speed, so there are no captions for it now.", w, true) }
+        view_speech(a, mut v)
+        v.row("again", ui.Box { align: .Center, gap: 8.0 }) { mut v => if busy { ui.kit.spinner(mut v, "s", 12.0, a.look.accent); small(a.look, mut v, "t", "Listening") } else { push_button(a.look, mut v, "b", "Listen again", .Ghost, act("words.listen", "")) } }
+    }
+}
+fn view_speech(a: App, mut v: ui.View<Msg>) {
+    let all: Vec<SideChoice> = [SideChoice { value: "", name: "The language of this Mac" }]
+    for i in 0..LANGUAGES.len { all.push(SideChoice { value: LANGUAGES[i].clone(), name: LANGUAGE_NAMES[i].clone() }) }
+    side_pick(a, mut v, "speech", "Language spoken", a.doc.text("speech"), all)
+}
+/// The text itself. Words that are out are struck through, and the one being said has the accent colour.
+fn view_said(a: App, mut v: ui.View<Msg>, wide: f32) {
+    let k = a.look.clone()
+    let t = a.talk
+    let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+    let w = wide - 24.0
+    let rows = side_rows(mut v, t.text, font, w)
+    let high = rows.len().to_f32() * SAID_ROW + 14.0
+    let (x, y) = t.range()
+    let end = if a.side_span() is .Some(s) { s.end - 0.02 } else { 0.0 }
+    let cuts = snips_of(a.doc.get("scenes/${a.scene}"), t.rec.field)
+    let base = if a.side_span() is .Some(s) { if t.rec.field == "voiceCuts" { s.voice_at } else { s.start } } else { 0.0 }
+    // 0 as it is, 1 cut, 2 after the end of the scene, 3 said now.
+    let kinds: Vec<u64> = []
+    for q in t.tokens {
+        let at = base + cut_onto(cuts, t.rec.start, q.at)
+        kinds.push(if t.is_out(q) { 1 } else if at > end { 2 } else if !q.pause && a.t >= at - 0.01 && a.t < base + cut_onto(cuts, t.rec.start, t.heard.words[q.n].e) { 3 } else { 0 })
+    }
+    let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(if x <= y { k.accent } else { k.line }), border_w: 1.0, radius: 6.0, clip_children: true })
+    v.scroll("said", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: std.num.min<f32>(high, 330.0) }, style: st }) { mut v =>
+        v.stack("text", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high } }) { mut v =>
+            v.col("rows", ui.Box { pad: ui.Insets.xy(9.0, 6.0) }) { mut v =>
+                v.decorative()
+                let i: u64 = 0
+                for r in 0..rows.len() {
+                    let row = rows[r]
+                    v.stack_ix(r, ui.Box { h: .Fixed { pt: SAID_ROW } }) { mut v =>
+                        while i < t.tokens.len() && t.tokens[i].to <= row.from { i += 1 }
+                        let j = i
+                        let part: u64 = 0
+                        while j < t.tokens.len() && t.tokens[j].from < row.to {
+                            let (is, on) = (kinds[j], j >= x && j <= y && x <= y)
+                            let to = j
+                            while to + 1 < t.tokens.len() && t.tokens[to + 1].from < row.to && kinds[to + 1] == is && (to + 1 >= x && to + 1 <= y && x <= y) == on { to += 1 }
+                            let (from, till) = (std.num.max<u64>(t.tokens[j].from, row.from), std.num.min<u64>(t.tokens[to].to, row.to))
+                            let (left, long) = (v.measure_text(t.text[row.from..from], font), v.measure_text(t.text[from..till], font))
+                            v.col("p$part", ui.Box { h: .Fill, pad: ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                v.stack("s", ui.Box { w: .Fixed { pt: long + 8.0 }, h: .Fixed { pt: SAID_ROW } }) { mut v =>
+                                    if on { let mark = v.style(ui.Style { bg: .Some(k.tint), radius: 3.0 }); v.rect("m", ui.Box { w: .Fixed { pt: long + 2.0 }, h: .Fixed { pt: SAID_ROW - 1.0 }, style: mark }) }
+                                    let ink = v.style(ui.Style { color: .Some(if is == 1 { k.soft } else if is == 2 { k.soft.with_alpha(0.7) } else if is == 3 { k.accent } else { k.ink }), font })
+                                    v.text_box("t", t.text[from..till], .Fixed { pt: long + 8.0 }, .Fixed { pt: SAID_ROW }, ink)
+                                    if is == 1 { let line = v.style(ui.Style { bg: .Some(k.soft) }); v.col("l", ui.Box { pad: ui.Insets { left: 0.0, top: 9.0, right: 0.0, bottom: 0.0 } }) { mut v => v.rect("r", ui.Box { w: .Fixed { pt: long }, h: .Fixed { pt: 1.0 }, style: line }) } }
+                                }
+                            }
+                            part += 1
+                            j = to + 1
+                        }
+                    }
+                }
+            }
+            let hit = v.style(ui.Style { bg: .Some(ui.Color.clear()), font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })
+            v.button_box("marks", "What is said", .Fill, .Fill, hit, Msg.None)
+            v.describe(0u8, t.text)
+            let stops: Vec<Vec<(u64, f32)>> = []
+            let asked = v.input_request is .Some(_)
+            if asked { for r in rows { stops.push(side_stops(mut v, t.text, r, font)) } }
+            let tokens = if asked { t.tokens.clone() } else { [] }
+            v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
+                let under: u64 = 0
+                if stops.len() > 0 {
+                    let c = side_nearest(stops[std.num.clamp<f32>((e.y - 6.0) / SAID_ROW, 0.0, (stops.len() - 1).to_f32()).to_u64()], e.x - 9.0)
+                    for i in 0..tokens.len() { if tokens[i].from <= c { under = i } }
+                }
+                match e.kind {
+                    .Down { clicks, .. } => .Send(act("words.down", "$under|$clicks|${if e.mods.shift { "1" } else { "0" }}"))
+                    .Move => if a.talk.hold && under.to_i64() != a.talk.to { .Send(act("words.over", "$under")) } else { .Pass }
+                    .Up { .. } => .Send(act("words.up", ""))
+                    .Key { key, .. } => match key {
+                        .Backspace | .Delete => .Send(act("words.cut", ""))
+                        .Escape => .Send(act("words.none", ""))
+                        .Left => .Send(act("words.go", "left|${if e.mods.shift { "1" } else { "0" }}"))
+                        .Right => .Send(act("words.go", "right|${if e.mods.shift { "1" } else { "0" }}"))
+                        .Char { ch } => if e.mods.cmd && ch == 'a' { .Send(act("words.everything", "")) } else { .Pass }
+                        _ => .Pass
+                    }
+                    _ => .Pass
+                }
+            })
+        }
+    }
+}
+const SAID_ROW: f32 = 20.0

@@ -91,6 +91,8 @@ fn Reel.write(r: Reel, shot: Shot) -> Pen {
     for x in s.style { if slot_of(r.film.file.fonts, x.font) is .Some(n) { p.fonts.push((x.k.clone(), n)) }; if x.rich is .Some(q) { p.letters.push((x.k.clone(), q.letters())) } }
     let own = r.own
     if !own(r.film, s, shot.now, mut p) { let _ = built_in(r.film, s, shot.now, mut p) }
+    let near = s.nearer(shot.now.t)
+    if near != 1.0 { for e in mut p.all { if e.key == "media" { e.motion.scale *= near } } }
     if s.things.len() > 0 { r.film.add_things(s, shot.now, mut p) }
     p
 }

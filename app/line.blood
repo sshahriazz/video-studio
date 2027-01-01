@@ -11,6 +11,8 @@ struct Wave { file: str, src: str = "", tops: Vec<f32> = [], most: f32 = 0.0, le
 struct LineScene { ways: str = "", id: str, start: f64, end: f64, min: f64, voice: str, voice_file: str, voice_at: f64, voice_len: f64
     /// How the picture comes in, and whether that is the video's own setting.
     way: str, own_way: bool, video: str = "", video_at: f64 = 0.0, speed: f64 = 1.0, heard: bool = false
+    /// What is cut out of its recording, in seconds of the file: of its own voice file, and of its video.
+    voice_cuts: Vec<Snip> = [], video_cuts: Vec<Snip> = []
     /// When each spoken word starts and ends, in seconds of the video.
     words: Vec<(f64, f64)> = [] }
 struct LineSound { scene: str, n: u64, file: str, at: f64, from: f64, to: f64 }
@@ -252,6 +254,25 @@ fn line_joint_view(a: App, mut v: ui.View<Msg>, i: u64) {
         })
     }
 }
+/// The same for a recording with parts cut out: what is left of it, side by side, from `skip` seconds after the scene begins.
+fn line_waves_view(a: App, mut v: ui.View<Msg>, file: str, cuts: Vec<Snip>, start: f64, skip: f64, w: f64, h: f64, ink: ui.Color) {
+    let (from, to) = (skip, skip + w / a.line.pps)
+    let parts = cut_pieces(cuts, start, to)
+    if parts.len() < 2 { line_wave_view(a, mut v, file, if parts.is_empty() { start } else { parts[0].from } + skip, w, h, ink, 0.0, |_t: f64| -> f64 { 1.0 }); return }
+    v.row("parts", ui.Box { w: .Fixed { pt: w.to_f32() }, h: .Fill }) { mut v =>
+        for i in 0..parts.len() {
+            let p = parts[i]
+            let (s, e) = (std.num.max<f64>(p.at, from), std.num.min<f64>(p.at + p.to - p.from, to))
+            if e - s <= 0.0 { continue }
+            let wide = (e - s) * a.line.pps
+            v.stack_ix(i, ui.Box { w: .Fixed { pt: wide.to_f32() }, h: .Fill }) { mut v =>
+                line_wave_view(a, mut v, file, p.from + s - p.at, wide, h, ink, 0.0, |_t: f64| -> f64 { 1.0 })
+                let edge = v.style(ui.Style { bg: .Some(ink.with_alpha(0.35)) })
+                if s > from { v.rect("edge", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: edge }) }
+            }
+        }
+    }
+}
 fn line_voice_view(a: App, mut v: ui.View<Msg>, i: u64) {
     let k = a.look.clone()
     let s = a.line.scenes[i]
@@ -263,7 +284,7 @@ fn line_voice_view(a: App, mut v: ui.View<Msg>, i: u64) {
     let old = s.voice == "stale"
     let st = ui.Style { bg: .Some(if made { k.good.with_alpha(0.12) } else { ui.Color.clear() }), border: .Some(if made { if old { k.bad.with_alpha(0.6) } else { ui.Color.clear() } } else { k.line }), border_w: 1.0, radius: 5.0, clip_children: true }
     line_put(mut v, "v-${s.id}", x + 1.0, top, w - 2.0, tall, st) { mut v =>
-        if made { line_wave_view(a, mut v, s.voice_file, cut / a.line.pps, w - 2.0, tall, if old { k.soft } else { k.good }, 0.0, |_t: f64| -> f64 { 1.0 }) }
+        if made { line_waves_view(a, mut v, s.voice_file, s.voice_cuts, 0.0, cut / a.line.pps, w - 2.0, tall, if old { k.soft } else { k.good }) }
         else if w > 64.0 { v.row("m", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { left: 7.0 } }) { mut v => let t = v.style(line_ink(11.0, ui.FACE_REGULAR, k.soft)); v.text("t", "Not recorded", t) } }
     }
 }
@@ -314,7 +335,7 @@ fn line_clip_view(a: App, mut v: ui.View<Msg>, i: u64) {
     let (x, w, cut) = line_cut(a, s.start, s.end)
     if w < 2.0 { return }
     line_put(mut v, "c-${s.id}", x + 1.0, top, w - 2.0, tall, ui.Style { bg: .Some(k.wash(0.07)), radius: 5.0, clip_children: true }) { mut v =>
-        line_wave_view(a, mut v, s.video, s.video_at + cut / a.line.pps, w - 2.0, tall, k.soft.with_alpha(0.6), 0.0, |_t: f64| -> f64 { 1.0 })
+        line_waves_view(a, mut v, s.video, s.video_cuts, s.video_at, cut / a.line.pps, w - 2.0, tall, k.soft.with_alpha(0.6))
     }
 }
 /// A panel at the foot of the timeline, low enough to leave the scenes in view: which layout to add, or how a scene
@@ -888,6 +909,8 @@ fn line_divide(say: str, before: u64, all: u64) -> (str, str) {
     for i in 0..ws.len() { if i < n { one.push(if i > 0 { " ${ws[i]}" } else { ws[i].clone() }) } else { two.push(if i > n { " ${ws[i]}" } else { ws[i].clone() }) } }
     (one, two)
 }
+/// The seconds in a file of the project, or 0 when nobody looked yet.
+fn line_long(a: App, file: str) -> f64 { if inside(a.dir, file) is .Some(p) { for m in a.film.media { if m.path == p { return m.dur } } }; 0.0 }
 /// Makes two scenes of the one at the playhead. When the cut falls inside the spoken line, the words and the recording
 /// are cut between two words, so both halves still speak. Both get new names: Undo finds the old recording untouched.
 fn line_split(mut a: App) needs { std.sys.Fs, std.sys.Process } {
@@ -902,7 +925,8 @@ fn line_split(mut a: App) needs { std.sys.Fs, std.sys.Process } {
     let ida = line_new_id(a, "${s.id}-a")
     let idb = line_new_id(a, "${s.id}-b")
     let (before, all): (u64, u64) = (0, 0)
-    for k in 0..a.film.spans.len() { if a.film.spans[k].id == s.id && k < a.film.words.len() { for w in a.film.words[k] { all += 1; if (w.s + w.e) * 0.5 <= a.t { before += 1 } } } }
+    let k_words: Vec<FkSaid> = []
+    for k in 0..a.film.spans.len() { if a.film.spans[k].id == s.id && k < a.film.words.len() { k_words = a.film.words[k].clone(); for w in a.film.words[k] { all += 1; if (w.s + w.e) * 0.5 <= a.t { before += 1 } } } }
     let (say_a, say_b) = line_divide(line_str(one, "say"), before, all)
     let first = one.clone()
     let second = one.clone()
@@ -920,18 +944,26 @@ fn line_split(mut a: App) needs { std.sys.Fs, std.sys.Process } {
             if own.is_empty() { let to = if early { idb.clone() } else { ida.clone() }; for e in ["wav", "json"] { let _ = line_file(mut a, "voice/${s.id}.$e", "voice/$to.$e") } }
             else if early { first = line_with(first, "voiceFile", .None) } else { second = line_with(second, "voiceFile", .None) }
         } else {
-            // A file the person brought may be of any kind: the mixer's copy of it can be cut.
-            let from = if own.is_empty() { "${a.dir}/${s.voice_file}" } else { let p = SoundPlan {}; if sound_copy(mut p, a.res, a.dir, own, "", false) is .Some(f) { f.0.clone() } else { "" } }
-            if !line_cut_wav(from, cut, "${a.dir}/voice/$ida.wav", "${a.dir}/voice/$idb.wav") { a.warn("The voice here can not be cut. Move the playhead before or after the words."); return }
+            if !own.is_empty() {
+                // The person's own file is never changed: each half leaves out what the other one says.
+                let after = if before > 0 && before < all && k_words.len() == all { (k_words[before - 1].e + k_words[before].s) * 0.5 - s.voice_at } else { cut }
+                let at = cut_source(s.voice_cuts, 0.0, after)
+                let (one_, two_) = (s.voice_cuts.clone(), s.voice_cuts.clone())
+                one_.push(Snip { s: at, e: 100000.0 }); two_.push(Snip { s: 0.0, e: at })
+                let long = line_long(a, own)
+                for c in mut one_ { c.e = std.num.min<f64>(c.e, std.num.max<f64>(long, at + 0.1)) }
+                first = line_with(first, "voiceCuts", .Some(snips_json(cuts_tidy(one_)))); second = line_with(second, "voiceCuts", .Some(snips_json(cuts_tidy(two_))))
+                on = std.num.max<f64>(c, LEAD + after + TAIL)
+            } else if !line_cut_wav("${a.dir}/${s.voice_file}", cut, "${a.dir}/voice/$ida.wav", "${a.dir}/voice/$idb.wav") { a.warn("The voice here can not be cut. Move the playhead before or after the words."); return }
             if own.is_empty() {
                 let rec = try { std.json.Value.parse(std.sys.Fs.read_text("${a.dir}/${line_side(s.voice_file)}")?)? } catch { _ => std.json.Value.Null }
                 let (ka, kb) = if s.voice == "ok" { (voice_key(a.doc, say_a), voice_key(a.doc, say_b)) } else { ("", "") }
                 let (ja, jb) = (line_half(rec, 0, before, 0.0, cut, say_a, ka), line_half(rec, before, s.words.len(), cut, s.voice_len - cut, say_b, kb))
                 let _ = try { std.sys.Fs.write("${a.dir}/voice/$ida.json", std.bytes.of_str(ja))?; std.sys.Fs.write("${a.dir}/voice/$idb.json", std.bytes.of_str(jb))?; true } catch { _ => false }
-            } else { first = line_with(first, "voiceFile", .Some(json_text("voice/$ida.wav"))); second = line_with(second, "voiceFile", .Some(json_text("voice/$idb.wav"))) }
+            }
             // The fades belong to the ends of the line, not to the cut.
             first = line_with(first, "voiceFadeOut", .None); second = line_with(second, "voiceFadeIn", .None)
-            on = std.num.max<f64>(c, LEAD + cut + TAIL)
+            if own.is_empty() { on = std.num.max<f64>(c, LEAD + cut + TAIL) }
         }
     }
     let sa: Vec<std.json.Value> = []
@@ -945,7 +977,7 @@ fn line_split(mut a: App) needs { std.sys.Fs, std.sys.Process } {
     first = line_with(line_with(line_with(first, "id", .Some(json_text(ida))), "say", .Some(json_text(say_a))), "duration", line_num(c))
     second = line_with(line_with(line_with(second, "id", .Some(json_text(idb))), "say", .Some(json_text(say_b))), "duration", line_num(whole - c))
     second = line_with(second, "transition", .Some(json_text("cut")))
-    if !s.video.is_empty() { second = line_with(second, "mediaStart", line_num(s.video_at + on * s.speed)) }
+    if !s.video.is_empty() { second = line_with(second, "mediaStart", line_num(cut_source(s.video_cuts, s.video_at, on * s.speed))) }
     if sounds.count("sounds") > 0 { first = line_with(first, "sounds", .Some(json_list(sa))); second = line_with(second, "sounds", .Some(json_list(sb))) }
     line_insert(mut a, s.id, [first, second], true)
     line_pick(mut a, idb)
@@ -1030,11 +1062,13 @@ fn line_read(mut a: App) needs { std.sys.Fs } {
         let m = line_str(j, "media")
         if line_is_video(m) {
             one.video = m.clone(); one.video_at = line_f(j, "mediaStart", 0.0); one.speed = std.num.max<f64>(line_f(j, "speed", 1.0), 0.05)
+            one.video_cuts = snips_of(j, "mediaCuts")
             if j.get_view("mediaSound") is .Some(x) { one.heard = x.as_bool() ?? false }
             if one.heard { files.push(m.clone()) }
         }
         if !s.voice_file.is_empty() {
             files.push(s.voice_file.clone())
+            if !line_str(j, "voiceFile").is_empty() { one.voice_cuts = snips_of(j, "voiceCuts") }
             let rec = Doc { root: try { std.json.Value.parse(std.sys.Fs.read_text("${a.dir}/${line_side(s.voice_file)}")?)? } catch { _ => std.json.Value.Null } }
             for i in 0..rec.count("words") { one.words.push((s.voice_at + rec.num("words/$i/s", 0.0), s.voice_at + rec.num("words/$i/e", 0.0))) }
         }

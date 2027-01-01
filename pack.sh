@@ -15,6 +15,8 @@ rm -rf "$new"; mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
 (cd "${SRC:-app}" && "$BLOOD" build studio.main -o "$here/$new/Contents/MacOS/studio")
 # The small program that plays the sound.
 clang -std=c17 -O2 -arch arm64 -mmacosx-version-min=26.0 -framework AudioToolbox -framework CoreAudio files-src/sound_player.c -o files/bin/.player && mv files/bin/.player files/bin/player
+# The program that writes down what is said and records the microphone. It is Apple's Swift because their recogniser is.
+swiftc -O -parse-as-library -target arm64-apple-macos26.0 files-src/listen.swift -o files/bin/.listen && mv files/bin/.listen files/bin/listen
 # -L: the working copy links to its tools; the app has to carry them.
 cp -RL files/. "$new/Contents/Resources/"
 find "$new/Contents/Resources" -name __pycache__ -type d -prune -exec rm -r {} +
@@ -37,6 +39,8 @@ cat > "$new/Contents/Info.plist" <<P
 <key>LSRequiresNativeExecution</key><true/>
 <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Inhouse records your voice for your video when you press Record.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Inhouse writes down what is said in your recordings, on this Mac.</string>
 </dict></plist>
 P
 for p in "$new"/Contents/Resources/bin/*; do codesign --force --sign - "$p"; done

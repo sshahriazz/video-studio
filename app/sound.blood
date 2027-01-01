@@ -24,6 +24,8 @@ const SOUND_PAUSE: f64 = 0.9
 const SOUND_ROUND: f64 = 0.8
 /// A cut in a sound clicks without a fade of a few milliseconds.
 const SOUND_EDGE: f64 = 0.005
+/// Where something is cut out of a recording: long enough for no click, short enough not to be heard.
+const SOUND_JOIN: f64 = 0.012
 
 /// Reading a file into the mix must not hold up the window, but a command has to wait for it.
 fn sound_waits() -> bool needs { std.sys.Env } { let g = std.os.args(); g.len() > 1 && g[0] != "--shot" }
@@ -149,8 +151,12 @@ fn sound_plan(res: str, dir: str, doc: Doc, spans: Vec<Span>, wait: bool) -> Sou
                 let file: Option<(str, f64)> = if own { sound_copy(mut p, res, dir, s.voice_file, line_name(id), wait) } else { .Some(("$dir/${s.voice_file}", s.voice_len)) }
                 if v > 0.001 { if file is .Some(f) {
                     if fk_stat(f.0) is .Some(x) { p.dates.push("${x.1} ") }
-                    p.pieces.push(SoundPiece { path: f.0.clone(), at: s.voice_at, gain: sound_db(v), from: 0.0, to: 0.0, fade_in: std.num.max<f64>(fk_num(sc, "voiceFadeIn", 0.0), SOUND_EDGE), fade_out: std.num.max<f64>(fk_num(sc, "voiceFadeOut", 0.0), SOUND_EDGE), keys: [] })
-                    for x in sound_speech(dir, s) { talk.push(x) }
+                    let (fade_in, fade_out) = (std.num.max<f64>(fk_num(sc, "voiceFadeIn", 0.0), SOUND_EDGE), std.num.max<f64>(fk_num(sc, "voiceFadeOut", 0.0), SOUND_EDGE))
+                    let parts = if own { cut_pieces(snips_of(sc, "voiceCuts"), 0.0, s.voice_len) } else { [] }
+                    if parts.len() < 2 && snips_of(sc, "voiceCuts").is_empty() { p.pieces.push(SoundPiece { path: f.0.clone(), at: s.voice_at, gain: sound_db(v), from: 0.0, to: 0.0, fade_in, fade_out, keys: [] }) }
+                    else { for n in 0..parts.len() { let x = parts[n]; p.pieces.push(SoundPiece { path: f.0.clone(), at: fk_ms(s.voice_at + x.at), gain: sound_db(v), from: x.from, to: x.to, fade_in: if n == 0 { fade_in } else { SOUND_JOIN }, fade_out: if n + 1 == parts.len() { fade_out } else { SOUND_JOIN }, keys: [] }) } }
+                    let said = if own { rec_words(dir, sc, rec_of(sc)) } else { [] }
+                    if said.is_empty() { for x in sound_speech(dir, s) { talk.push(x) } } else { for w in said { talk.push((s.voice_at + w.s, s.voice_at + w.e)) } }
                 } }
             }
             let media = fk_str(sc, "media")
@@ -162,7 +168,15 @@ fn sound_plan(res: str, dir: str, doc: Doc, spans: Vec<Span>, wait: bool) -> Sou
                 else if sound_copy(mut p, res, dir, media, line_name(id), wait) is .Some(f) {
                     let from = std.num.max<f64>(fk_num(sc, "mediaStart", 0.0), 0.0)
                     let v = clips * std.num.clamp<f64>(fk_num(sc, "mediaVolume", 0.8), 0.0, 4.0)
-                    if v > 0.001 && from < f.1 { p.pieces.push(SoundPiece { path: f.0.clone(), at: s.start, gain: sound_db(v), from: fk_ms(from), to: fk_ms(std.num.min<f64>(from + s.end - s.start, f.1)), fade_in: 0.03, fade_out: 0.06, keys: [] }) }
+                    if v > 0.001 {
+                        let parts = cut_pieces(snips_of(sc, "mediaCuts"), from, s.end - s.start)
+                        for n in 0..parts.len() {
+                            let x = parts[n]
+                            if x.from < f.1 { p.pieces.push(SoundPiece { path: f.0.clone(), at: fk_ms(s.start + x.at), gain: sound_db(v), from: x.from, to: fk_ms(std.num.min<f64>(x.to, f.1)), fade_in: if n == 0 { 0.03 } else { SOUND_JOIN }, fade_out: if n + 1 == parts.len() { 0.06 } else { SOUND_JOIN }, keys: [] }) }
+                        }
+                        // The music makes way for who talks in the video as it does for the voice.
+                        for w in rec_words(dir, sc, rec_of(sc)) { if w.s < s.end - s.start { talk.push((s.start + w.s, std.num.min<f64>(s.start + w.e, s.end))) } }
+                    }
                 }
             }
             match fk_sub(sc, "sounds") {

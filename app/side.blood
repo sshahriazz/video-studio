@@ -587,6 +587,7 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
     view_ways(a, mut v)
     side_box(a, mut v, a.of_scene("say"), "What the voice says", "Leave empty for a scene without a voice.", 2)
     view_line_voice(a, mut v)
+    view_words(a, mut v)
     let layouts: Vec<SideChoice> = []
     for x in layout_list() { layouts.push(SideChoice { value: x.value.clone(), name: x.name.clone(), note: x.note.clone() }) }
     let known = false

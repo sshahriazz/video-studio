@@ -23,11 +23,15 @@ namespace bloodshot.studio
 @derive(std.Json, Copy) pub struct Point { pub at: f64, pub x: f64 = 0.0, pub y: f64 = 0.0, pub s: f64 = 1.0, pub turn: f64 = 0.0, pub opacity: f64 = 1.0, pub even: bool = false }
 @derive(std.Json) pub struct Move { pub k: str, pub points: Vec<Point> = [] }
 @derive(std.Json) pub struct Said { pub w: str, pub s: f64, pub e: f64 }
+/// Seconds of the scene's video that are left out.
+@derive(std.Json, Copy) pub struct Cut { pub s: f64, pub e: f64 }
 @derive(std.Json) pub struct SceneFile {
     pub id: str, pub layout: str, pub transition: str, pub start: f64, pub end: f64
     pub media: str = "", pub media_start: f64 = 0.0, pub captions: bool = true
     /// How fast the scene's video runs, and the second it stands still at. Below zero it runs.
     pub speed: f64 = 1.0, pub freeze: f64 = -1.0
+    /// In order. After every second one the video is this much larger, so a cut looks like a second camera.
+    pub cuts: Vec<Cut> = [], pub punch: f64 = 0.0
     pub transition_len: f64 = 0.45, pub vignette: f64 = 0.0, pub grain: f64 = 0.0
     pub text: Vec<Pair> = [], pub items: Vec<str> = [], pub data: Vec<Pair> = []
     pub place: Vec<Place> = [], pub style: Vec<Style> = [], pub words: Vec<Said> = []
@@ -219,7 +223,21 @@ pub fn SceneFile.word(s: SceneFile, w: str) -> Option<f32> {
     .None
 }
 /// The second of the scene's own video to show.
-pub fn SceneFile.moment(s: SceneFile, t: f32) -> f32 { if s.freeze >= 0.0 { s.freeze.to_f32() } else { s.media_start.to_f32() + t * s.speed.to_f32() } }
+pub fn SceneFile.moment(s: SceneFile, t: f32) -> f32 { if s.freeze >= 0.0 { s.freeze.to_f32() } else { s.past(t).0.to_f32() } }
+/// The same with how many cuts came before it. `cut_source` in the app does the same.
+fn SceneFile.past(s: SceneFile, t: f32) -> (f64, u64) {
+    let (x, n): (f64, u64) = (s.media_start + t.to_f64() * s.speed, 0)
+    for c in s.cuts {
+        if c.e <= s.media_start { continue }
+        let from = std.num.max<f64>(c.s, s.media_start)
+        if x < from - 0.0001 { break }
+        x += c.e - from
+        if c.s > s.media_start { n += 1 }
+    }
+    (x, n)
+}
+/// How much larger the scene's video is at this moment.
+fn SceneFile.nearer(s: SceneFile, t: f32) -> f32 { if s.punch <= 0.0 || s.freeze >= 0.0 || s.past(t).1 % 2 == 0 { 1.0 } else { 1.0 + s.punch.to_f32() } }
 pub fn first_word(text: str) -> str { let w = split_words(text); if w.len() == 0 { "" } else { w[0].clone() } }
 
 /// The moment being drawn, in seconds from the start of the scene.

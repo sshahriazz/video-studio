@@ -593,6 +593,10 @@ const HELP: str = "Commands, all run in this folder:
                                       problems to fix before an export; --quick reads only project.json
   ./studio voice [SCENE ...] [--again]  record voice lines that changed
   ./studio voice SCENE --take N       use an earlier take of an Expressive line
+  ./studio talk FILE ...              add a video in which someone talks, or a voice recording, and write down what is said
+  ./studio words SCENE [--listen] [--lang de-DE]   what is said in the scene's recording, each word with its number
+  ./studio words SCENE [--cut 12-18,25] [--keep 12] [--fillers] [--repeats] [--pauses] [--all]
+                                      cut words out or put them back, cut um and uh, words said twice, shorten pauses
   ./studio music MOOD | \"WORDS\" [--takes N]   compose music as long as the video, three takes by default
   ./studio music --take N             use another take
   ./studio sound NAME | \"WORDS\" [--seconds N] [--takes N] [--scene SCENE --at SECONDS]
@@ -623,7 +627,7 @@ const HELP: str = "Commands, all run in this folder:
                   [--formats 9:16,16:9]   a video in each format, or all
                   [--versions hook,hook-2]  a video with each of these scenes, or all
   ./studio export --continue          go on with an export that was stopped; --forget gives it up
-status, check, voice, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+status, check, voice, words, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
 What project.json may hold is in .studio/project.schema.json."
 
 /// `studio DIR COMMAND …`, run from a terminal or by a job. Returns the exit code.
@@ -647,7 +651,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
     // A job started without an open project has no folder.
     let dir = if place == "-" { "" } else { place.clone() }
     let bad: Option<Trouble> = try {
-        if as_json() && cmd != "status" && cmd != "check" && cmd != "voice" && cmd != "brand" && cmd != "export" { fail Trouble { why: "--json works with status, check, voice, brand and export.", code: "no_json" } }
+        if as_json() && cmd != "status" && cmd != "check" && cmd != "voice" && cmd != "brand" && cmd != "export" && cmd != "words" { fail Trouble { why: "--json works with status, check, voice, words, brand and export.", code: "no_json" } }
         match cmd {
             "" | "help" | "--help" => tell(HELP)
             "status" => status_command(res, dir, args)?
@@ -668,6 +672,8 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "probe" => tell("%%data ${std.json.encode(look_over(res, if args.is_empty() { "" } else { args[0].clone() }))}")
             "review-pics" => review_pics_command(res, dir)?
             "update" => update_command(res, args)?
+            "words" => words_command(res, dir, args)?
+            "talk" => talk_command(res, dir, args)?
             "install" => install_command(res, if args.is_empty() { "" } else { args[0].clone() })?
             "remove" => remove_command(if args.is_empty() { "" } else { args[0].clone() })?
             _ => fail Trouble { why: "There is no command called $cmd. Run ./studio help." }
