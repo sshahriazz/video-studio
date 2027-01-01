@@ -3,7 +3,7 @@ name: bloodshot
 description: Direct, light, render and check real 3D shots and motion graphics for this video with Bloodshot. Use for product shots, glass, liquid, cloth, smoke, physics, 3D type, camera moves, and for any request to change a clip in clips/*.blood.
 ---
 
-# Bloodshot in Video Studio
+# Bloodshot in Inhouse
 
 Bloodshot's own guide is in `.studio/bloodshot/SKILL.md`, with a page per craft in `.studio/bloodshot/references/`. Read `SKILL.md` first, then only the pages your shot needs.
 

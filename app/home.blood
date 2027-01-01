@@ -184,7 +184,7 @@ fn home_make(to: str, root: str, res: str, name: str, from: str, format: str, br
 }
 fn home_fill(root: str, res: str, to: str, name: str, from: str, format: str, facts: Vec<(str, str)>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     if !(try { std.sys.Fs.make_dir_all(to)?; true } catch { _ => false }) { return "The folder ${place_above(to)} cannot be written to." }
-    let p = try { std.json.Value.parse(home_read("$res/template/project.json"))? } catch { _ => return "A file that comes with the app is missing. Install Video Studio again." }
+    let p = try { std.json.Value.parse(home_read("$res/template/project.json"))? } catch { _ => return "A file that comes with the app is missing. Install Inhouse again." }
     if from.starts_with("template:") {
         let id: str = from[9..from.len()].clone()
         let own = temp_folder(id)
@@ -923,7 +923,8 @@ pub fn view_home(a: App, mut v: ui.View<Msg>) {
     let k = a.look.clone()
     v.col("home", ui.Box.fill()) { mut v =>
         v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 8.0, pad: ui.Insets { left: 88.0, right: 20.0, top: 0.0, bottom: 0.0 } }) { mut v =>
-            head(a.look, mut v, "name", "Video Studio")
+            head(a.look, mut v, "name", "Inhouse")
+            small(a.look, mut v, "tag", "Your video team, in-house")
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             push_button(a.look, mut v, "check", "System", .Ghost, act("health.open", ""))
         }

@@ -180,5 +180,5 @@ $$('#keys kbd').forEach(k => { const a = () => { k.classList.add('on'); ks.textC
 /* ---- Copy, and the name at the end ---- */
 $('#copy').onclick = async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText($('#cmd').textContent); b.textContent = 'Copied' } catch { getSelection().selectAllChildren($('#cmd')); b.textContent = 'Press ⌘C' } setTimeout(() => b.textContent = 'Copy', 2200) }
 const C = [['#ffd23f', '#1b1a17'], ['#103c2d', '#9be15d'], ['#d5edf5', '#d1421c'], ['#0d1117', '#ff6b35'], ['#f3f7ee', '#c81d3a'], ['#9be15d', '#103c2d']]
-const wd = $('#word'); wd.innerHTML = [...'Video Studio'].map((l, i) => l === ' ' ? '<b class="gap"></b>' : `<b style="--i:${i};--c:${C[i % 6][0]};--k:${C[i % 6][1]}">${l}</b>`).join('')
+const wd = $('#word'); wd.innerHTML = [...'Inhouse'].map((l, i) => l === ' ' ? '<b class="gap"></b>' : `<b style="--i:${i};--c:${C[i % 6][0]};--k:${C[i % 6][1]}">${l}</b>`).join('')
 new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { wd.classList.add('on'); setTimeout(() => wd.classList.add('set'), 1300); o.disconnect() } }, { threshold: .25 }).observe(wd)

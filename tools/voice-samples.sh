@@ -2,7 +2,7 @@
 # voice-samples.sh APP: records the short samples that the voice menu plays, with the app itself, into files/voices.
 # Needs the voice, and the Expressive voice, installed on this Mac. Run it again when a voice is added to the menu.
 set -eu
-app=${${1:?path of Video Studio.app}:a}; cd "$(dirname "$0")/.."
+app=${${1:?path of Inhouse.app}:a}; cd "$(dirname "$0")/.."
 t=$(mktemp -d); trap 'rm -rf $t' EXIT
 mkdir -p files/voices $t/voice
 typeset -A says=(

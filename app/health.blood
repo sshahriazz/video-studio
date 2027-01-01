@@ -31,7 +31,7 @@ pub fn view_health(a: App, mut v: ui.View<Msg>) {
     view_jobs_over(a, mut v)
     if !a.health.opened { return }
     over(a.look, mut v, "health", 660.0, "System", false, act("health.close", "")) { mut v =>
-        wrapped(a.look, mut v, "intro", "What Video Studio needs on this Mac, what each part is for and how much space it takes.", 618.0, false)
+        wrapped(a.look, mut v, "intro", "What Inhouse needs on this Mac, what each part is for and how much space it takes.", 618.0, false)
         let h = std.num.max<f32>(std.num.min<f32>(a.h - 330.0, 780.0), 200.0)
         if a.health.seen is .Some(c) {
             v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0 }) { mut v =>

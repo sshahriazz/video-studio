@@ -11,7 +11,11 @@ pub struct Places {
     exports: str = "" }
 
 fn places_file() -> str needs { std.sys.Env } { "${data_dir()}/places.json" }
-fn usual_place() -> str needs { std.sys.Env } { "${std.sys.home_dir() ?? "/tmp"}/Movies/Video Studio" }
+/// The app was called Video Studio before 0.8.1. Who has videos in that folder keeps it.
+fn usual_place() -> str needs { std.sys.Fs, std.sys.Env } {
+    let movies = "${std.sys.home_dir() ?? "/tmp"}/Movies"
+    if is_folder("$movies/Video Studio") && !is_folder("$movies/Inhouse") { "$movies/Video Studio" } else { "$movies/Inhouse" }
+}
 fn read_places() -> Places needs { std.sys.Fs, std.sys.Env } {
     let d = Doc {}
     let p = Places {}
@@ -52,8 +56,8 @@ fn can_write(dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
 /// Why a folder cannot be used for keeping things in, or nothing.
 fn place_problem(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
     if !is_there(dir) { return "That folder is not there. If it is on another disk, connect the disk or choose another folder." }
-    if !is_folder(dir) { return "That folder cannot be opened. If macOS asked, allow Video Studio in System Settings, Privacy & Security, Files and Folders." }
-    if !can_write(dir) { return "Video Studio may not save in that folder. Choose another one." }
+    if !is_folder(dir) { return "That folder cannot be opened. If macOS asked, allow Inhouse in System Settings, Privacy & Security, Files and Folders." }
+    if !can_write(dir) { return "Inhouse may not save in that folder. Choose another one." }
     ""
 }
 fn is_video(dir: str) -> bool needs { std.sys.Fs } { is_there("$dir/project.json") }
@@ -144,7 +148,7 @@ fn place_exports(mut a: App, to: str) needs { std.sys.Fs, std.sys.Process } {
 }
 
 test "places: paths are short and say where they are" {
-    assert place_said("/Users/me/Movies/Video Studio", "/Users/me", 40) == "~/Movies/Video Studio"
+    assert place_said("/Users/me/Movies/Inhouse", "/Users/me", 40) == "~/Movies/Inhouse"
     assert place_said("/Volumes/Disk/Work", "/Users/me", 40) == "/Volumes/Disk/Work"
     assert place_said("/Users/me2/Work", "/Users/me", 40) == "/Users/me2/Work"
     let long = place_said("/Volumes/Big Disk/Clients/Corner Coffee/Videos/2027", "/Users/me", 30)

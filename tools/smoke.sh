@@ -2,14 +2,14 @@
 # smoke.sh APP: proves that a packed app works, without opening its window. It makes a small project in a temporary folder,
 # brings in an HDR video, exports H.264 and ProRes, and lets the app check its own files. Needs a Mac with Metal.
 set -eu
-app=${${1:?path of Video Studio.app}:a}
+app=${${1:?path of Inhouse.app}:a}
 run=$app/Contents/MacOS/studio; res=$app/Contents/Resources; ff=$res/bin/ffmpeg
 t=$(mktemp -d); trap 'rm -rf $t' EXIT
-export HOME=$t; dir="$t/Movies/Video Studio/Smoke"; mkdir -p "$dir/assets"
+export HOME=$t; dir="$t/Movies/Inhouse/Smoke"; mkdir -p "$dir/assets"
 
 codesign --verify --deep --strict $app
 plist() { /usr/libexec/PlistBuddy -c "Print $1" $app/Contents/Info.plist }
-print "Video Studio $(plist CFBundleShortVersionString), build $(plist CFBundleVersion), for macOS $(plist LSMinimumSystemVersion) or later"
+print "Inhouse $(plist CFBundleShortVersionString), build $(plist CFBundleVersion), for macOS $(plist LSMinimumSystemVersion) or later"
 if $ff -version | grep -q -- --enable-nonfree; then
   print "ERROR This ffmpeg may not be given to others. Build it with tools/build-ffmpeg.sh."
   [[ -n ${ALLOW_NONFREE:-} ]] || exit 1

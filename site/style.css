@@ -1,4 +1,4 @@
-/* Video Studio's page. Every section is a scene in one of the app's own template palettes. */
+/* Inhouse's page. Every section is a scene in one of the app's own template palettes. */
 @font-face { font-family: "Bricolage"; src: url(fonts/bricolage-latin.woff2) format("woff2"); font-weight: 800; font-display: swap; }
 @font-face { font-family: "DM"; src: url(fonts/dm-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: "DM"; src: url(fonts/dm-latin-ext.woff2) format("woff2"); font-weight: 400 700; font-display: swap; unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
@@ -57,7 +57,7 @@ section { position: relative; padding: clamp(84px, 11vw, 176px) var(--m); }
 .hero .film { position: absolute; inset: 0 -15% 0 0; will-change: transform; }
 .hero .film video, .hero .film img { width: 100%; height: 100%; object-fit: cover; object-position: 62% 50%; }
 .hero .say { position: relative; z-index: 2; padding: 110px var(--m) 90px; max-width: min(820px, 54vw); }
-.hero h1 { font-size: clamp(50px, 7.3vw, 136px); line-height: .88; margin-bottom: 28px; }
+.hero h1 { font-size: clamp(46px, 6.2vw, 124px); line-height: .9; margin-bottom: 28px; }
 .hero h1 span { display: block; overflow: clip; overflow-clip-margin: .12em; white-space: nowrap; }
 .hero h1 b { display: inline-block; font-weight: inherit; }
 .js .hero h1 b { animation: rise 1s var(--out) both; animation-delay: calc(var(--i) * 90ms + .1s); }
@@ -241,13 +241,13 @@ input[type=range]::-moz-range-track { height: 8px; border-radius: 8px; backgroun
   :root { --bar: 34px; }
   .top a:not(.name):not(.keep) { display: none; }
   .hero { align-items: start; min-height: 0; } .hero .film { position: relative; inset: auto; order: 2; height: 62vw; min-height: 240px; margin-top: -34px; } .hero .film video, .hero .film img { object-position: 78% 50%; -webkit-mask-image: linear-gradient(#0000, #000 22%); mask-image: linear-gradient(#0000, #000 22%); }
-  .hero .say { max-width: none; padding: 104px var(--m) 24px; } .hero h1 { font-size: 13.4vw; }
+  .hero .say { max-width: none; padding: 104px var(--m) 24px; } .hero h1 { font-size: 12.9vw; }
   .ed { grid-template-columns: 1fr; } .stage { height: 520px; } .line a { font-size: 0; padding: 0; }
   .tour { grid-template-columns: 1fr; gap: 0; } .cam { order: -1; top: 12px; height: 44svh; z-index: 2; } .steps li { min-height: 52svh; }
   .reels { overflow-x: auto; scroll-snap-type: x mandatory; justify-content: flex-start; margin-inline: calc(var(--m) * -1); padding: 20px var(--m) 50px; perspective: none; } .reel { width: 70vw; flex: none; scroll-snap-align: center; } .js .reel.in, .js .reel.in.on { transform: none; }
   .split, .looks, .ask, .headrow { grid-template-columns: 1fr; } .rail { --cw: 54vw; } .chipset > div { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(var(--m) * -1); padding: 4px var(--m); scrollbar-width: none; } .chipset button { flex: none; } .orbit { aspect-ratio: 4/3.6; } .orbit video { object-position: 72% 50%; } .ask h2 { position: static; }
   .tiles { grid-template-columns: 1fr; grid-auto-rows: auto; } .tile, .w3, .w5, .w6, .w7 { grid-column: auto; grid-row: auto; min-height: 350px; } .tile.wide { grid-column: auto; min-height: 0; } .fits { flex-wrap: wrap; padding-bottom: 18px; } .fits i { flex: none; height: 168px; } .fits b { top: auto; bottom: 8px; left: 8px; padding: 2px 6px; font-size: 12px; } .phone { height: 285px; top: 24px; bottom: auto; right: 24px; } .chips button { padding: 0 12px; font-size: 15px; gap: 8px; }
-  .cmd { grid-template-columns: 1fr; padding: 12px 14px 14px; } .word { flex-wrap: wrap; } .word b { flex: 0 0 calc((100% - 3.5vw) / 6); font-size: 13vw; border-radius: 2.5vw; } .word .gap { flex: 0 0 100%; height: 0; }
+  .cmd { grid-template-columns: 1fr; padding: 12px 14px 14px; } .word { flex-wrap: wrap; } .word b { flex: 0 0 calc((100% - 4.2vw) / 7); font-size: 11.4vw; border-radius: 2.5vw; } .word .gap { flex: 0 0 100%; height: 0; }
 }
 @media (max-width: 480px) { .need { grid-template-columns: 1fr; } .row { flex-wrap: wrap; } }
 @media (prefers-reduced-motion: reduce) {

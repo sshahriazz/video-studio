@@ -1,10 +1,12 @@
-# Video Studio
+# Inhouse
 
 [![Build](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml/badge.svg)](https://github.com/sshahriazz/video-studio/actions/workflows/build.yml)
 
 **[Website and download](https://sshahriazz.github.io/video-studio/)**
 
-A Mac app for making short promo videos from a brief. You write what you want and add your pictures, video and sound. Claude Code, running in the app's own terminal, writes the scenes. You can then change everything by hand.
+**Your video team, in-house.**
+
+Inhouse is a Mac app for small marketing teams, agencies and shop owners who need promo videos every week and have no video editor. You write what you want and add your pictures, video and sound. Claude Code, running in the app's own terminal, writes the scenes. You can then change everything by hand: most AI tools hand you a finished clip, while here every word, picture, colour and sound stays yours to change, on your own Mac.
 
 - **30 templates** for offers, launches, reviews, tips, local businesses, agencies, explainers and loops. Fill in your facts and you have a video. Keep your own designs as templates too.
 - **20 scene layouts**, from big words and price stickers to phones, charts, maps and steps.
@@ -19,6 +21,8 @@ Voice, music, 3D and the finished video are all made on your Mac.
 - **Using the app:** [For users](#for-users)
 - **Every feature and how to use it:** [FEATURES.md](FEATURES.md)
 - **Building and changing the app:** [For developers](#for-developers)
+
+Before 0.8.1 the app was called Video Studio. Your videos, brands and voices stay where they are, and the new app finds them. Delete the old app yourself.
 
 It is an early version, tested on two Macs: an M1 with 8 GB of memory and an M3 Pro with 18 GB.
 
@@ -45,9 +49,9 @@ The app downloads the rest when you ask for it in its **System** window: the voi
 ### Install
 
 1. Download the `.zip` file from [Releases](https://github.com/sshahriazz/video-studio/releases) and open it.
-2. Move **Video Studio** to your **Applications** folder.
+2. Move **Inhouse** to your **Applications** folder.
 3. Open it once. The app is not signed with an Apple developer account, so macOS says it cannot check it. Close that message, and do not move the app to the Trash.
-4. Go to **System Settings**, **Privacy & Security**, scroll down to **Security** and press **Open Anyway** next to Video Studio. macOS may ask for your login password. The button is there for about an hour after you tried to open the app.
+4. Go to **System Settings**, **Privacy & Security**, scroll down to **Security** and press **Open Anyway** next to Inhouse. macOS may ask for your login password. The button is there for about an hour after you tried to open the app.
 
 macOS asks again after each update. Allow only a copy that you downloaded from this page.
 
@@ -56,7 +60,7 @@ macOS asks again after each update. Allow only a copy that you downloaded from t
 This removes the mark macOS puts on downloads, for this app only:
 
 ```sh
-xattr -dr com.apple.quarantine "/Applications/Video Studio.app"
+xattr -dr com.apple.quarantine "/Applications/Inhouse.app"
 ```
 
 If it says **Operation not permitted**, macOS probably does not let your terminal change apps. `sudo` usually does not help. Use **Open Anyway** as above, or go to **System Settings**, **Privacy & Security**, **App Management**, turn on the terminal you use, quit it, open it again and repeat the command.
@@ -68,7 +72,7 @@ If it says **No such file**, the app is not in your Applications folder yet.
 To check that a download is complete and unchanged, compare it with `SHA256SUMS.txt` from the same page:
 
 ```sh
-shasum -a 256 ~/Downloads/Video-Studio-*.zip
+shasum -a 256 ~/Downloads/Inhouse-*.zip
 ```
 
 ### Your first video
@@ -87,7 +91,7 @@ shasum -a 256 ~/Downloads/Video-Studio-*.zip
 
 | Problem | What to do |
 |---|---|
-| "Video Studio" cannot be opened, or is damaged | Follow step 4 of Install |
+| "Inhouse" cannot be opened, or is damaged | Follow step 4 of Install |
 | A part is missing or broken | Press **System**, then **Install** or **Repair** |
 | The picture shows an error | Press **Ask Claude to fix it** |
 | An export is stopped for memory | Choose a smaller size, and close other large apps |
@@ -97,7 +101,7 @@ For anything else, [open an issue](https://github.com/sshahriazz/video-studio/is
 
 ### Remove it
 
-Delete the app. To free the space of the downloaded parts, delete `~/Library/Application Support/studio.video.desktop`. That folder also holds your saved brands, in `brands`, so copy them first if you want to keep them. Your videos are in `~/Movies/Video Studio`, or in the folder you chose, and stay until you delete them.
+Delete the app. To free the space of the downloaded parts, delete `~/Library/Application Support/studio.video.desktop`. That folder also holds your saved brands, in `brands`, so copy them first if you want to keep them. Your videos are in `~/Movies/Inhouse`, or in the folder you chose, and stay until you delete them.
 
 ## For developers
 
@@ -110,6 +114,7 @@ Reading the code is welcome. Copying, changing, building or reusing it needs wri
 | The app, `app/` | The window, the editing and the `./studio` commands, written in [Blood](https://github.com/anomalyco/blood) |
 | The film engine, `engine-src/` | Draws every frame and mixes the sound. It is our source and patches on top of [Bloodshot](https://github.com/anomalyco/bloodshot) |
 | `files/` | What ships inside the app: fonts, templates and their moving pictures, ready looks, the voice and music programs in Python, the guide for Claude Code |
+| `icon/` | The app icon in layers, for the light, dark and tinted looks of macOS. `icon/make.py` draws it and says how to compile it |
 | `files-src/` | The small program that plays sound, in C |
 | `tools/` | The templates, the ffmpeg build, the trial of a packed app, the move to a newer Bloodshot, and the script behind FEATURES.md |
 
@@ -139,11 +144,11 @@ mkdir -p files/bin
 export BLOOD=$(echo "$PWD"/../bloodshot/.toolchain/blood*/bin/blood)
 (cd app && "$BLOOD" pkg fetch)     # the interface library, once
 ./pack.sh
-./tools/smoke.sh "build/Video Studio.app"
-python3 tools/golden.py "build/Video Studio.app"   # compares small videos with the approved ones in tests/golden
+./tools/smoke.sh "build/Inhouse.app"
+python3 tools/golden.py "build/Inhouse.app"   # compares small videos with the approved ones in tests/golden
 ```
 
-The result is `build/Video Studio.app`. An app you build yourself opens without these steps.
+The result is `build/Inhouse.app`. An app you build yourself opens without these steps.
 
 Do not use just any ffmpeg. Many ready-made ones are built with `--enable-nonfree`, and an app with such a copy may not be given to anyone. `smoke.sh` refuses them.
 
@@ -162,7 +167,7 @@ python3 tools/features.py
 
 ```sh
 python3 tools/templates/make.py --examples examples
-"build/Video Studio.app/Contents/MacOS/studio" . template film examples/tips files/previews/tips.mp4
+"build/Inhouse.app/Contents/MacOS/studio" . template film examples/tips files/previews/tips.mp4
 ```
 
 Ready looks are in `files/looks.json`. A new setting of an element goes into `fx` in `files/template/project.schema.json`, so that the window, Claude Code and `./studio set` all know it.
@@ -206,7 +211,7 @@ Builds are signed for no one in particular, which is why users have to press **O
 
 ## Licence
 
-Video Studio is not open source. You may use the app we publish, free of charge, for personal and commercial work, and what you make with it is yours. You may read the code here, but you may not copy, change, build or reuse it without written permission. The full terms are in [LICENSE](LICENSE).
+Inhouse is not open source. You may use the app we publish, free of charge, for personal and commercial work, and what you make with it is yours. You may read the code here, but you may not copy, change, build or reuse it without written permission. The full terms are in [LICENSE](LICENSE).
 
 ### Work by others
 

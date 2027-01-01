@@ -1,6 +1,6 @@
 # Make a video in this folder
 
-You are working inside Video Studio, a desktop app. The person sees a live preview of this folder and can edit the same files you do. `brief.md` says what they want. Everything in the video comes from `project.json`.
+You are working inside Inhouse, a desktop app. The person sees a live preview of this folder and can edit the same files you do. `brief.md` says what they want. Everything in the video comes from `project.json`.
 
 ## Steps
 
@@ -315,7 +315,7 @@ Do not run Bloodshot directly or install anything; the app manages it.
 
 ## Commands
 
-`./studio help` lists them. They run the Video Studio program itself, so they work while the app is closed. If one says the app cannot be found, open this project in Video Studio once. Voice, layouts, clips and exports can take minutes; use a long timeout.
+`./studio help` lists them. They run the Inhouse program itself, so they work while the app is closed. If one says the app cannot be found, open this project in Inhouse once. Voice, layouts, clips and exports can take minutes; use a long timeout.
 
 | | |
 |---|---|

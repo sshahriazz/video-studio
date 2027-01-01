@@ -1,4 +1,4 @@
-/// Video Studio: one film kept open for editing. It reads its content from a file, so words, pictures and places
+/// Inhouse: one film kept open for editing. It reads its content from a file, so words, pictures and places
 /// change without a build. Lines of JSON on stdin, one JSON line back for each:
 ///   {"cmd":"load"}                    read the file again
 ///   {"cmd":"frame","ms":1200}         draw one picture; the line is followed by its `bytes` of 8-bit BGRA

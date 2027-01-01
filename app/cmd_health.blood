@@ -54,8 +54,8 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     let engine = Need { id: "film", name: "Picture and video engine", why: "Draws every frame, mixes the sound and writes the finished file. It comes inside the app.", size: file_len("$res/bin/film") + file_len("$res/bin/ffmpeg") + file_len("$res/bin/player") }
     let enc = ask_tool("$res/bin/ffmpeg", ["-version"], "", [], 20)
     let drawer = ask_tool("$res/bin/film", [], "", [], 20)
-    if !enc.ok || !drawer.text.contains("usage: film") { engine.state = "broken"; engine.note = "It does not start. Download Video Studio again and replace the app." }
-    else if !is_there("$res/bin/player") { engine.state = "broken"; engine.note = "The part that plays sound is missing, so previews are silent. Download Video Studio again and replace the app." }
+    if !enc.ok || !drawer.text.contains("usage: film") { engine.state = "broken"; engine.note = "It does not start. Download Inhouse again and replace the app." }
+    else if !is_there("$res/bin/player") { engine.state = "broken"; engine.note = "The part that plays sound is missing, so previews are silent. Download Inhouse again and replace the app." }
     c.needs_of.push(engine)
 
     let voice = Need { id: "voice", name: "Voice", why: "Speaks your lines on this Mac. Nothing you write is sent to a voice service.", expect: 1500000000, size: disk_size(below(root, ["voice", "python", "models/huggingface", "cache/uv"])) }

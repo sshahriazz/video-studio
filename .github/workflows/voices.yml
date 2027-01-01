@@ -44,7 +44,7 @@ jobs:
           (cd app && "$BLOOD" pkg fetch)
           ./pack.sh
       - name: Record and listen
-        run: python3 tools/golden.py "build/Video Studio.app" --voices --keep "$RUNNER_TEMP/voices"
+        run: python3 tools/golden.py "build/Inhouse.app" --voices --keep "$RUNNER_TEMP/voices"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

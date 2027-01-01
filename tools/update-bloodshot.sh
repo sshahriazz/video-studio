@@ -1,6 +1,6 @@
 #!/bin/zsh
 # update-bloodshot.sh SOURCE [--check]
-# Moves Video Studio to the newest Bloodshot and the Blood compiler it brings. SOURCE is a Bloodshot folder used for nothing
+# Moves Inhouse to the newest Bloodshot and the Blood compiler it brings. SOURCE is a Bloodshot folder used for nothing
 # else: our files in it are replaced. --check only says whether there is something newer (exit code 10 when there is).
 # It changes the version everywhere it is named and the packages of the app, then builds the engine and runs every check.
 # When a step fails the version stays changed, so the cause can be mended: `git checkout -- .` takes it all back.
@@ -44,4 +44,4 @@ $here/../engine-src/apply.sh $src
 $here/../engine-src/build-engine.sh $src $root/files/bin/film
 step "Build a 3D shot with the editor's additions"
 $here/check-3d.sh $src
-print "Video Studio now uses Bloodshot ${new[1,9]}, $(basename ${blood[1]:h:h}). Pack the app, try it, and compare a few exports before you commit."
+print "Inhouse now uses Bloodshot ${new[1,9]}, $(basename ${blood[1]:h:h}). Pack the app, try it, and compare a few exports before you commit."

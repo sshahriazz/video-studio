@@ -1,4 +1,4 @@
-# Builds Video Studio for Macs with Apple silicon.
+# Builds Inhouse for Macs with Apple silicon.
 #   Every push and pull request, unless it only changes the website: checks, tests, builds and tries the app. The app is under Artifacts of the run.
 #   A push to main: also brings FEATURES.md up to date with the source and this build.
 #   A tag such as v0.2.0: also publishes the app under Releases.
@@ -122,24 +122,24 @@ jobs:
       - name: Try the packed app
         env:
           KEEP: ${{ runner.temp }}/smoke
-        run: ./tools/smoke.sh "build/Video Studio.app"
+        run: ./tools/smoke.sh "build/Inhouse.app"
 
       # Small fixed videos, compared with the approved ones in tests/golden. The pictures are under Artifacts, trial-pictures.
       - name: Compare with the approved videos
-        run: python3 tools/golden.py "build/Video Studio.app" --other-mac --keep "$RUNNER_TEMP/smoke"
+        run: python3 tools/golden.py "build/Inhouse.app" --other-mac --keep "$RUNNER_TEMP/smoke"
 
       - name: Make the download
         run: |
           set -euo pipefail
           mkdir -p dist
-          name="Video-Studio-$VERSION-macOS26-arm64"
-          ditto -c -k --keepParent "build/Video Studio.app" "dist/$name.zip"
+          name="Inhouse-$VERSION-macOS26-arm64"
+          ditto -c -k --keepParent "build/Inhouse.app" "dist/$name.zip"
           tar -cf "dist/ffmpeg-sources-$VERSION.tar" -C ffmpeg-sources .
           (cd dist && shasum -a 256 *.zip *.tar > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Video-Studio-${{ env.VERSION }}-build-${{ github.run_number }}
+          name: Inhouse-${{ env.VERSION }}-build-${{ github.run_number }}
           path: dist/
           compression-level: 0
           retention-days: 30
@@ -191,7 +191,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: Video-Studio-*
+          pattern: Inhouse-*
           path: dist
           merge-multiple: true
       - name: Publish
@@ -200,14 +200,14 @@ jobs:
         run: |
           set -euo pipefail
           {
-            echo "For Macs with Apple silicon and **macOS 26 or later**. Download the \`.zip\` file below, open it, and move **Video Studio** to your Applications folder."
+            echo "For Macs with Apple silicon and **macOS 26 or later**. Download the \`.zip\` file below, open it, and move **Inhouse** to your Applications folder."
             echo
             echo "The app is not signed with an Apple developer account, so macOS blocks it the first time. Open it once and close the message. Then go to **System Settings**, **Privacy & Security**, scroll down and press **Open Anyway**."
             echo
             echo "Or open Terminal and run this. If it says \"Operation not permitted\", use **Open Anyway**:"
             echo
             echo '```sh'
-            echo 'xattr -dr com.apple.quarantine "/Applications/Video Studio.app"'
+            echo 'xattr -dr com.apple.quarantine "/Applications/Inhouse.app"'
             echo '```'
             echo
             echo "Requirements and first steps: [README](https://github.com/$GITHUB_REPOSITORY#for-users). Every feature: [FEATURES.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/FEATURES.md)."
@@ -218,4 +218,4 @@ jobs:
             echo
             echo "The app is free to use under [its licence](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/LICENSE). It contains ffmpeg, which is under the GPL. Its source and build script are in \`ffmpeg-sources-${GITHUB_REF_NAME#v}.tar\`."
           } > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Video Studio ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Inhouse ${GITHUB_REF_NAME#v}" --notes-file notes.md

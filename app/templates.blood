@@ -218,7 +218,7 @@ fn import_box(tmp: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process 
     for e in try { std.sys.Fs.list(tmp)? } catch { _ => [] } { if e.kind is .Dir && is_there("$tmp/${e.name}/template.json") { box = "$tmp/${e.name}" } }
     if box.is_empty() { return "!There is no template in that file." }
     let (about, p) = (json_read("$box/template.json"), json_read("$box/project.json"))
-    if fk_num(about, "kind", 1.0) > 1.0 { return "!That file is from a newer Video Studio. Update the app, then open it again." }
+    if fk_num(about, "kind", 1.0) > 1.0 { return "!That file is from a newer Inhouse. Update the app, then open it again." }
     let why = project_problem(p.encode())
     if !why.is_empty() { return "!The template in that file cannot be used. $why" }
     let title = temp_free(home_or(fk_str(about, "title"), "Template"))

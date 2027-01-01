@@ -1,7 +1,7 @@
 #!/bin/zsh
 # apply.sh SOURCE
 # Turns a clean Bloodshot checkout (commit a4ad8321fb685638162e38f2cd6b572f6c2b6d7e, after its own `scripts/bloodshot setup`)
-# into Video Studio's film engine. Running it again only refreshes the files.
+# into Inhouse's film engine. Running it again only refreshes the files.
 set -eu
 here=${0:a:h}; src=${1:?Bloodshot folder}
 [[ -f $src/src/package.blood ]] || { print "ERROR $src is not a Bloodshot folder."; exit 1 }

@@ -1,4 +1,4 @@
-// Video Studio: one emoji as a colour picture. Text is drawn from outlines, which colour emoji do not have, so the
+// Inhouse: one emoji as a colour picture. Text is drawn from outlines, which colour emoji do not have, so the
 // film shows each emoji as an image instead. The PNG is kept in the user's temporary folder and used again.
 // Compiled with: -std=c23 -fobjc-arc -Wall -Wextra -Werror
 

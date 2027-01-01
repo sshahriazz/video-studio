@@ -135,7 +135,7 @@ fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Cloc
 fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let (w, h): (f32, f32) = (1440.0, 900.0)
     if std.sys.Env.var("VS_SIZE") is .Some(z) { let b: Vec<str> = []; for x in z.split("x") { b.push(x.clone()) }; if b.len() == 2 { w = (std.num.parse_f64(b[0]) ?? 1440.0).to_f32(); h = (std.num.parse_f64(b[1]) ?? 900.0).to_f32() } }
-    let sh = ui.Window.open(w, h, "Video Studio", .Light, ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x })
+    let sh = ui.Window.open(w, h, "Inhouse", .Light, ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x })
     if !sh.is_open() { return 2u8 }
     if std.sys.Env.var("VS_GUARD") is .Some(x) { start_guard((std.num.parse_f64(x) ?? 1500000.0).to_u64()) }
     let a = App { w, h, res: g[2].clone(), root: g[3].clone(), pane: ui.terminal.PaneState.new(40, 60, .Dark), places: read_places() }
@@ -261,13 +261,13 @@ fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.open
 ///
 /// `ps` is quick but leaves out what the Mac has compressed, moved to disk or given to the graphics card, so every two
 /// seconds the Mac is asked for the real sum. A preview engine far above its use goes too; the app starts a new one.
-const GUARD: str = "app=$$1; limit=$$2; n=0; real() { footprint --noCategories -f bytes \"$$@\" 2>/dev/null | awk '/phys_footprint:/ { s += $$2 } END { printf \"%d\", s / 1024 }'; }; while kill -0 $$app 2>/dev/null; do used=$$(ps -o rss= -p $$app); n=$$((n + 1)); if [ $$((n % 5)) = 0 ]; then all=$$(real -p $$app); [ \"$${all:-0}\" -gt \"$${used:-0}\" ] && used=$$all; for film in $$(pgrep -P $$app -x film); do all=$$(real -p $$film); [ \"$${all:-0}\" -gt 2500000 ] && kill -9 $$film; done; fi; if [ \"$${used:-0}\" -gt $$limit ]; then kill -9 $$app; osascript -e 'display alert \"Video Studio was closed\" message \"It was using too much memory, so it was closed to protect your Mac. Your saved changes are safe.\"'; exit; fi; sleep 0.4; done"
+const GUARD: str = "app=$$1; limit=$$2; n=0; real() { footprint --noCategories -f bytes \"$$@\" 2>/dev/null | awk '/phys_footprint:/ { s += $$2 } END { printf \"%d\", s / 1024 }'; }; while kill -0 $$app 2>/dev/null; do used=$$(ps -o rss= -p $$app); n=$$((n + 1)); if [ $$((n % 5)) = 0 ]; then all=$$(real -p $$app); [ \"$${all:-0}\" -gt \"$${used:-0}\" ] && used=$$all; for film in $$(pgrep -P $$app -x film); do all=$$(real -p $$film); [ \"$${all:-0}\" -gt 2500000 ] && kill -9 $$film; done; fi; if [ \"$${used:-0}\" -gt $$limit ]; then kill -9 $$app; osascript -e 'display alert \"Inhouse was closed\" message \"It was using too much memory, so it was closed to protect your Mac. Your saved changes are safe.\"'; exit; fi; sleep 0.4; done"
 const MOST_KB: u64 = 1200000
 fn start_guard(most: u64) needs { std.sys.Process } { let _ = home_run("/bin/sh", ["-c", "(/bin/sh -c \"$$0\" guard \"$$1\" \"$$2\") >/dev/null 2>&1 </dev/null &", GUARD, "${std.sys.Process.pid()}", "$most"]) }
 
 fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host, pty.PtySys } {
     let (w, h): (f32, f32) = (1440.0, 900.0)
-    let sh = ui.Window.open(w, h, "Video Studio", .Light, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 1180.0, min_h_pt: 700.0 })
+    let sh = ui.Window.open(w, h, "Inhouse", .Light, ui.SurfaceMode.Standard { unified_toolbar: true, min_w_pt: 1180.0, min_h_pt: 700.0 })
     if !sh.is_open() { return 2u8 }
     start_guard(MOST_KB)
     let cell = ui.terminal.CellMetrics.default_mono()
@@ -338,7 +338,7 @@ pub fn main() -> u8 {
             let res = resources()
             if g.len() > 1 { let rest: Vec<str> = []; for i in 2..g.len() { rest.push(g[i].clone()) }; return command(res, g[0], g[1], rest) }
             let home = std.sys.Env.var("HOME") ?? ""
-            let usual = "$home/Movies/Video Studio"
+            let usual = usual_place()
             let _ = try { std.sys.Fs.make_dir_all(usual)?; true } catch { _ => false }
             // The chosen folder may be on a disk that is not connected now. The choice is kept for when it is.
             let kept = read_places().videos

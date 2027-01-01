@@ -1,4 +1,4 @@
-/// Video Studio's film: a whole video read from one JSON file while it runs. Scenes, words, pictures, places and
+/// Inhouse's film: a whole video read from one JSON file while it runs. Scenes, words, pictures, places and
 /// colours come from the file, so an edit needs no build. A project adds layouts of its own as a `Layout` function.
 ///
 /// A layout never touches the renderer. It writes named elements on a `Pen`; the film then draws them, moves them to

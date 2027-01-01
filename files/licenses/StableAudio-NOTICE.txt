@@ -2,7 +2,7 @@ Powered by Stability AI
 
 This Stability AI Model is licensed under the Stability AI Community License, Copyright © Stability AI Ltd. All Rights Reserved
 
-Video Studio downloads the Stable Audio 3 model when you ask it to, and changes it on your Mac: the numbers of the composer are kept in 8 bits and those of the player in 16 bits, so that they need less memory. The agreement is in StableAudio-LICENSE.md.
+Inhouse downloads the Stable Audio 3 model when you ask it to, and changes it on your Mac: the numbers of the composer are kept in 8 bits and those of the player in 16 bits, so that they need less memory. The agreement is in StableAudio-LICENSE.md.
 
 The part that reads your description is T5Gemma. Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms. They are in Gemma-LICENSE.md.
 

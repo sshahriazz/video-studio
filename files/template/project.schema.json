@@ -1,6 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "title": "A Video Studio project",
+ "title": "An Inhouse project",
  "description": "What ./studio check expects in project.json. Fields that are not here are kept, but nothing uses them.",
  "type": "object",
  "properties": {

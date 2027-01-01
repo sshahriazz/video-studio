@@ -12,7 +12,7 @@ grep -q '^pub fn layouts(' $mine || { print "ERROR scenes.blood needs: pub fn la
 if [[ -z ${VS_BUILD_LOCKED:-} ]]; then VS_BUILD_LOCKED=1 exec /usr/bin/lockf -k $src/.project.lock /bin/zsh $0 "$@"; fi
 # Bloodshot names the compiler it is written for. An older one may still be in the folder.
 pin=$(tr -d "[:space:]" < $src/scripts/BLOOD_SHA); blood=($src/.toolchain/blood*-${pin[1,9]}/bin/blood(N))
-[[ ${#blood} -gt 0 ]] || { print "ERROR The film engine's source is not set up. Open System in Video Studio."; exit 1 }
+[[ ${#blood} -gt 0 ]] || { print "ERROR The film engine's source is not set up. Open System in Inhouse."; exit 1 }
 export XDG_CACHE_HOME=${XDG_CACHE_HOME:-${src:h}/cache}
 out=$dir/.studio/film; mkdir -p $out
 stamp=$out/.stamp; touch $stamp   # An edit made while this runs is newer than the film, so the app builds again.

@@ -84,8 +84,8 @@ jobs:
           set -euo pipefail
           title="A newer Bloodshot is there"
           {
-            if [[ "$WORKED" == true ]]; then echo "The newest Bloodshot works with Video Studio: the app's checks and tests pass, and the film engine and a 3D shot build."
-            else echo "The newest Bloodshot does **not** work with Video Studio yet. The end of the attempt is below."; fi
+            if [[ "$WORKED" == true ]]; then echo "The newest Bloodshot works with Inhouse: the app's checks and tests pass, and the film engine and a 3D shot build."
+            else echo "The newest Bloodshot does **not** work with Inhouse yet. The end of the attempt is below."; fi
             echo
             echo "- [The attempt]($RUN). Its artifact \`update\` holds the change as \`change.patch\`."
             echo "- To do the same on a Mac: \`./tools/update-bloodshot.sh ../bloodshot\`"

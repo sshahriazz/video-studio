@@ -1,4 +1,4 @@
-# Video Studio features
+# Inhouse features
 
 Every feature of the app and how to use it. For installing and requirements, see [README.md](README.md).
 
@@ -54,13 +54,13 @@ Your changes are saved by themselves, shortly after you make them. **Undo** and 
 
 The start screen has two pages: **Your videos**, the last changed first, and [**Templates**](#3-templates).
 
-**Where your videos are:** new videos go in `~/Movies/Video Studio` until you choose another place.
+**Where your videos are:** new videos go in `~/Movies/Inhouse` until you choose another place. Before 0.8.1 the app was called Video Studio. If you have a `~/Movies/Video Studio` folder, the app goes on using it.
 
 - **Change folder** picks any folder on this Mac or on another disk for new videos. The videos you have stay where they are, and stay in the list. **Use the usual folder** goes back.
 - **Open a video** opens one from anywhere, such as a client's folder or a disk. Choose the folder of the video, the one with `project.json` in it. From then on it is in the list too, with the name of the folder it is in.
 - **Off list** takes such a video out of the list. Nothing is deleted.
 - A video on a disk that is not connected is left out of the list until the disk is back. When the folder for new videos is not there, the app says so and uses the usual one meanwhile.
-- macOS may ask whether Video Studio may use your Desktop, Documents, Downloads or another disk. Press Allow. You can change that later in System Settings, Privacy & Security, Files and Folders.
+- macOS may ask whether Inhouse may use your Desktop, Documents, Downloads or another disk. Press Allow. You can change that later in System Settings, Privacy & Security, Files and Folders.
 
 - **New video**: give it a **Name**, pick a **Format**, and choose what to start from. **Create** makes it, **Cancel** closes the window.
   - Formats: 9:16 for Reels, TikTok and Shorts, 4:5 for Instagram and Facebook feed, 1:1 for square posts, 16:9 for YouTube and websites.
@@ -668,7 +668,7 @@ With `--json` the answer is one JSON object, and everything meant for people goe
 
 ## 19. Files of a video
 
-Every video is a folder in `~/Movies/Video Studio`, or wherever you put it. You can copy, move and back it up like any other folder.
+Every video is a folder in `~/Movies/Inhouse` (`~/Movies/Video Studio` if you had the app before 0.8.1), or wherever you put it. You can copy, move and back it up like any other folder.
 
 | File or folder | What it is |
 |---|---|
