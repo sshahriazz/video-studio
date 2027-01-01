@@ -79,9 +79,9 @@ fn char_of(c: u32) -> str { std.text.from_scalar(c) }
 fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .None => {}
-        .Num { path, v } => a.doc.set(path, std.json.Value.from_f64(std.f64.round(v * 1000.0) / 1000.0), a.now)
-        .Text { path, v } => a.doc.set(path, json_text(v), a.now)
-        .Flag { path, on } => a.doc.set(path, std.json.Value.Bool { value: on }, a.now)
+        .Num { path, v } => a.edit(path, std.json.Value.from_f64(std.f64.round(v * 1000.0) / 1000.0))
+        .Text { path, v } => a.edit(path, json_text(v))
+        .Flag { path, on } => a.edit(path, std.json.Value.Bool { value: on })
         .Seek { t } => a.t = t
         .Do { what, arg } => if what == "stage.focus" { cmds.focus(if a.home.opened { home_focus() } else { stage_focus(a) }) } else if !stage_now(mut a, what, arg) { a.todo.push(Msg.Do { what, arg }) }
     }
@@ -97,7 +97,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
         "doc" => match rest {
             "undo" => { if a.doc.undo() { a.say("Undone") } else { a.say("Nothing to undo") }; true }
             "redo" => { if a.doc.redo() { a.say("Redone") } else { a.say("Nothing to redo") }; true }
-            "drop" => { a.doc.drop(arg, a.now); true }
+            "drop" => { a.unset(arg); true }
             _ => false
         }
         "app" => match rest {
@@ -105,10 +105,10 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             "play" => { a.playing = !a.playing; true }
             "tab" => { a.tab = (std.num.parse_f64(arg) ?? 0.0).to_u64(); true }
             // `SCENE` or `SCENE|KEY`
-            "pick" => { let b: Vec<str> = []; for x in arg.split("|") { b.push(x.clone()) }; a.scene = b[0].clone(); a.key = if b.len() > 1 { b[1].clone() } else { "" }; a.tab = if a.key.is_empty() { 1 } else { 2 }; true }
+            "pick" => { let b: Vec<str> = []; for x in arg.split("|") { b.push(x.clone()) }; a.also = []; a.scene = b[0].clone(); a.key = if b.len() > 1 { b[1].clone() } else { "" }; a.tab = if a.key.is_empty() { 1 } else { 2 }; true }
             _ => false
         }
-        "home" => do_home(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg)
+        "home" => do_home(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg)
         "sound" => do_sound(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg)
         _ => false
     }

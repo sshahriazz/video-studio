@@ -570,6 +570,7 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
         small(a.look, mut v, "t", if a.doc.count("scenes") == 0 { "This video has no scenes yet. Write a brief and let Claude make them, or add one in the timeline." } else { "Click a scene in the timeline to change its words, picture and timing." })
         return
     }
+    if a.pick_count() > 1 { view_scenes(a, mut v); return }
     let layout = a.doc.text(a.of_scene("layout"))
     side_box(a, mut v, a.of_scene("say"), "What the voice says", "Leave empty for a scene without a voice.", 2)
     view_line_voice(a, mut v)
@@ -684,7 +685,7 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
         v.row_at("els", l.0, ui.Box { gap: 6.0 }) { mut v =>
             for x in l.0..l.1 {
                 let name = side_name(all[x])
-                let on = all[x] == a.key
+                let on = a.is_picked(a.scene, all[x])
                 let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 13.0, pad: ui.Insets.xy(10.0, 0.0) })
                 v.button_box(all[x], name, .Hug, .Fixed { pt: 26.0 }, st, act("app.pick", "${a.scene}|${all[x]}"))
             }
@@ -705,8 +706,9 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
         ui.kit.button(mut v, "paste", "Paste look", ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.side.look.is_empty() }, a.look.theme, act("side.pastelook", ""))
     }
     if a.key == "captions" { view_captions(a, mut v) }
+    view_picks(a, mut v)
     let words = a.key.starts_with("text.")
-    if words { side_box(a, mut v, a.of_scene("text/${a.key[5..a.key.len()]}"), if a.key == "text.stars" { "How many, up to 5" } else { "Words" }, "", 1) }
+    if words && a.pick_count() < 2 { side_box(a, mut v, a.of_scene("text/${a.key[5..a.key.len()]}"), if a.key == "text.stars" { "How many, up to 5" } else { "Words" }, "", 1) }
     if !full {
         side_section(a, mut v, "place", "Position", true) { mut v =>
             num_row(a, mut v, a.side_place("x"), "Left or right", -60.0, 60.0, 1.0, 0.0, "%")
@@ -1131,17 +1133,17 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
         "fold" => { let next: Vec<str> = []; let was = false; for x in a.side.folds { if x == arg { was = true } else { next.push(x.clone()) } }; if !was { next.push(arg.clone()) }; a.side.folds = next; true }
         "list" => { a.side.list = if a.side.list == arg { "" } else { arg.clone() }; true }
         // `PATH|VALUE`: nothing picked means back to the usual.
-        "choose" => { let v = arg[ps[0].len() + 1..arg.len()].clone(); if v.is_empty() { a.doc.drop(ps[0], a.now) } else { a.doc.set(ps[0], json_text(v), a.now) }; a.side.list = ""; true }
+        "choose" => { let v = arg[ps[0].len() + 1..arg.len()].clone(); if v.is_empty() { a.unset(ps[0]) } else { a.edit(ps[0], json_text(v)) }; a.side.list = ""; true }
         "picker" => { a.side.picker = if a.side.picker == arg { "" } else { arg.clone() }; side_take_colour(mut a, arg); true }
         "hue" => {
             a.side.hue = side_num(ps[1])
             let c = side_hsv(side_hex(a.doc.text(ps[0])) ?? 0xc8391au32)
             let (s, b): (f64, f64) = if c.s < 0.02 || c.v < 0.02 { (0.8, 0.8) } else { (c.s, c.v) }
-            a.doc.set(ps[0], json_text(side_hex_text(side_rgb(a.side.hue, s, b))), a.now)
+            a.edit(ps[0], json_text(side_hex_text(side_rgb(a.side.hue, s, b))))
             true
         }
         "hex" => {
-            if side_hex(ps[1]) is .Some(n) { a.doc.set(ps[0], json_text(side_hex_text(n)), a.now); a.side.draft_path = ""; side_take_colour(mut a, ps[0]) }
+            if side_hex(ps[1]) is .Some(n) { a.edit(ps[0], json_text(side_hex_text(n))); a.side.draft_path = ""; side_take_colour(mut a, ps[0]) }
             else { a.side.draft_path = ps[0].clone(); a.side.draft = ps[1].clone() }
             true
         }
@@ -1193,16 +1195,21 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             a.doc.set_all([(path, json_list(list))], "", a.now)
             true
         }
-        "reset" => { side_before(mut a, false); side_drop_all(mut a.doc, [a.of_key(""), a.side_place("")], a.now); true }
+        "reset" => { side_before(mut a, false); pick_reset(mut a); true }
         "before" => { side_before(mut a, arg == "on"); true }
         "hear" | "take" => { do_voice(mut a, what, arg); true }
         "copylook" => { if a.key.is_empty() { a.say("Pick something in the picture first."); return true }; side_before(mut a, false); a.side.look = side_look_of(a.doc.get(a.of_key(""))); a.side.look_from = side_name(a.key); a.say("Copied the look of ${a.side.look_from}. Pick something else and paste it there."); true }
         "pastelook" => {
             if a.key.is_empty() || a.side.look.is_empty() { a.say(if a.key.is_empty() { "Pick something in the picture first." } else { "Copy the look of something first." }); return true }
             side_before(mut a, false)
-            a.doc.set(a.of_key(""), side_put_look(a.doc.get(a.of_key("")), a.side.look, a.side_looks()), a.now)
-            a.doc.group = ""
-            a.say("${side_name(a.key)} now looks like ${a.side.look_from}")
+            // Each of the picked elements takes what it can have of the look.
+            let all: Vec<(str, std.json.Value)> = []
+            let (was, was_key) = (a.scene.clone(), a.key.clone())
+            let to = a.picks()
+            for x in to { a.scene = x.0.clone(); a.key = x.1.clone(); all.push((a.of_key(""), side_put_look(a.doc.get(a.of_key("")), a.side.look, a.side_looks()))) }
+            a.scene = was; a.key = was_key
+            a.doc.set_all(all, "", a.now)
+            a.say(if to.len() > 1 { "${to.len()} elements now look like ${a.side.look_from}" } else { "${side_name(a.key)} now looks like ${a.side.look_from}" })
             true
         }
         "focus" => { if a.side.edit != arg { a.side.edit = arg.clone(); a.side.caret = a.doc.text(arg).len(); a.side.anchor = a.side.caret; a.side.marked = "" }; true }

@@ -205,7 +205,7 @@ fn line_scene_view(a: App, mut v: ui.View<Msg>, i: u64) {
     let (top, tall) = line_row(a, 1)
     let (x, w, cut) = line_cut(a, s.start, s.end)
     if w < 1.0 { return }
-    let mine = a.scene == s.id && a.line.sel.is_empty()
+    let mine = a.line.sel.is_empty() && (a.scene == s.id || (a.key.is_empty() && a.is_picked(s.id, "")))
     let over = a.line.hover == "scene/${s.id}/$i"
     let lifted = a.line.grab.kind == "scene" && a.line.grab.moved && a.line.grab.id == s.id
     let st = ui.Style { bg: .Some(if mine { k.tint } else if over || k.theme is .Dark { k.field } else { k.panel }), border: .Some(if mine { k.accent } else { k.line }), border_w: if mine { 1.5 } else { 1.0 }, radius: 6.0, clip_children: true, opacity: if lifted { 0.45 } else { 1.0 } }
@@ -359,7 +359,7 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
     let l = a.line
     let some = l.scenes.len() > 0
     v.row("tools", ui.Box { w: .Fill, h: .Fixed { pt: LINE_BAR }, align: .Center, gap: 4.0, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
-        let (what, more) = if l.sel == "music" { ("Music", "") } else if line_at(a, a.scene) is .Some(i) { (line_name(a.scene), "${line_secs(l.scenes[i].end - l.scenes[i].start)} of ${line_secs(l.dur)}") } else { ("", "") }
+        let (what, more) = if l.sel == "music" { ("Music", "") } else if a.key.is_empty() && a.pick_count() > 1 { let all: f64 = 0.0; for s in l.scenes { if a.is_picked(s.id, "") { all += s.end - s.start } }; ("${a.pick_count()} scenes", "${line_secs(all)} of ${line_secs(l.dur)}") } else if line_at(a, a.scene) is .Some(i) { (line_name(a.scene), "${line_secs(l.scenes[i].end - l.scenes[i].start)} of ${line_secs(l.dur)}") } else { ("", "") }
         for x in l.sounds { if l.sel == "${x.scene}/${x.n}" { what = line_leaf(x.file); more = "in ${line_name(x.scene)}" } }
         // The buttons take 300 points. What is left holds the name, and the rest when there is room for both.
         let room = line_width(a).to_f32() + LINE_GUT - 340.0
@@ -393,6 +393,8 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
             v.key(.Right, ui.Mods { shift: true }, act("line.step", "10"))
             v.key(.Up, ui.Mods {}, act("line.go", "before"))
             v.key(.Down, ui.Mods {}, act("line.go", "after"))
+            v.key(.Char { ch: 'a' }, ui.Mods { cmd: true }, act("pick.all", ""))
+            if a.pick_count() > 1 { v.key(.Escape, ui.Mods {}, act("pick.one", "")) }
             v.key(.Delete, ui.Mods {}, act("line.delete", ""))
             v.key(.Backspace, ui.Mods {}, act("line.delete", ""))
         }
@@ -444,7 +446,7 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
             v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
                 let at = "${e.x} ${e.y} ${if e.mods.cmd { "1" } else { "0" }}"
                 match e.kind {
-                    .Down { button, clicks } => if button is .Left { .Send(act("line.down", "$at $clicks")) } else { .Pass }
+                    .Down { button, clicks } => if button is .Left { .Send(act("line.down", "$at $clicks ${if e.mods.shift { "1" } else { "0" }}")) } else { .Pass }
                     .Move => {
                         if !a.line.grab.kind.is_empty() { return .Send(act("line.move", at)) }
                         let h = line_hit(a, e.x.to_f64(), e.y.to_f64()).name()
@@ -506,9 +508,11 @@ fn line_snap(mut a: App, t: f64, free: bool, own: str) -> f64 {
     for x in all { if std.f64.abs(x - t) < near { near = std.f64.abs(x - t); found = x; a.line.snap = x } }
     found
 }
-fn line_pick(mut a: App, id: str) { a.scene = id.clone(); a.key = ""; a.tab = 1; a.line.sel = ""; a.line.picked = "$id|" }
-fn line_down(mut a: App, x: f64, y: f64, clicks: f64) {
+fn line_pick(mut a: App, id: str) { a.also = []; a.scene = id.clone(); a.key = ""; a.tab = 1; a.line.sel = ""; a.line.picked = "$id|" }
+/// `add` picks one more scene, `range` every scene up to this one.
+fn line_down(mut a: App, x: f64, y: f64, clicks: f64, add: bool, range: bool) {
     let h = line_hit(a, x, y)
+    if h.kind == "scene" && (add || range) { a.line.menu = ""; if range { picks_range(mut a, h.id) } else { picks_toggle(mut a, h.id, "") }; return }
     a.line.menu = if h.kind == "joint" && a.line.menu != h.id { h.id.clone() } else { "" }
     a.line.snap = -1.0
     a.doc.group = ""
@@ -518,7 +522,8 @@ fn line_down(mut a: App, x: f64, y: f64, clicks: f64) {
         "ruler" => a.t = std.num.clamp<f64>(line_even(a, t), 0.0, a.line.dur)
         "bar" => g.a = a.line.scroll
         "scene" | "edge" | "head" | "voice" | "clip" => {
-            line_pick(mut a, h.id)
+            // Pressing one of several keeps them all, so that a drag can move them together.
+            if h.kind == "scene" && a.key.is_empty() && a.line.sel.is_empty() && a.pick_count() > 1 && a.is_picked(h.id, "") { let all = a.picks(); all.push((h.id.clone(), "")); picks_set(mut a, all) } else { line_pick(mut a, h.id) }
             let s = a.line.scenes[h.n].clone()
             if h.kind == "edge" {
                 if clicks >= 2.0 { a.doc.drop("scenes/${h.id}/duration", a.now); a.say("${line_name(h.id)} is as long as it needs to be."); return }
@@ -651,18 +656,31 @@ fn line_up(mut a: App) {
     a.doc.group = ""
     if g.kind != "scene" { return }
     if !g.moved {
+        a.also = []
         // A click shows the scene it is on.
         if line_at(a, g.id) is .Some(i) { let s = a.line.scenes[i].clone(); if a.t < s.start || a.t >= s.end { a.t = std.num.clamp<f64>(line_even(a, g.t), s.start, s.end - line_frame(a)) } }
         return
     }
     let all = line_list(a.doc.root)
-    let Some(from) = line_place(all, g.id) else { return }
-    if g.to == from || g.to == from + 1 { return }
-    let out: Vec<std.json.Value> = []
-    for i in 0..all.len() + 1 { if i == g.to { out.push(all[from].clone()) }; if i < all.len() && i != from { out.push(all[i].clone()) } }
+    if line_place(all, g.id) is .None { return }
+    let out = line_moved(all, line_picked(a), g.to)
+    let same = true
+    for i in 0..all.len() { if line_str(all[i], "id") != line_str(out[i], "id") { same = false } }
+    if same { return }
     a.doc.set("scenes", json_list(out), a.now)
     a.doc.group = ""
-    a.say("Moved ${line_name(g.id)}")
+    a.say(if a.pick_count() > 1 { "Moved ${a.pick_count()} scenes" } else { "Moved ${line_name(g.id)}" })
+}
+/// The picked scenes, in the order of the video.
+fn line_picked(a: App) -> Vec<str> { let out: Vec<str> = []; for id in a.doc.scenes() { if id == a.scene || (a.key.is_empty() && a.is_picked(id, "")) { out.push(id.clone()) } }; out }
+/// The scenes with those of `ids` taken out and put back together before the one at `to`.
+fn line_moved(all: Vec<std.json.Value>, ids: Vec<str>, to: u64) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for i in 0..all.len() + 1 {
+        if i == to { for x in all { if side_has(ids, line_str(x, "id")) { out.push(x.clone()) } } }
+        if i < all.len() && !side_has(ids, line_str(all[i], "id")) { out.push(all[i].clone()) }
+    }
+    out
 }
 fn line_scroll(mut a: App, to: f64) {
     let shown = line_width(a) / std.num.max<f64>(a.line.pps, 0.001)
@@ -721,6 +739,26 @@ fn line_duplicate(mut a: App) needs { std.sys.Fs } {
         return
     }
     if a.scene.is_empty() || line_at(a, a.scene) is .None { a.say("Pick a scene to duplicate."); return }
+    let ids = line_picked(a)
+    if ids.len() > 1 {
+        // The copies go after the last of them, in the same order, and are what is picked then.
+        let new: Vec<std.json.Value> = []
+        let now: Vec<(str, str)> = []
+        let taken = a.doc.scenes()
+        for old in ids {
+            let k: u64 = 2
+            while side_has(taken, "$old-$k") { k += 1 }
+            let id = "$old-$k"
+            taken.push(id.clone())
+            for e in ["wav", "json"] { let _ = line_file(mut a, "voice/$old.$e", "voice/$id.$e") }
+            new.push(line_with(a.doc.get("scenes/$old"), "id", .Some(json_text(id))))
+            now.push((id.clone(), ""))
+        }
+        line_insert(mut a, ids[ids.len() - 1], new, false)
+        picks_set(mut a, now)
+        a.say("Duplicated ${ids.len()} scenes")
+        return
+    }
     let old = a.scene.clone()
     let id = line_new_id(a, old)
     // The recording is copied too, so the new scene speaks straight away.
@@ -746,6 +784,24 @@ fn line_delete(mut a: App) {
         return
     }
     let Some(i) = line_at(a, a.scene) else { a.say("Pick a scene or an effect to delete."); return }
+    let ids = line_picked(a)
+    if ids.len() > 1 {
+        // Then the first scene after them is picked, or the last one that is left.
+        let left: Vec<std.json.Value> = []
+        let (next, last, gone): (str, str, bool) = ("", "", false)
+        for s in line_list(a.doc.root) {
+            let id = line_str(s, "id")
+            if side_has(ids, id) { gone = true; continue }
+            if gone && next.is_empty() { next = id.clone() }
+            last = id.clone()
+            left.push(s.clone())
+        }
+        a.doc.set("scenes", json_list(left), a.now)
+        a.doc.group = ""
+        line_pick(mut a, if next.is_empty() { last } else { next })
+        a.say("${ids.len()} scenes deleted. Undo brings them back.")
+        return
+    }
     let name = line_name(a.scene)
     a.doc.drop("scenes/${a.scene}", a.now)
     let n = a.line.scenes.len()
@@ -859,7 +915,7 @@ pub fn do_line(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
     let y = if n.len() > 1 { n[1] } else { 0.0 }
     let free = n.len() > 2 && n[2] > 0.0
     match what {
-        "down" => line_down(mut a, x, y, if n.len() > 3 { n[3] } else { 1.0 })
+        "down" => line_down(mut a, x, y, if n.len() > 3 { n[3] } else { 1.0 }, free, n.len() > 4 && n[4] > 0.0)
         "move" => line_move(mut a, x, free)
         "up" => line_up(mut a)
         "hover" => a.line.hover = arg.clone()

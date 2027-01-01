@@ -1,0 +1,57 @@
+namespace studio
+fn pick_test_app() -> App {
+    let a = App { w: 1440.0, h: 900.0, root: "/r", res: "/s", dir: "/r/A", pane: ui.terminal.PaneState.new(4, 10, .Dark) }
+    let _ = a.doc.take("{\"scenes\":[{\"id\":\"a\",\"text\":{\"title\":\"One\"},\"media\":\"p.jpg\"},{\"id\":\"b\",\"text\":{\"title\":\"Two\"},\"place\":{\"text.title\":{\"x\":5}}},{\"id\":\"c\"},{\"id\":\"d\",\"text\":{\"title\":\"Four\"}}]}", 1)
+    a
+}
+fn pick_test_order(a: App) -> str { std.text.join(a.doc.scenes(), "") }
+test "a change goes to every picked element, a move by as much, and one undo takes all of it back" {
+    let a = pick_test_app()
+    a.scene = "a"; a.key = "text.title"
+    let _ = do_pick(mut a, "every", "")
+    assert a.pick_count() == 3
+    a.now = 5
+    a.edit("scenes/a/fx/text.title/color", json_text("#ff0000"))
+    assert a.doc.text("scenes/b/fx/text.title/color") == "#ff0000" && a.doc.text("scenes/d/fx/text.title/color") == "#ff0000" && !a.doc.has("scenes/c/fx")
+    a.edit("scenes/a/place/text.title/x", std.json.Value.from_f64(10.0))
+    assert a.doc.num("scenes/b/place/text.title/x", 0.0) == 15.0 && a.doc.num("scenes/d/place/text.title/x", 0.0) == 10.0
+    // The words of one are its own.
+    a.edit("scenes/a/text/title", json_text("New"))
+    assert a.doc.text("scenes/b/text/title") == "Two"
+    let _ = a.doc.undo(); let _ = a.doc.undo()
+    assert a.doc.num("scenes/b/place/text.title/x", 0.0) == 5.0 && !a.doc.has("scenes/a/place")
+    let _ = a.doc.undo()
+    assert !a.doc.has("scenes/b/fx") && !a.doc.has("scenes/d/fx")
+}
+test "picking something else in any way lets go of the others" {
+    let a = pick_test_app()
+    a.scene = "a"
+    let _ = do_pick(mut a, "add", "c")
+    assert a.pick_count() == 2 && a.scene == "c" && a.is_picked("a", "")
+    let _ = do_pick(mut a, "add", "a")
+    assert a.pick_count() == 1 && a.scene == "c"
+    let _ = do_pick(mut a, "range", "a")
+    assert a.pick_count() == 3 && a.scene == "c"
+    a.scene = "d"
+    assert a.pick_count() == 1
+    // Scenes and elements do not mix.
+    let _ = do_pick(mut a, "add", "b|text.title")
+    assert a.pick_count() == 1 && a.key == "text.title"
+}
+test "several scenes move, are copied and are deleted together" {
+    provide { std.sys.MemFs } {
+        let a = pick_test_app()
+        a.scene = "b"
+        let _ = do_pick(mut a, "add", "d")
+        assert pick_test_order(App { doc: Doc { root: line_with(a.doc.root, "scenes", .Some(json_list(line_moved(line_list(a.doc.root), line_picked(a), 0)))) }, ..pick_test_app() }) == "bdac"
+        a.line.scenes = [line_test_scene("a", 0.0, 1.0), line_test_scene("b", 1.0, 2.0), line_test_scene("c", 2.0, 3.0), line_test_scene("d", 3.0, 4.0)]
+        line_duplicate(mut a)
+        assert pick_test_order(a) == "abcdb-2d-2" && a.pick_count() == 2 && a.scene == "d-2"
+        let _ = a.doc.undo()
+        a.scene = "b"; a.also = [("a", "")]; a.also_of = "b|"
+        line_delete(mut a)
+        assert pick_test_order(a) == "cd" && a.scene == "c" && a.pick_count() == 1
+        let _ = a.doc.undo()
+        assert pick_test_order(a) == "abcd"
+    }
+}

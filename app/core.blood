@@ -138,6 +138,8 @@ pub struct App {
     dir: str = "", doc: Doc = Doc {}
     /// The scene and the element the person picked; empty when none is. `captions` is an element of every scene.
     scene: str = "", key: str = ""
+    /// What else is picked, as scene and element, and the pick it belongs to. See pick.blood.
+    also: Vec<(str, str)> = [], also_of: str = ""
     /// The left side: 0 brief, 1 scene, 2 element, 3 brand and fonts, 4 sound.
     tab: u64 = 0
     t: f64 = 0.0, playing: bool = false
