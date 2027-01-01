@@ -142,7 +142,7 @@ const hero = $('.film video'); if (calm) { hero.removeAttribute('autoplay'); her
 /* ---- The 3D shot under your finger ---- */
 const orbit = $('#orbit'), ov = $('video', orbit), mo = $('#moment')
 let want = 0, touched = false
-function moment(k) { k = clamp(k, 0, 1); mo.value = k * 1000; fill(mo); $('#secs').textContent = (k * 6).toFixed(1) + ' s'; want = k; seek() }
+function moment(k) { k = clamp(k, 0, 1); mo.value = k * 1000; fill(mo); $('#secs').textContent = (k * 8).toFixed(1) + ' s'; want = k; seek() }
 function seek() { if (ov.readyState < 1 || ov.seeking) return; const t = want * (ov.duration - .05); if (Math.abs(ov.currentTime - t) > .01) ov.currentTime = t }
 ov.addEventListener('seeked', seek); ov.addEventListener('loadedmetadata', seek)
 new IntersectionObserver(es => { if (es[0].isIntersecting) { ov.preload = 'auto'; load(ov) } }, { rootMargin: '600px' }).observe(orbit)
