@@ -177,7 +177,7 @@ pub fn look(dark: bool) -> Look {
 /// A thin layer of ink over the ground. Light on dark shows far more than dark on light, so it gets less there.
 fn Look.wash(k: Look, part: f32) -> ui.Color { k.ink.with_alpha(if k.theme is .Dark { part * 0.3 } else { part }) }
 /// Where the choice is kept.
-fn look_file() -> str needs { std.sys.Env } { "${engines_dir()}/../appearance" }
+fn look_file() -> str needs { std.sys.Env } { "${engines_dir()}/appearance" }
 /// True when the Mac itself is set to dark.
 fn mac_is_dark() -> bool needs { std.sys.Process } { ask_tool("/usr/bin/defaults", ["read", "-g", "AppleInterfaceStyle"], "", [], 3).text.trim() == "Dark" }
 fn App.wear(mut a: App, dark: bool) {
@@ -205,7 +205,7 @@ fn tick_look(mut a: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     a.wear(mac_is_dark())
 }
 pub fn pick_look(mut a: App, to: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let kept = try { std.sys.Fs.write_atomic(look_file(), std.bytes.of_str(to).view_of())?; true } catch { _ => false }
+    let kept = try { std.sys.Fs.make_dir_all(engines_dir())?; std.sys.Fs.write_atomic(look_file(), std.bytes.of_str(to).view_of())?; true } catch { _ => false }
     if !kept { a.warn("The choice could not be saved. It holds until the app closes.") }
     a.look_pick = to.clone()
     a.look_seen = -1
