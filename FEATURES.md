@@ -7,11 +7,11 @@ Each build on GitHub updates this file. The parts between `auto` marks are writt
 ## This build
 
 <!-- auto:build -->
-**Version 0.5.0, build 21** (2027-01-01, commit `0a12d4e`), for macOS 26 or later on Apple silicon.
+**Version 0.6.0, build 27** (2027-01-01, commit `a2ed835`), for macOS 26 or later on Apple silicon.
 
-Changes since v0.5.0:
+Changes since v0.6.0:
 
-- Put Open Anyway first in the install steps, and explain Operation not permitted (0a12d4e)
+- No changes.
 <!-- /auto -->
 
 ## Contents
