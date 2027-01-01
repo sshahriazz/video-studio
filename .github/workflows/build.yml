@@ -70,6 +70,7 @@ jobs:
       - name: Check the source and run the tests
         working-directory: app
         run: |
+          "$BLOOD" pkg fetch
           "$BLOOD" check
           "$BLOOD" test
 

@@ -119,6 +119,7 @@ mkdir -p files/bin
 
 # 4. The app
 export BLOOD=$(echo "$PWD"/../bloodshot/.toolchain/blood*/bin/blood)
+(cd app && "$BLOOD" pkg fetch)     # the interface library, once
 ./pack.sh
 ./tools/smoke.sh "build/Video Studio.app"
 ```
