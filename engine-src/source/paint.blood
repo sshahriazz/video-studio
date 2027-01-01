@@ -237,10 +237,45 @@ fn blend_of(name: str) -> bloodshot.gpu.LayerBlend {
 /// A layer's own blur is in pixels of a frame 1080 high. Every other effect counts the pixels of this frame.
 fn Film.px(f: Film, pt: f32) -> f32 { pt * 1080.0 / f.h }
 
+/// A layer is as large as the frame, so what is larger than that would lose its edges before it is moved. Such a thing is
+/// drawn shifted instead, so that the part that will be seen lies in the layer. Nothing for what fits.
+fn Film.beyond(f: Film, s: SceneFile, e: Element, pose: Pose) -> Option<(Element, Pose)> {
+    let r = e.rect
+    if r.x >= -1.0 && r.y >= -1.0 && r.x + r.w <= f.w + 1.0 && r.y + r.h <= f.h + 1.0 { return .None }
+    // A turned layer would show its own corners. Where the paint has no direction, the shape itself is turned.
+    let paint: str = match s.fx(e.key) { .Some(x) => x.color.clone(), _ => "" }
+    if e.what is What.Mesh { bits, ink } { if pose.r != 0.0 && s.rich(e.key).depth <= 0.0 && (!paint.contains("(") || paint.trim().starts_with("radial")) {
+        let (round, still) = (Pose { r: pose.r }, std.num.max<f32>(pose.s, 0.001))
+        let (dx, dy) = (f.w * 0.5 - (f.w * 0.5 - pose.x) / still, f.h * 0.5 - (f.h * 0.5 - pose.y) / still)
+        let out: Vec<Bit> = []
+        for b in bits {
+            let tiles: Vec<Tile> = []
+            for x in b.tiles { let (p, q, w) = (round.point(x.ax, x.ay), round.point(x.bx, x.by), round.point(x.cx, x.cy)); tiles.push(Tile { ax: p.0 + dx, ay: p.1 + dy, bx: q.0 + dx, by: q.1 + dy, cx: w.0 + dx, cy: w.1 + dy, inner: x.inner }) }
+            out.push(Bit { ink: b.ink, tiles })
+        }
+        let m = round.point(r.x + r.w * 0.5, r.y + r.h * 0.5)
+        return .Some((Element { rect: ui.Rect.new(m.0 + dx - r.w * 0.5, m.1 + dy - r.h * 0.5, r.w, r.h), what: What.Mesh { bits: out, ink }, ..e.clone() }, Pose { x: 0.0 - dx, y: 0.0 - dy }.then(Pose { s: pose.s, x: pose.x, y: pose.y, a: pose.a })))
+    } }
+    // The point of the layer that ends up in the middle of the frame.
+    let (c, d, k) = (std.f32.cos(pose.r), std.f32.sin(pose.r), std.num.max<f32>(pose.s, 0.001))
+    let (mx, my) = (f.w * 0.5 - pose.x, f.h * 0.5 - pose.y)
+    let (dx, dy) = (f.w * 0.5 - (c * mx + d * my) / k, f.h * 0.5 - (c * my - d * mx) / k)
+    if std.f32.abs(dx) + std.f32.abs(dy) < 0.5 { return .None }
+    let what = match e.what {
+        What.Mesh { bits, ink } => { let out: Vec<Bit> = []; for b in bits { out.push(Bit { ink: b.ink, tiles: moved(b.tiles.view_of(), dx, dy) }) }; What.Mesh { bits: out, ink } }
+        What.Picture { full, .. } => { if full { return .None }; e.what.clone() }
+        What.Panel { .. } => e.what.clone()
+        _ => return .None
+    }
+    .Some((Element { rect: ui.Rect.new(r.x + dx, r.y + dy, r.w, r.h), what, ..e.clone() }, Pose { x: 0.0 - dx, y: 0.0 - dy }.then(pose)))
+}
 fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, frame: u64) {
     let e = p.all[i]
     let pose = f.pose(s, p, i, shot)
     if pose.a <= 0.004 || (e.what is What.Mesh { .. } && e.rect.w <= 0.0) { return }
+    if f.beyond(s, e, pose) is .Some(n) { f.painted(s, p, i, n.0, n.1, shot, mut st, v, frame) } else { f.painted(s, p, i, e, pose, shot, mut st, v, frame) }
+}
+fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, shot: Shot, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, frame: u64) {
     let st_of = s.fx(e.key) ?? Style { k: "" }
     let rich = s.rich(e.key)
     let has = if s.styled(e.key) is .Some(i) { s.style[i].rich is .Some(_) } else { false }

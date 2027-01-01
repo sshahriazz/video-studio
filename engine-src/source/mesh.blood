@@ -91,6 +91,20 @@ fn Film.paint_of(f: Film, text: str, other: ui.Color) -> Paint {
 fn Paint.one(p: Paint, other: ui.Color) -> ui.Color {
     match p { Paint.Flat(c) => c, Paint.Bands { stops, .. } => stops[stops.len() / 2].1, Paint.Ball { stops } => stops[0].1, Paint.Corners { c } => c[0], Paint.Dots { back, .. } => back, Paint.Many { c } => c[0], _ => other }
 }
+fn thin_stops(stops: Vec<(f32, ui.Color)>, k: f32) -> Vec<(f32, ui.Color)> { let out: Vec<(f32, ui.Color)> = []; for x in stops { out.push((x.0, faded(x.1, k))) }; out }
+fn thin_all(c: Vec<ui.Color>, k: f32) -> Vec<ui.Color> { let out: Vec<ui.Color> = []; for x in c { out.push(faded(x, k)) }; out }
+/// The same paint with less of it, for something that is fading in or out.
+fn Paint.less(p: Paint, k: f32) -> Paint {
+    match p {
+        Paint.Flat(c) => Paint.Flat(faded(c, k))
+        Paint.Bands { angle, every, stops } => Paint.Bands { angle, every, stops: thin_stops(stops, k) }
+        Paint.Ball { stops } => Paint.Ball { stops: thin_stops(stops, k) }
+        Paint.Corners { c } => Paint.Corners { c: thin_all(c, k) }
+        Paint.Dots { size, back, dot } => Paint.Dots { size, back: faded(back, k), dot: faded(dot, k) }
+        Paint.Many { c } => Paint.Many { c: thin_all(c, k) }
+        _ => p.clone()
+    }
+}
 fn colour_at(stops: Vec<(f32, ui.Color)>, t: f32) -> ui.Color {
     if t <= stops[0].0 { return stops[0].1 }
     for i in 1..stops.len() { let (a, b) = (stops[i - 1], stops[i]); if t <= b.0 { return blend(a.1, b.1, if b.0 > a.0 { (t - a.0) / (b.0 - a.0) } else { 1.0 }) } }

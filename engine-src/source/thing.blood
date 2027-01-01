@@ -268,7 +268,7 @@ fn Film.dress(f: Film, mut st: bloodshot.Stage, all: [Glyphs], r: Rich, inks: [P
     while i > 0 {
         i -= 1
         let paint = f.paint_of(r.lines[i].color, f.ink)
-        if wide > 0.0 { for g in all { let edge = thick(g.tiles.view_of(), wide); if g.alpha < 1.0 { flat(mut st, edge.view_of(), faded(paint.one(f.ink), g.alpha)) } else { lay(mut st, edge.view_of(), paint, grown(b, wide), u) } } }
+        if wide > 0.0 { for g in all { let edge = thick(g.tiles.view_of(), wide); lay(mut st, edge.view_of(), paint.less(g.alpha), grown(b, wide), u) } }
         wide -= r.lines[i].wide.to_f32() * u
     }
     if r.glitch > 0.0 {
@@ -279,7 +279,7 @@ fn Film.dress(f: Film, mut st: bloodshot.Stage, all: [Glyphs], r: Rich, inks: [P
     }
     for g in all {
         let ink = inks[std.num.min<u64>(g.kind.to_u64(), inks.len - 1)]
-        if g.alpha >= 1.0 { lay(mut st, g.tiles.view_of(), ink, b, u) } else { flat(mut st, g.tiles.view_of(), faded(ink.one(f.ink), g.alpha)) }
+        lay(mut st, g.tiles.view_of(), ink.less(g.alpha), b, u)
     }
     if r.shine > 0.0 {
         let p = f.turn(n, 3.2) * 2.6 - 0.6
@@ -322,7 +322,11 @@ fn things(f: Film, s: SceneFile, n: Now, mut p: Pen, behind: bool) {
                 let fit = if g.h > 0.0 { r } else { let c = f.contain(g.file, w, f.h * 4.0); ui.Rect.new((f.w - c.w) * 0.5, (f.h - c.h) * 0.5, c.w, c.h) }
                 p.picture(f, key, g.file, fit, std.num.max<f32>(n.t - g.from.to_f32(), 0.0), Motion {})
                 let e = p.all.len()
-                if e > 0 && p.all[e - 1].key == key { p.all[e - 1].back = false; p.all[e - 1].within = p.within }
+                if e > 0 && p.all[e - 1].key == key {
+                    p.all[e - 1].back = false; p.all[e - 1].within = p.within
+                    // A picture larger than the frame is still a thing that moves, and not the scene's ground, which is cut to the frame.
+                    if p.all[e - 1].what is What.Picture { file, at, ax, ay, cut, .. } { p.all[e - 1].what = What.Picture { file, at, full: false, ax, ay, cut } }
+                }
             }
             "drawing" => p.drawing(f, key, g.file, if g.h > 0.0 { r } else { ui.Rect.new((f.w - w) * 0.5, f.h * 0.5, w, 0.0) }, Motion {})
             "icon" => {
