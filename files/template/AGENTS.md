@@ -56,7 +56,9 @@ The person sees each scene you change before and after, and can put it back. So 
 - `say`: what the voice says. Write numbers the way they are spoken. Leave empty for a silent scene.
 - `duration`: optional seconds. Without it a scene lasts as long as its voice line, or 3 seconds when silent. A scene is never shorter than its voice.
 - `media`: image or video in `assets/`. For video, `mediaStart` skips seconds, and `mediaSound: true` keeps its sound at `mediaVolume` (0 to 1).
-- `voiceFile`: a recording the person supplied, used instead of the generated voice.
+- `voiceFile`: a recording the person supplied, used instead of the generated voice. Put it there with `./studio own-voice SCENE FILE`, which also writes down its words and leaves out the quiet at both ends. `--clean` makes a raw microphone recording clearer.
+- `voiceCuts` and `mediaCuts`: seconds of the recording or the video that are left out. Change them only with [`./studio words`](#recordings-and-talking-videos). `cutZoom`, such as 0.08, shows the video closer after every second cut, so a cut looks like a second camera.
+- `speech` on the whole video: the language spoken in the recordings, such as `de-DE`. Empty is the language of the Mac.
 - `speed` runs the scene's video slower or faster (1 is normal), and `freeze` holds it on one second of the file.
 - `sounds`: optional [effects](#sound-effects), `[{ "file": "sounds/pop-1.wav", "at": 0.5, "volume": 0.7 }]`, timed from the scene start. `from`, `to` cut the file, `fadeIn`, `fadeOut` are seconds.
 - `music`: `volume` (0 to 1.5), `from` skips seconds, `fadeIn`, `fadeOut`, and `duck`, how many dB it drops while the voice speaks. The finished mix is set to `mix/loudness` (-14 LUFS suits social apps). `voiceVolume`, `voiceFadeIn` and `voiceFadeOut` on a scene are for its voice line.
@@ -128,7 +130,20 @@ Preserve fields you do not need to change, including `brief`. The person may edi
 
 `engine: "fast"` takes seconds. `engine: "expressive"` performs English lines with more emotion and takes about a minute per line; use it when the person asks for a more lively voice. Its first use downloads about 3.6 GB; `./studio status` says whether it is ready, so if it is not, tell the person and get on with other work while it runs in the background.
 
-English: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george`. Hindi: `hf_alpha`, `hm_omega`. Spanish: `ef_dora`, `em_alex`. French: `ff_siwis`. Italian: `if_sara`. Portuguese: `pf_dora`. There is no Bangla voice; ask for a recording and use `voiceFile`.
+English: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george`. Hindi: `hf_alpha`, `hm_omega`. Spanish: `ef_dora`, `em_alex`. French: `ff_siwis`. Italian: `if_sara`. Portuguese: `pf_dora`. There is no Bangla voice; ask for a recording and use `./studio own-voice SCENE FILE`.
+
+### Recordings and talking videos
+
+When the person has a video in which someone talks, do not write a voice line for it. What is said is in the recording already, and becomes the captions.
+
+- `./studio talk FILE ...` adds each video as a scene with its own sound, or a sound file as a voice, and writes down what is said. Name files in `assets/` or anywhere else.
+- `./studio words SCENE` prints every word with its number, a sentence on each line, and what is cut in `[[ ]]`. `--json` gives the seconds too.
+- `./studio words SCENE --cut 12-18,25` leaves words out, in picture, sound and captions. `--keep 12-18` puts them back, `--all` puts everything back. Numbers never change, so cut in as many steps as you like.
+- `--fillers` cuts um and uh, `--repeats` what was said twice, `--pauses` shortens pauses over 0.6 seconds. They can be combined. Read the result again: some repeats are meant.
+- A wrong word is corrected with `captions/respell`, such as `{ "in house": "Inhouse" }`, in small letters and without signs. Names are often wrong, so read them all.
+- Wrong language: `./studio words SCENE --lang es-ES`, and set `speech`.
+
+To make a short clip from a long recording: read all the words, choose the one idea that stands alone, open with its strongest sentence, and cut everything else. Cut whole sentences or whole thoughts, never in the middle of one, and keep what the speaker meant. Keep the order, unless the scene is used twice with other cuts. Put a headline over the first seconds, show pictures where the speaker names something, and look at a few joins with `./studio stills 3.2 8.5`.
 
 ### Built-in layouts
 
@@ -322,6 +337,9 @@ Do not run Bloodshot directly or install anything; the app manages it.
 | `./studio status` | the video, its scenes and what is ready on this Mac |
 | `./studio check` | problems to fix before an export. `--quick` only reads `project.json`, in a moment. `--formats 9:16,16:9` and `--versions all` look at those videos too |
 | `./studio voice [SCENE ...]` | record the lines that changed. `voice SCENE --again` makes another take of an Expressive line and keeps the ones before; `voice SCENE --take 1` goes back to one. `./studio status` says which take is used |
+| `./studio talk FILE ...` | add videos in which someone talks, or voice recordings, and write down what is said |
+| `./studio words SCENE` | what is said in the scene's recording. `--cut 12-18,25`, `--keep`, `--fillers`, `--repeats`, `--pauses`, `--all`, `--listen`, `--lang` |
+| `./studio own-voice SCENE FILE` | a recording as the scene's voice. `--clean` for a raw microphone recording, `--remove` for the made voice |
 | `./studio music MOOD` or `"DESCRIPTION"` | compose three takes as long as the video, and use the first. `--takes 1` makes one, `--take 2` uses another, and without words it uses `music/about` |
 | `./studio sound NAME` or `"DESCRIPTION"` | make three takes of a sound effect, and with `--scene SCENE --at SECONDS` put the first in the video. `--seconds 4`, `--takes 1` |
 | `./studio stills [SECONDS ...]` | pictures side by side in `.studio/sheet.jpg`. `--format 16:9` and `--with SCENE` show another format or version |

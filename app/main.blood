@@ -178,6 +178,7 @@ fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
         side_pictures(mut a, mut sh)
         review_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
+        follow_words(a, mut scene)
         if a.dirty { scene.invalidate(); a.dirty = false }
         let kind = scene.step_host_with(a, mut sh, draw)
         if !(kind is .Idle) { let _ = sh.present_offscreen(mut scene, kind, false) }
@@ -304,6 +305,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
         a.side.ask = ""
         a.health.ask = ""
         term.pump(mut a, mut sh)
+        follow_words(a, mut scene)
         if a.dirty { scene.invalidate(); a.dirty = false }
         let kind = scene.step_host_with(a, mut sh, draw)
         if !(kind is .Idle) || sh.has_pending_submit() { let _ = sh.present(mut scene, kind, a.playing) }

@@ -251,6 +251,32 @@ Pick a scene in the timeline and open the **Scene** tab.
 - **Timing:** **Length**, **How it comes in** and how long that **Takes**.
 - **More:** **Dark edges**, **Film grain**, **Captions in this scene**, **Captions in the whole video** and **The video runs round for ever**, which lets the end run into the start without a seam, for a loop.
 
+### Talking videos and your own voice
+
+Film yourself, or anyone who talks, and cut the video by its words. The words are written down on your Mac by Apple's speech recogniser. Nothing is sent anywhere.
+
+**Add a video of someone talking:** press **Add a recording** in the **Brief** tab. Each file becomes a scene that shows the video and plays its sound, and its words become the captions. A sound file becomes a scene with that voice. For a video that is in a scene already, press **Write it down** under **What is said**.
+
+**Use your own voice for a line:** under **What the voice says**, press **Record yourself**.
+
+1. The line is there in large letters to read from. Press **Start recording**. The first time, macOS asks whether Inhouse may use the microphone. If you said no before, **Open System Settings** brings you to the switch.
+2. You get three seconds to take a breath. Then speak, and press **Stop**. The bars show how loud you are, and the window tells you when it is too loud or when nothing is heard.
+3. **Hear it**, **Record again**, or **Use it**. The app takes out rumble and some of the hiss of the room, makes it as loud as the other voices, and leaves out the quiet at both ends.
+
+**Use a recording** takes a sound or video file you have, as it is. **Take out** goes back to the made voice. The recording stays in the files of the video.
+
+**Cut by words:** under **What is said** you see every word. The word being said has the accent colour, and a click on a word goes there.
+
+- Mark words with the mouse and press **Delete** or **Cut these words**. Picture, sound and captions leave them out together, and the scene gets shorter. Click twice to mark a sentence, hold Shift to mark up to a word, and use the arrow keys to walk through the text. **Mark nothing** lets go.
+- What is cut stays there, struck through. Mark it and press **Put back**, or **Put everything back**. The file itself is never changed.
+- **Cut um and uh** takes out the sounds people make while they think. **Cut words said twice** keeps the last of what was started again, as in “and it, and it works”. Look them over: sometimes people mean it.
+- Pauses longer than 0.6 seconds are in the text with their length, such as (1.4 s). Cut one and a short breath stays. **Shorten long pauses** does it for all.
+- When a word was written down wrong, mark it, write it as it should be and press **Correct**. The captions use it everywhere in the video.
+- **Closer after every second cut** makes the picture a little larger after every second cut, so a cut looks like a second camera. It is for videos.
+- **Language spoken** is **The language of this Mac** until you choose another one of 30. Press **Listen again** after you changed it. There is no Bangla. The first time for a language, macOS fetches it from Apple, which takes a moment.
+
+A scene that is split keeps its cuts. A recording can be as long as you like, but the finished video can be 15 minutes at most, so cut a long interview down by its words first. Videos that run slower or faster than normal play without their sound, and so without captions.
+
 With several scenes picked, this tab changes all of them: **How they come in**, how long that takes, and **Captions in these scenes**.
 
 ### Versions
@@ -323,6 +349,7 @@ Click the captions in the picture, or pick them in the **Element** tab. This is 
 | Brand | On a box in the accent colour |
 
 - **Spoken word** is the colour of the word that is being said. **Capital letters** writes everything in capitals.
+- For a [video of someone talking](#talking-videos-and-your-own-voice), the captions are what is heard in it.
 - **Change a word without recording again:** pick the word, and write how it should look, such as `$29` for “twenty-nine dollars”. **Add the next word** takes in the word after it. **As it is said** goes back. It counts everywhere in the video.
 - Position, size, font and colours work as for other elements.
 
@@ -485,7 +512,7 @@ The same composer makes effects. In **Effects**, go to the moment where you want
 
 **Recording the voice:** write what each scene says, then press **Record voice**. Only lines that changed are recorded again. Another voice, way of speaking or speed makes every line count as changed. **Undo** takes that back, and the recordings fit again.
 
-There is no Bangla voice. For Bangla, or to use your own voice, add a recording and ask Claude Code to use it for the scene.
+There is no Bangla voice. For Bangla, or to use your own voice, [record yourself](#talking-videos-and-your-own-voice) in the scene.
 
 ## 12. 3D shots
 
@@ -625,6 +652,11 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
                                     problems to fix before an export; --quick reads only project.json
 ./studio voice [SCENE ...] [--again]  record voice lines that changed
 ./studio voice SCENE --take N       use an earlier take of an Expressive line
+./studio talk FILE ...              add a video in which someone talks, or a voice recording, and write down what is said
+./studio own-voice SCENE FILE [--clean]   a recording as the scene's voice; --remove goes back to the made one
+./studio words SCENE [--listen] [--lang de-DE]   what is said in the scene's recording, each word with its number
+./studio words SCENE [--cut 12-18,25] [--keep 12] [--fillers] [--repeats] [--pauses] [--all]
+                                    cut words out or put them back, cut um and uh, words said twice, shorten pauses
 ./studio music MOOD | \"WORDS\" [--takes N]   compose music as long as the video, three takes by default
 ./studio music --take N             use another take
 ./studio sound NAME | \"WORDS\" [--seconds N] [--takes N] [--scene SCENE --at SECONDS]
@@ -655,7 +687,7 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
                 [--formats 9:16,16:9]   a video in each format, or all
                 [--versions hook,hook-2]  a video with each of these scenes, or all
 ./studio export --continue          go on with an export that was stopped; --forget gives it up
-status, check, voice, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+status, check, voice, words, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
 What project.json may hold is in .studio/project.schema.json.
 ```
 <!-- /auto -->

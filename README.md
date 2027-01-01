@@ -12,6 +12,7 @@ Inhouse is a Mac app for small marketing teams, agencies and shop owners who nee
 - **20 scene layouts**, from big words and price stickers to phones, charts, maps and steps.
 - **Text, shapes, icons, lines, pictures and confetti** on top of every scene, with gradients, patterns, outlines, depth, glow, curved lettering and 17 font families.
 - **18 ready looks**, such as neon, chrome and comic, and your own.
+- **Talking videos cut by their words.** Film yourself, or record your voice in the app. It writes down what you say, and when you delete a word, picture, sound and captions leave it out.
 - **Music and sound effects composed on your Mac** from a mood or your own words, as long as the video, in three takes to choose from.
 - **One video in four formats**, and several openings to try, exported together.
 - **Everything works by hand and with Claude Code**, with the same settings and the same undo.
@@ -116,12 +117,12 @@ Reading the code is welcome. Copying, changing, building or reusing it needs wri
 | The film engine, `engine-src/` | Draws every frame and mixes the sound. It is our source and patches on top of [Bloodshot](https://github.com/anomalyco/bloodshot) |
 | `files/` | What ships inside the app: fonts, templates and their moving pictures, ready looks, the voice and music programs in Python, the guide for Claude Code |
 | `icon/` | The app icon in layers, for the light, dark and tinted looks of macOS. `icon/make.py` draws it and says how to compile it |
-| `files-src/` | The small program that plays sound, in C |
+| `files-src/` | Two small programs: one plays sound, in C, and one writes down speech and records the microphone, in Swift, because Apple's speech recogniser needs it |
 | `tools/` | The templates, the ffmpeg build, the trial of a packed app, the move to a newer Bloodshot, and the script behind FEATURES.md |
 
 A video is a folder, and its `project.json` holds everything. The window, Claude Code and the commands all change that one file. Long work runs as a job: the app starts itself again with a command, so a button and the terminal run the same code. The preview and the export use the same engine, so what you see is what you get.
 
-`app/` has one file for each part of the window: `home` (videos), `templates`, `stage` (picture), `line` (timeline), `side` (left panel), `thing` and `dress` (objects and how they look), `paint` (gradients and patterns), `styles` (ready looks), `layouts`, `versions` (formats and versions), `sound`, `music`, `noise` (sound effects), `look3` (3D editor), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
+`app/` has one file for each part of the window: `home` (videos), `templates`, `stage` (picture), `line` (timeline), `side` (left panel), `thing` and `dress` (objects and how they look), `paint` (gradients and patterns), `styles` (ready looks), `layouts`, `versions` (formats and versions), `sound`, `music`, `noise` (sound effects), `look3` (3D editor), `words` and `cuts` (editing by words), `own` (recording a voice), `update` (new versions), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
 
 ### Build it
 
