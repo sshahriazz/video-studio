@@ -276,6 +276,25 @@
      "additionalProperties": {
       "type": "string"
      }
+    },
+    "in": {
+     "type": "object",
+     "description": "What differs in another format than the video's own",
+     "properties": {
+      "9:16": {
+       "$ref": "#/$defs/in"
+      },
+      "4:5": {
+       "$ref": "#/$defs/in"
+      },
+      "1:1": {
+       "$ref": "#/$defs/in"
+      },
+      "16:9": {
+       "$ref": "#/$defs/in"
+      }
+     },
+     "additionalProperties": false
     }
    },
    "additionalProperties": false
@@ -912,6 +931,29 @@
       "ink"
      ],
      "description": "The scene stands on the accent colour, or on the text colour, in the place of the background"
+    },
+    "instead": {
+     "type": "string",
+     "description": "The id of the scene this one can stand in for, such as another opening. The video itself leaves it out; an export makes one more video with it"
+    },
+    "in": {
+     "type": "object",
+     "description": "What differs in another format than the video's own",
+     "properties": {
+      "9:16": {
+       "$ref": "#/$defs/in"
+      },
+      "4:5": {
+       "$ref": "#/$defs/in"
+      },
+      "1:1": {
+       "$ref": "#/$defs/in"
+      },
+      "16:9": {
+       "$ref": "#/$defs/in"
+      }
+     },
+     "additionalProperties": false
     }
    },
    "additionalProperties": false,
@@ -1541,6 +1583,38 @@
     "id",
     "type"
    ],
+   "additionalProperties": false
+  },
+  "in": {
+   "type": "object",
+   "description": "What is different in one format. null takes a setting out that the scene has",
+   "properties": {
+    "place": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/place"
+     }
+    },
+    "fx": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/fx"
+     }
+    },
+    "move": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/$defs/move"
+     }
+    },
+    "objects": {
+     "type": "object",
+     "description": "Fields of objects that differ, by the object's id",
+     "additionalProperties": {
+      "type": "object"
+     }
+    }
+   },
    "additionalProperties": false
   }
  }

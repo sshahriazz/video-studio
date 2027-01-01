@@ -37,14 +37,14 @@ pub fn layouts_need() -> str needs { std.sys.Fs, std.sys.Env } {
     ""
 }
 /// Puts the app's film engine files into the installed Bloodshot, when this version of the app brings other ones.
-fn lay_source(res: str, src: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn lay_source(res: str, src: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let now = lay_mark(res)
     if home_read("$src/.studio-source") == now { return }
     run_tool("/bin/zsh", ["$res/engine-src/apply.sh", src.clone()], src, tool_env(res, []), .Quiet)?
     let _ = try { std.sys.Fs.write_atomic("$src/.studio-source", std.bytes.of_str(now).view_of())?; true } catch { _ => false }
 }
 /// `./studio layouts`.
-pub fn layouts_command(res: str, dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+pub fn layouts_command(res: str, dir: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     if !is_there("$dir/scenes.blood") { fail Trouble { why: "There is no scenes.blood in this project. AGENTS.md says how to write one, under Custom layouts." } }
     if layouts_code(res, dir).is_empty() { tell("scenes.blood has no layouts of its own yet. The built-in ones need no build."); return }
     if !layouts_due(res, dir) { tell("The layouts are up to date."); return }
@@ -90,7 +90,7 @@ fn lay_number(l: str) -> str {
     l[at..end].clone()
 }
 /// For commands that draw the film: builds the layouts first when they changed.
-pub fn fresh_layouts(res: str, dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } { if layouts_due(res, dir) { layouts_command(res, dir)? } }
+pub fn fresh_layouts(res: str, dir: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } { if layouts_due(res, dir) { layouts_command(res, dir)? } }
 
 /// Builds the layouts when scenes.blood changed and has rested for a moment. A failed build waits for the next change.
 fn tick_layouts(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {

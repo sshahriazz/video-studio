@@ -86,3 +86,22 @@ test "every format with every stand-in" {
     assert c.version() == "16x9-b"
     assert d.in_cut(all[0]).version() == ""
 }
+test "an export asks for each format with each version" {
+    let d = vt()
+    let p = ExportPlan { shapes: ["9:16", "1:1"], withs: ["all"] }
+    let all = try { p.cuts(d)? } catch { _ => [] }
+    assert all.len() == 4
+    assert cut_ending(d, all[0]) == ""
+    assert cut_ending(d, all[3]) == " 1x1 B"
+    // The scene others stand in for is the video as it is.
+    let q = try { ExportPlan { withs: ["hook"] }.cuts(d)? } catch { _ => [] }
+    assert q.len() == 1 && q[0].with.is_empty() && q[0].shape == "9:16"
+    assert try { let _ = ExportPlan { withs: ["end"] }.cuts(d)?; false } catch { _ => true }
+}
+test "a video is drawn in parts that leave no picture out" {
+    assert std.text.join(part_said(336, 30u32), " ") == "0 336"
+    assert std.text.join(part_said(1080, 30u32), " ") == "0 300 600 900 1080"
+    assert std.text.join(part_said(1040, 30u32), " ") == "0 300 600 1040"
+    assert std.text.join(part_said(1, 24u32), " ") == "0 1"
+}
+fn part_said(n: u64, fps: u32) -> Vec<str> { let out: Vec<str> = []; for x in part_starts(n, fps) { out.push("$x") }; out }

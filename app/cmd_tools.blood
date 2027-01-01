@@ -103,11 +103,11 @@ pub fn ask_tool(program: str, args: Vec<str>, cwd: str, env: Vec<str>, seconds: 
     try { let o = std.sys.Process.run_status(cmd)?; Said { ok: ends_well(o.status), text: "${o.stdout}${o.stderr}" } } catch { _ => Said { ok: false, text: "$program could not be started." } }
 }
 /// How the lines of a long run are passed on.
-@derive(Copy, Eq) pub enum Pass { Quiet, Echo, Film }
+@derive(Copy) pub enum Pass { Quiet, Echo, Film { pace: Pace } }
 /// Runs a long program, passing its lines on while it works. Fails with the end of what it said.
-pub fn run_tool(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pass) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Trouble } { run_long(program, args, cwd, env, pass, 14)? }
+pub fn run_tool(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pass) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Trouble } { run_long(program, args, cwd, env, pass, 14)? }
 /// The same, keeping the last `keep` lines for when it fails.
-pub fn run_long(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pass, keep: u64) needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Trouble } {
+pub fn run_long(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pass, keep: u64) needs { std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } fails { Trouble } {
     let cmd = std.sys.command(program)
     cmd.args = args.clone()
     cmd.cwd = cwd.clone()
@@ -130,7 +130,7 @@ pub fn run_long(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pas
             match pass {
                 .Quiet => {}
                 .Echo => tell(s)
-                .Film => film_line(s)
+                .Film { pace } => film_line(s, pace)
             }
             tail.push(s.clone())
             if tail.len() > keep { let _ = try { let _ = tail.remove(0)?; true } catch { _ => false } }
@@ -143,13 +143,12 @@ pub fn run_long(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pas
     fail Trouble { why: if why.is_empty() { "${program.split("/")[program.split("/").len() - 1]} stopped early. Open System to see whether every part of the app works." } else { why } }
 }
 /// `render: frame 55/90 (61%, ~13.6 fps, 4030 ms)` becomes progress with the time left.
-fn film_line(s: str) needs { std.sys.Stdio, std.sys.Env } {
+fn film_line(s: str, pace: Pace) needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     if !s.starts_with("render: frame ") { return }
     let done = std.num.parse_f64(between(s, "frame ", "/")) ?? 0.0
     let all = std.num.parse_f64(between(s, "/", " (")) ?? 0.0
-    let ms = std.num.parse_f64(between(s, "fps, ", " ms")) ?? 0.0
     if all < 1.0 || done < 1.0 { return }
-    tell_part(done / all * 0.94, "Drawing pictures${time_left(ms / 1000.0, done / all)}")
+    pace.tell(done / all)
 }
 fn time_left(spent: f64, part: f64) -> str {
     if part < 0.03 || spent < 1.5 { return "" }

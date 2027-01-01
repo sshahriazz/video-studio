@@ -299,9 +299,11 @@ fn object_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sy
     told_save(res, dir, d, s)?
     tell(match what { "remove" => "Took $id out of $s.", _ => "Changed $id in $s." })
 }
-/// `set SCENE KEY field=value …`: the place and look of any element. An empty value takes the setting out.
+/// `set SCENE KEY field=value … [--format 16:9]`: the place and look of any element, in one format when that is named.
+/// An empty value takes the setting out.
 fn set_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let d = load_doc(dir)?
+    let args = told_cut(args, mut d)?
     let s = told_scene(d, args, 0)?
     if args.len() < 3 { fail Trouble { why: "Write it such as ./studio set $s text.title color=accent x=5", code: "bad_argument" } }
     let key = args[1].clone()
@@ -309,8 +311,8 @@ fn set_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.E
     for x in told_fields(args, 2)? {
         let area = if side_has(["x", "y", "s", "px", "py"], x.0) { "place" } else { "fx" }
         let p = if key == "captions" { "captions/$area/captions/${x.0}" } else { "scenes/$s/$area/$key/${x.0}" }
-        d.root = with(d.root, parts_of(p), 0, if x.1.is_null() { .None } else { .Some(x.1.clone()) })
+        if x.1.is_null() { d.clear(p) } else { d.put(p, x.1) }
     }
     told_save(res, dir, d, s)?
-    tell("Changed $key in $s.")
+    tell("Changed $key in $s${if d.shape.is_empty() { "" } else { ", in ${d.shape} only" }}.")
 }

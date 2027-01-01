@@ -47,7 +47,7 @@ pub fn view_health(a: App, mut v: ui.View<Msg>) {
                 small(a.look, mut v, "t", "Looking at this Mac")
             }
         }
-        choice_of(a.look, mut v, "look", "Appearance", ["Same as this Mac", "Light", "Dark"], ["auto", "light", "dark"], a.look_pick, "", "health.look", "")
+        choice_of(a.look, mut v, "look", "Appearance", ["Same as this Mac", "Light", "Dark"], ["auto", "light", "dark"], a.look_pick, "", "health.look", "", 440.0)
         v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             if a.health.seen is .Some(c) { small(a.look, mut v, "sum", "Installed parts ${gb(c.used)}. Your videos ${gb(c.videos)}. ${gb(c.free)} free.") }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })

@@ -3,14 +3,17 @@
 namespace studio
 
 /// `level` is `problem` for what has to be fixed and `advice` for what is worth a look. `path` is the field in project.json.
-@derive(std.Json, Eq) pub struct Issue { pub code: str, pub level: str, pub scene: str = "", pub key: str = "", pub path: str = "", pub at: f64 = -1.0, pub message: str, pub fix: str = "" }
+@derive(std.Json, Eq) pub struct Issue { pub code: str, pub level: str, pub scene: str = "", pub key: str = "", pub path: str = "", pub at: f64 = -1.0, pub message: str, pub fix: str = ""
+    /// The version it was seen in: its format, and the scene that stands in. Empty for the video itself.
+    pub shape: str = "", pub with: str = "" }
 pub fn Issue.line(x: Issue) -> str { "${if x.level == "advice" { "Advice: " } else { "" }}${x.message}${if x.fix.is_empty() { "" } else { " ${x.fix}" }}" }
 
 // ---------- project.json against its schema
 
 /// Checks a value against a part of `template/project.schema.json`. It knows the words of JSON Schema that the file uses.
 fn schema_look(all: std.json.Value, rule: std.json.Value, v: std.json.Value, path: str, mut out: Vec<Issue>) {
-    if out.len() > 40 { return }
+    // In what is kept for one format, null takes a setting out.
+    if out.len() > 40 || (v.is_null() && path.contains("/in/")) { return }
     let r = fk_str(rule, "$$ref")
     if !r.is_empty() { schema_look(all, fk_sub(fk_sub(all, "$$defs"), r.replace("#/$$defs/", "")), v, path, mut out); return }
     let want = fk_str(rule, "type")
@@ -60,6 +63,8 @@ fn schema_look(all: std.json.Value, rule: std.json.Value, v: std.json.Value, pat
 fn schema_issue(code: str, level: str, path: str, message: str, fix: str) -> Issue {
     let p = path.split("/")
     let scene = if p.len() > 1 && p[0] == "scenes" { p[1].clone() } else { "" }
+    // `scenes/hook/in/16:9/fx/text.title` is about the same element as `scenes/hook/fx/text.title`.
+    if p.len() > 4 && p[2] == "in" { p = ["scenes", scene.clone()]; let all = path.split("/"); for i in 4..all.len() { p.push(all[i].clone()) } }
     let key = if p.len() > 3 && (p[2] == "fx" || p[2] == "place" || p[2] == "move") { p[3].clone() } else if p.len() > 3 && p[2] == "objects" { "objects.${p[3]}" } else if p.len() > 3 && p[2] == "text" { "text.${p[3]}" } else { "" }
     Issue { code: code.clone(), level: level.clone(), scene, key, path: path.clone(), message: message.clone(), fix: fix.clone() }
 }
@@ -104,6 +109,12 @@ pub fn doc_issues(res: str, d: Doc) -> Vec<Issue> needs { std.sys.Fs } {
             for k in known { if k.value == shape { found = true }; names.push(k.value.clone()) }
             if !found { out.push(schema_issue("no_such_shape", "problem", "$path/shape", "$path is a $kind called $shape, which the app does not know.", "Use one of ${std.text.join(names, ", ")}.")) }
         }
+    }
+    let all = d.all_scenes()
+    for x in d.scene_list() {
+        if x.1.is_empty() { continue }
+        if !all.contains(x.1) { out.push(schema_issue("no_such_scene", "problem", "scenes/${x.0}/instead", "${x.0} is there instead of ${x.1}, and there is no scene called that.", "Name a scene of this video, or take `instead` out.")) }
+        else if d.main_of(x.0) == x.0 { out.push(schema_issue("no_such_scene", "problem", "scenes/${x.0}/instead", "${x.0} is there instead of ${x.1}, which stands in for another scene itself.", "Name the scene that the video uses.")) }
     }
     out
 }
@@ -286,12 +297,32 @@ fn checked(data: str) -> Vec<Issue> {
     for x in c.issues { if x.code != "voice_missing" && x.code != "voice_old" && x.code != "template_text" && x.code != "file" { out.push(x.clone()) } }
     out
 }
-/// Lists what would spoil an export. 1 when there is a problem, so a script can tell. `--quick` looks at project.json only.
+/// Lists what would spoil an export, in the formats and versions that are asked for as with `export`. 1 when there is a problem, so a script can tell. `--quick` looks at project.json only.
 fn check_command(res: str, dir: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let d = load_doc(dir)?
     let found: Vec<Issue> = []
     let (long, scenes): (f64, u64) = (0.0, d.scenes().len())
-    if args.contains("--quick") { found = doc_issues(res, d) } else { let (x, f) = all_issues(res, dir, d)?; found = x; long = f.dur }
+    let rest: Vec<str> = []
+    for a in args { if a != "--quick" { rest.push(a.clone()) } }
+    let cuts = read_plan(rest)?.cuts(d)?
+    if args.contains("--quick") { found = doc_issues(res, d) } else {
+        let seen: Vec<Issue> = []
+        for c in cuts {
+            let (all, f) = all_issues(res, dir, d.in_cut(c))?
+            if long == 0.0 { long = f.dur }
+            for x in all {
+                if seen.contains(x) { continue }
+                seen.push(x.clone())
+                let y = x.clone()
+                if cuts.len() > 1 && cuts[0] != c { y.shape = c.shape.clone(); y.with = c.with.clone(); 
+                    // The message names its scene already.
+                    let (own, known) = (c.shape == own_shape(d), c.with.is_empty() || x.scene == c.with)
+                    if !own || !known { y.message = "In ${if own { way_name(c.with) } else if known { c.shape.clone() } else { cut_name(d, c) }}: ${x.message}" }
+                }
+                found.push(y)
+            }
+        }
+    }
     let bad: u64 = 0
     for x in found { if x.level == "problem" { bad += 1 } }
     if as_json() { tell_json(std.json.encode(Checked { ok: bad == 0, problems: bad, issues: found.clone() })); return if bad > 0 { 1u8 } else { 0u8 } }

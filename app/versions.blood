@@ -31,10 +31,12 @@ pub fn cuts_of(shapes: Vec<str>, withs: Vec<str>) -> Vec<Cut> {
     for s in shapes { for w in withs { out.push(Cut { shape: s.clone(), with: w.clone() }) } }
     out
 }
+/// `hook-2` as a person says it.
+pub fn way_name(id: str) -> str { side_title(id.replace("-", " ")) }
 /// `16:9, Hook 2`
 pub fn cut_name(d: Doc, c: Cut) -> str {
     let shape = if c.shape.is_empty() { own_shape(d) } else { c.shape.clone() }
-    if c.with.is_empty() { shape } else { "$shape, ${side_title(c.with)}" }
+    if c.with.is_empty() { shape } else { "$shape, ${way_name(c.with)}" }
 }
 /// Takes `--format 16:9` and `--with SCENE` out of a command's words, and puts that version on show.
 pub fn told_cut(args: Vec<str>, mut d: Doc) -> Vec<str> fails { Trouble } {

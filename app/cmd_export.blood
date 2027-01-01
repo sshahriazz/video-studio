@@ -12,6 +12,8 @@ pub struct ExportPlan {
     /// A folder to save in, instead of the one the video uses.
     to: str = ""
     name: str = ""
+    /// The formats, and the scenes that stand in for others; `all` for every one. Nothing means the video as it is.
+    shapes: Vec<str> = [], withs: Vec<str> = []
 }
 pub fn size_name(short: u32) -> str { if short == 2160u32 { "4K" } else { "${short}p" } }
 fn read_plan(args: Vec<str>) -> ExportPlan fails { Trouble } {
@@ -23,20 +25,39 @@ fn read_plan(args: Vec<str>) -> ExportPlan fails { Trouble } {
         let two = true
         if a == "--size" { p.short = match next { "720" | "720p" => 720u32, "1080" | "1080p" => 1080u32, "1440" | "1440p" => 1440u32, "2160" | "4k" | "4K" => 2160u32, _ => fail Trouble { why: "Sizes are 720, 1080, 1440 and 4k." } } }
         else if a == "--fps" { p.fps = match next { "24" => 24u32, "25" => 25u32, "30" => 30u32, "60" => 60u32, _ => fail Trouble { why: "Frame rates are 24, 25, 30 and 60." } } }
-        else if a == "--codec" { p.codec = match next { "h264" | "hevc" | "prores" => next.clone(), _ => fail Trouble { why: "Formats are h264, hevc and prores." } } }
+        else if a == "--codec" { p.codec = match next { "h264" | "hevc" | "prores" => next.clone(), _ => fail Trouble { why: "Codecs are h264, hevc and prores." } } }
         else if a == "--quality" { p.quality = match next { "small" | "high" | "best" => next.clone(), _ => fail Trouble { why: "Qualities are small, high and best." } } }
         else if a == "--name" { p.name = next.clone() }
+        else if a == "--formats" || a == "--format" {
+            for x in next.split(",") { let t = x.trim().replace("x", ":"); if t != "all" && !SHAPES.to_vec().contains(t) { fail Trouble { why: "Formats are 9:16, 4:5, 1:1 and 16:9, or all.", code: "bad_argument" } }; p.shapes.push(t) }
+        }
+        else if a == "--versions" || a == "--with" { for x in next.split(",") { if !x.trim().is_empty() { p.withs.push(x.trim()) } } }
         else if a == "--to" { if next.is_empty() { fail Trouble { why: "Name a folder after --to.", code: "bad_argument" } }; p.to = next.clone() }
         else {
             two = false
             if a == "--4k" { p.short = 2160u32 } else if a == "--prores" { p.codec = "prores" } else if a == "--hevc" { p.codec = "hevc" } else if a == "--blur" { p.blur = true }
-            else { fail Trouble { why: "Unknown option $a. Use --size, --fps, --codec, --quality, --name, --to or --blur." } }
+            else { fail Trouble { why: "Unknown option $a. Use --formats, --versions, --size, --fps, --codec, --quality, --name, --to or --blur." } }
         }
         i += if two { 2 } else { 1 }
     }
     if p.blur && p.codec == "prores" { fail Trouble { why: "Motion blur is not available for ProRes. Choose H.264 or HEVC, or leave it off." } }
     p
 }
+/// The videos that a plan asks for: each format with each version.
+pub fn ExportPlan.cuts(p: ExportPlan, d: Doc) -> Vec<Cut> fails { Trouble } {
+    let (shapes, withs): (Vec<str>, Vec<str>) = ([], [])
+    for s in p.shapes { if s == "all" { shapes = []; for x in SHAPES { shapes.push(x.clone()) }; break }; if !shapes.contains(s) { shapes.push(s.clone()) } }
+    if shapes.is_empty() { shapes.push(own_shape(d)) }
+    for w in p.withs {
+        // The scene that others stand in for is the video as it is.
+        let more: Vec<str> = if w == "all" { let all: Vec<str> = [""]; for x in d.stand_ins() { all.push(x.clone()) }; all } else if d.scenes().contains(w) && d.versions_of(w).len() > 1 { [""] } else { told_stand_in(d, w)?; [w.clone()] }
+        for x in more { if !withs.contains(x) { withs.push(x.clone()) } }
+    }
+    if withs.is_empty() { withs.push("") }
+    cuts_of(shapes, withs)
+}
+/// What a video adds to the name, such as ` 16x9 Hook 2`. The video as it is adds nothing.
+pub fn cut_ending(d: Doc, c: Cut) -> str { "${if c.shape == own_shape(d) || c.shape.is_empty() { "" } else { " ${c.shape.replace(":", "x")}" }}${if c.with.is_empty() { "" } else { " ${way_name(c.with)}" }}" }
 /// About how many bytes a file of this kind takes, going by real exports.
 pub fn export_bytes(p: ExportPlan, w: u32, h: u32, fps: u32, dur: f64) -> u64 {
     let k = p.short.to_f64() / 1080.0
@@ -55,9 +76,10 @@ pub fn clean_name(s: str) -> str { let t = s.replace("/", "-").replace(":", "-")
 /// A file in a project, or anywhere when it is a whole path.
 pub fn file_at(dir: str, file: str) -> str { if file.starts_with("/") { file.clone() } else { "$dir/$file" } }
 /// `INTO/NAME 4K.mp4`, with a number when that is taken. A finished video is never written over.
-pub fn free_name(dir: str, into: str, name: str, p: ExportPlan) -> str needs { std.sys.Fs } {
+pub fn free_name(dir: str, into: str, name: str, more: str, p: ExportPlan) -> str needs { std.sys.Fs } {
     let base = clean_name(if p.name.is_empty() { name } else { p.name })
     if base.is_empty() { base = "Video" }
+    base.push(more)
     if p.name.is_empty() && p.short != 1080u32 { base.push(" ${size_name(p.short)}") }
     let end = if p.codec == "prores" { "mov" } else { "mp4" }
     let out = "$into/$base.$end"
@@ -88,9 +110,11 @@ fn film_of(res: str, dir: str, d: Doc) -> FilmState needs { ui.WindowHost, std.s
 }
 fn scene_at(f: FilmState, t: f64) -> str { for s in f.spans { if t < s.end { return s.id.clone() } }; if f.spans.is_empty() { "" } else { f.spans[f.spans.len() - 1].id.clone() } }
 
-/// `stills [SECONDS …]`: one picture per scene or per time, side by side in `.studio/sheet.jpg`.
+/// `stills [SECONDS …] [--format 16:9] [--with SCENE]`: one picture per scene or per time, side by side in `.studio/sheet.jpg`.
 pub fn stills_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
-    let f = film_of(res, dir, load_doc(dir)?)?
+    let d = load_doc(dir)?
+    let args = told_cut(args, mut d)?
+    let f = film_of(res, dir, d)?
     let at: Vec<f64> = []
     for a in args { for x in a.split(",") { if !x.trim().is_empty() {
         let Some(t) = (try { .Some(std.num.parse_f64(x.trim())?) } catch { _ => .None }) else { fail Trouble { why: "$x is not a time in seconds." } }
@@ -130,19 +154,35 @@ pub fn stills_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
     for i in 0..at.len() { tell("  ${i + 1}. ${scene_at(f, at[i])} at ${fixed(at[i], 2)} s") }
 }
 
-/// `export [--size 1080] [--fps 30] [--codec h264] [--quality high] [--name NAME] [--to FOLDER] [--blur]`
-pub fn export_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+/// What a folder needs to have free: all the videos, and the largest of them once more, in parts.
+pub fn export_room(all: u64, largest: u64) -> u64 { all + largest + largest / 4 + 300000000 }
+/// `export [--formats 9:16,16:9|all] [--versions SCENE,…|all] [--size 1080] [--fps 30] [--codec h264] [--quality high]
+/// [--name NAME] [--to FOLDER] [--blur]`, or `export --continue` after a stop, or `export --forget`.
+pub fn export_command(res: str, dir: str, said: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let old = unfinished(dir)
+    if said.contains("--forget") { forget_export(dir); tell("What a stopped export kept is gone."); return }
+    let go_on = said.contains("--continue")
+    if go_on && said.len() > 1 { fail Trouble { why: "--continue goes on as the export was started, so it takes nothing else.", code: "bad_argument" } }
+    let args = if !go_on { said.clone() } else if old is .Some(l) { l.args.clone() } else { fail Trouble { why: "No export was stopped here.", code: "nothing_to_continue" } }
     let p = read_plan(args)?
     let d = load_doc(dir)?
     let left = unfilled(res, d)
     if !left.is_empty() { fail Trouble { why: "The template's text is not finished. ${std.text.join(left, "; ")}.", code: "template_text", scene: left[0].split(":")[0].clone(), fix: "Replace the words in [ ]." } }
     tell_part(0.0, "Putting the film together")
-    let f = film_of(res, dir, d)?
-    if !f.missing.is_empty() { fail Trouble { why: "Not ready to export. ${std.text.join(f.missing, "; ")}.", code: "file", fix: "Run ./studio check --json for each of them." } }
-    for s in d.scenes() { match voice_state(dir, d, s) { "missing" => tell("Note: the voice line of $s is not recorded, so it is silent."), "stale" => tell("Note: the words of $s changed since they were recorded."), _ => {} } }
+    let cuts = p.cuts(d)?
+    // Everything is looked at before the long work starts, for all the videos.
+    let (films, missing): (Vec<ExportFilm>, Vec<str>) = ([], [])
+    let (spoken, heard): (Vec<str>, bool) = ([], !d.text("music/file").is_empty())
+    let _ = try { std.sys.Fs.make_dir_all("$dir/exports")?; std.sys.Fs.make_dir_all(parts_home(dir))?; true } catch { _ => false }
+    for c in cuts { films.push(export_film(res, dir, d.in_cut(c), c, p)?) }
+    for x in films {
+        for m in x.film.missing { if !missing.contains(m) { missing.push(m.clone()) } }
+        for s in x.film.spans { if !spoken.contains(s.id) { spoken.push(s.id.clone()) }; if !s.voice_file.is_empty() { heard = true } }
+    }
+    if !missing.is_empty() { fail Trouble { why: "Not ready to export. ${std.text.join(missing, "; ")}.", code: "file", fix: "Run ./studio check --json for each of them." } }
+    for s in spoken { match voice_state(dir, d, s) { "missing" => tell("Note: the voice line of $s is not recorded, so it is silent."), "stale" => tell("Note: the words of $s changed since they were recorded."), _ => {} } }
     let rough = l3_drafts(dir, d)
     if !rough.is_empty() { tell("Note: ${draft_words(rough)}") }
-    let fps = if p.fps == 0u32 { std.num.max<u32>(f.fps, 1u32) } else { p.fps }
     // Known before the long work starts: a disk may have been taken out since the folder was chosen.
     let into = if p.to == "exports" { "exports" } else if !p.to.is_empty() { file_at(dir, p.to) } else if exports_place(dir).is_empty() { "exports" } else { exports_place(dir) }
     let away = into != "exports"
@@ -150,42 +190,87 @@ pub fn export_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
         let why = place_problem(into)
         if !why.is_empty() { fail Trouble { why: "$into: $why", code: "export_folder", fix: "Choose a folder that is there, or --to exports for the video's own." } }
     }
-    let need = export_bytes(p, f.w, f.h, fps, f.dur)
+    let list = ExportList { args: args.clone() }
+    let keys: Vec<str> = []
+    let (need, largest, long): (u64, u64, f64) = (0, 0, 0.0)
+    for x in films {
+        let one = ExportItem { shape: x.cut.shape.clone(), with: x.cut.with.clone() }
+        // A video that is done stays done while nothing in it changed.
+        if go_on { if old is .Some(l) { for o in l.items { if o.key == x.key && !o.file.is_empty() && is_there(file_at(dir, o.file)) { one = o.clone() } } } }
+        if one.file.is_empty() { need += x.bytes; largest = std.num.max<u64>(largest, x.bytes); long += x.film.dur; keys.push(x.key.clone()) }
+        list.items.push(one)
+    }
     let have = free_space(dir)
-    if have > 0 && have < need + need / 2 + 300000000 { fail Trouble { why: "This export needs about ${gb(need)} and only ${gb(have)} is free. Free some space or choose a smaller size.", code: "disk_full" } }
+    let room = export_room(if away { 0 } else { need }, largest)
+    if have > 0 && have < room { fail Trouble { why: "This export needs about ${gb(room)} free and there is ${gb(have)}. Free some space or choose a smaller size.", code: "disk_full" } }
     if away { let there = free_space(into); if there > 0 && there < need + need / 4 + 50000000 { fail Trouble { why: "This export needs about ${gb(need)} and only ${gb(there)} is free in $into. Choose another folder or a smaller size.", code: "disk_full" } } }
-    let sound = film_has_sound(f.path)
-    let heard = !d.text("music/file").is_empty()
-    for x in f.spans { if !x.voice_file.is_empty() { heard = true } }
+    let sound = false
+    for x in films { if x.sound { sound = true } }
     if heard && !sound { tell("Note: this video has a voice or music, but everything is silent. Look at the Sound tab.") }
-    let _ = try { std.sys.Fs.make_dir_all("$dir/exports")?; std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }
-    let _ = clear_halves(dir)
-    let base = "$dir/.studio/export-${std.sys.Process.pid()}"
-    let tmp = "$base${match p.codec { "prores" => ".mov", "hevc" => ".hevc.mp4", _ => ".mp4" }}"
-    let made: Option<Trouble> = try {
-        if p.codec == "prores" { draw_prores(res, dir, f, p, fps, sound, base, tmp)? } else {
-            let a: Vec<str> = [f.path.clone(), "--short", "${p.short}", "--render", tmp.clone(), "--no-verify", "--fps", "$fps", "--crf", match p.quality { "best" => "12", "small" => "24", _ => "17" }]
-            if !p.blur { a.push("--shutter-samples"); a.push("1") }
-            if !sound { a.push("--no-audio") }
-            tell_part(0.01, "Drawing pictures")
-            run_tool(job_engine(res, dir), a, dir, tool_env(res, []), .Film)?
-        }
-        tell_part(0.95, "Checking the finished video")
-        check_export(res, tmp, f, p, fps, sound)?
-        .None
-    } catch { e => .Some(e) }
-    if made is .Some(e) { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }; fail e }
-    let out = free_name(dir, into, d.text("name"), p)
+    forget_others(dir, keys)
+    keep_list(dir, list)
+    let pace = Pace { since: std.sys.Clock.now(), n: list.done(), of: films.len() }
+    // What is there already is not work, so the time left does not count it.
+    let there: f64 = 0.0
+    for i in 0..films.len() { if list.items[i].file.is_empty() { there += drawn_before(dir, films[i], p) } }
+    pace.began_at = there / std.num.max<f64>(long, 0.001)
+    for i in 0..films.len() {
+        if !list.items[i].file.is_empty() { continue }
+        let x = films[i]
+        pace.n += 1
+        pace.share = x.film.dur / std.num.max<f64>(long, 0.001)
+        if films.len() > 1 { tell("${cut_name(d, x.cut)}") }
+        pace.tell(0.0)
+        let out = one_video(res, dir, d, x, p, into, pace)?
+        pace.at += pace.share
+        list.items[i].key = x.key.clone(); list.items[i].file = out.clone(); list.items[i].bytes = file_len(file_at(dir, out)); list.items[i].seconds = x.film.dur
+        keep_list(dir, list)
+        tell_file(out)
+        if films.len() > 1 { tell("Saved $out, ${gb(list.items[i].bytes)}") }
+    }
+    forget_export(dir)
+    let first = list.items[0].clone()
+    tell_part(1.0, if films.len() == 1 { "Saved ${first.file}, ${gb(first.bytes)}" } else { "Saved ${films.len()} videos in ${if away { into } else { "exports" }}" })
+    if as_json() { tell_json("{\"ok\":true,\"file\":${std.json.encode(first.file)},\"bytes\":${first.bytes},\"seconds\":${fixed(first.seconds, 3)},\"videos\":${std.json.encode(list.items)}}") }
+}
+/// Puts one version together and finds out what it takes.
+fn export_film(res: str, dir: str, d: Doc, c: Cut, p: ExportPlan) -> ExportFilm needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    if d.scenes().is_empty() { fail Trouble { why: "Add at least one scene first.", code: "no_scenes" } }
+    let f = make_film_at(res, dir, d, "$dir/.studio/film-export.json")
+    if !f.error.is_empty() { fail Trouble { why: f.error.clone() } }
+    if f.path.is_empty() || f.dur <= 0.0 { fail Trouble { why: "The film could not be put together." } }
+    let fps = if p.fps == 0u32 { std.num.max<u32>(f.fps, 1u32) } else { p.fps }
+    let key = export_key(job_engine(res, dir), f.path, p, fps)
+    let own = "${parts_home(dir)}/$key/film.json"
+    try { std.sys.Fs.make_dir_all("${parts_home(dir)}/$key")?; std.sys.Fs.rename(f.path, own)? } catch { _ => fail Trouble { why: "The film could not be put together. Check that the disk has room." } }
+    f.path = own.clone()
+    ExportFilm { cut: c.clone(), key, fps, bytes: export_bytes(p, f.w, f.h, fps, f.dur), sound: film_has_sound(own), film: move f }
+}
+/// How many seconds of a video a stopped export has drawn already.
+fn drawn_before(dir: str, x: ExportFilm, p: ExportPlan) -> f64 needs { std.sys.Fs } {
+    let starts = part_starts(std.num.max<u64>((x.film.dur * x.fps.to_f64() + 0.5).to_u64(), 1), x.fps)
+    let n: u64 = 0
+    for i in 0..starts.len() - 1 { if file_len("${parts_home(dir)}/${x.key}/part-$i.${part_ending(p)}") > 0 { n += starts[i + 1] - starts[i] } }
+    n.to_f64() / x.fps.to_f64()
+}
+/// Draws a video, reads it back and puts it in its folder. Returns its name.
+fn one_video(res: str, dir: str, d: Doc, x: ExportFilm, p: ExportPlan, into: str, pace: Pace) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let home = "${parts_home(dir)}/${x.key}"
+    let tmp = draw_video(res, dir, x, p, pace)?
+    let bad: Option<Trouble> = try { check_export(res, tmp, x.film, p, x.fps, x.sound)?; .None } catch { e => .Some(e) }
+    // A part that cannot be read must not spoil the next try as well.
+    if bad is .Some(e) { let _ = try { std.sys.Fs.remove_tree(home)?; true } catch { _ => false }; fail e }
+    let more = cut_ending(d, x.cut)
+    let out = free_name(dir, into, d.text("name"), more, p)
     if !put_there(tmp, file_at(dir, out)) {
         // An hour of drawing is not thrown away because a disk was taken out.
-        let own = free_name(dir, "exports", d.text("name"), p)
-        if !away || !put_there(tmp, "$dir/$own") { fail Trouble { why: "The finished video could not be moved to ${if away { into } else { "the exports folder" }}." } }
+        let own = free_name(dir, "exports", d.text("name"), more, p)
+        if into == "exports" || !put_there(tmp, "$dir/$own") { fail Trouble { why: "The finished video could not be moved to ${if into == "exports" { "the exports folder" } else { into }}." } }
         tell("Note: $into could not be written to, so the video is in its own exports folder.")
         out = own
     }
-    tell_part(1.0, "Saved $out, ${gb(file_len(file_at(dir, out)))}")
-    tell_file(out)
-    if as_json() { tell_json("{\"ok\":true,\"file\":${std.json.encode(out)},\"bytes\":${file_len(file_at(dir, out))},\"seconds\":${fixed(f.dur, 3)}}") }
+    let _ = try { std.sys.Fs.remove_tree(home)?; true } catch { _ => false }
+    out
 }
 /// Moves a finished file. To another disk it is copied under a hidden name first, so a half-copied video is never seen.
 fn put_there(tmp: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
@@ -197,55 +282,6 @@ fn put_there(tmp: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
 }
 /// What a person has to know about 3D shots that were only drafted.
 fn draft_words(names: Vec<str>) -> str { if names.len() == 1 { "The 3D shot ${names[0]} is only a quick draft, small and rough. Open it and press Use in the video for the full picture." } else { "These 3D shots are only quick drafts, small and rough: ${std.text.join(names, ", ")}. Open each one and press Use in the video for the full picture." } }
-/// Half-made files of exports that were stopped. The name holds the export's process, so one still at work is left alone.
-/// True when none is left.
-fn clear_halves(dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    let all = try { std.sys.Fs.list("$dir/.studio")? } catch { _ => return true }
-    let none = true
-    for e in all {
-        if !e.name.starts_with("export-") { continue }
-        let pid = std.num.parse_u64(between(e.name, "export-", ".")) ?? 0
-        if pid == 0 || try { std.sys.Process.kill(pid, 0i32)?; true } catch { _ => false } { none = false; continue }
-        let _ = try { std.sys.Fs.remove_tree("$dir/.studio/${e.name}")?; true } catch { _ => false }
-    }
-    none
-}
-/// ProRes 422 HQ: the engine's own pictures, one by one, straight into the encoder, so nothing is compressed twice.
-fn draw_prores(res: str, dir: str, f: FilmState, p: ExportPlan, fps: u32, sound: bool, base: str, tmp: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
-    let engine = job_engine(res, dir)
-    let wav = "$base.wav"
-    if sound { tell_part(0.01, "Mixing the sound"); run_tool(engine, [f.path.clone(), "--audio-out", wav.clone()], dir, tool_env(res, []), .Quiet)? }
-    let n = std.num.max<u64>((f.dur * fps.to_f64() + 0.5).to_u64(), 1)
-    let k = p.short.to_f64() / std.num.min<u32>(f.w, f.h).to_f64()
-    let (w, h) = ((f.w.to_f64() * k / 2.0 + 0.5).to_u64() * 2, (f.h.to_f64() * k / 2.0 + 0.5).to_u64() * 2)
-    let cmd = std.sys.command("$res/bin/ffmpeg")
-    cmd.args = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x${h}", "-r", "$fps", "-i", "-"]
-    if sound { for x in ["-i", wav.clone(), "-c:a", "pcm_s24le"] { cmd.args.push(x.clone()) } }
-    for x in ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv422p10le", "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-t", fixed(n.to_f64() / fps.to_f64(), 6), tmp.clone()] { cmd.args.push(x.clone()) }
-    let live = open_live(engine, f.path, p.short)?
-    let enc = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => { live.done(); fail Trouble { why: "The video encoder could not be started." } } }
-    let t0 = std.sys.Clock.now()
-    let said: f64 = -1.0
-    let bad: Option<Trouble> = try {
-        live.order("frame", 0.0)?
-        for i in 0..n {
-            let (r, from) = live.take(i.to_f64() / fps.to_f64())?
-            // The next picture is drawn while this one goes to the encoder.
-            if i + 1 < n { live.order("frame", (i + 1).to_f64() / fps.to_f64())? }
-            if r.bytes != w * h * 4 { fail Trouble { why: "The film engine gave a picture of the wrong size." } }
-            try { enc.write_all(live.got.view_range(from, from + r.bytes))? } catch { _ => fail Trouble { why: "The video encoder stopped." } }
-            let part = (i + 1).to_f64() / n.to_f64()
-            if part - said > 0.01 { said = part; tell_part(0.02 + part * 0.92, "Drawing pictures${time_left((std.sys.Clock.now() - t0).to_f64() / 1000000000.0, part)}") }
-        }
-        .None
-    } catch { e => .Some(e) }
-    live.done()
-    enc.close_stdin()
-    let end = try { enc.wait()? } catch { _ => std.sys.Exit.Unknown }
-    for x in [wav.clone(), "$wav.json"] { let _ = try { std.sys.Fs.remove_tree(x)?; true } catch { _ => false } }
-    if bad is .Some(e) { fail e }
-    if !ends_well(end) { fail Trouble { why: "The video encoder stopped." } }
-}
 /// Reads the whole finished file back. A bad file is never handed over.
 fn check_export(res: str, file: str, f: FilmState, p: ExportPlan, fps: u32, sound: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let args: Vec<str> = ["-hide_banner", "-xerror", "-i", file.clone(), "-map", "0:v:0", "-vf", "blackdetect=d=0.2:pix_th=0.05"]
@@ -254,8 +290,8 @@ fn check_export(res: str, file: str, f: FilmState, p: ExportPlan, fps: u32, soun
     let said = ask_tool("$res/bin/ffmpeg", args, "", [], 3600)
     let sorry = "The finished video did not pass its check, so it was not saved"
     if !said.ok { fail Trouble { why: if said.text.contains("matches no streams") { "$sorry: it has no sound." } else { "$sorry: it cannot be read to the end." } } }
-    let k = p.short.to_f64() / std.num.min<u32>(f.w, f.h).to_f64()
-    let size = "${(f.w.to_f64() * k / 2.0 + 0.5).to_u64() * 2}x${(f.h.to_f64() * k / 2.0 + 0.5).to_u64() * 2}"
+    let (w, h) = drawn_size(f, p.short)
+    let size = "${w}x$h"
     if !said.text.contains(size) { fail Trouble { why: "$sorry: its size is not $size." } }
     let got: f64 = 0.0
     let dark: f64 = 0.0
