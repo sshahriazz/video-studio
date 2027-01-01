@@ -1,0 +1,106 @@
+{
+ "name": "Moves",
+ "format": "1:1",
+ "fps": 30,
+ "brand": {
+  "background": "#103c2d",
+  "text": "#f3f7ee",
+  "accent": "#9be15d",
+  "font": "Bricolage Grotesque",
+  "bodyFont": "DM Sans",
+  "logo": ""
+ },
+ "captions": {
+  "on": true,
+  "style": "bold",
+  "lit": "#ffd23f",
+  "upper": true,
+  "respell": {
+   "exactly": "100%"
+  }
+ },
+ "transition": "fade",
+ "voice": {
+  "engine": "fast",
+  "name": "af_bella",
+  "speed": 1
+ },
+ "music": {
+  "file": "assets/music.wav",
+  "volume": 0.4,
+  "duck": 12,
+  "fadeIn": 0.5,
+  "fadeOut": 1
+ },
+ "mix": {
+  "loudness": -16
+ },
+ "scenes": [
+  {
+   "id": "talk",
+   "layout": "media",
+   "say": "These words appear exactly when they are spoken.",
+   "text": {
+    "title": "It moves"
+   },
+   "sounds": [],
+   "media": "assets/card.png",
+   "move": {
+    "media": [
+     {
+      "at": 0,
+      "s": 1.3,
+      "x": 8
+     },
+     {
+      "at": 2.5,
+      "s": 1.3,
+      "x": -8,
+      "even": true
+     }
+    ],
+    "text.title": [
+     {
+      "at": 0,
+      "x": -40,
+      "opacity": 0
+     },
+     {
+      "at": 0.8
+     },
+     {
+      "at": 1.6,
+      "y": -20,
+      "s": 1.3,
+      "turn": -10
+     }
+    ]
+   }
+  },
+  {
+   "id": "rest",
+   "layout": "title",
+   "duration": 2,
+   "text": {
+    "title": "Only music"
+   },
+   "move": {
+    "text.title": [
+     {
+      "at": 0.4
+     },
+     {
+      "at": 1,
+      "s": 0.6,
+      "turn": 90
+     },
+     {
+      "at": 1.7,
+      "y": 20,
+      "opacity": 0.2
+     }
+    ]
+   }
+  }
+ ]
+}

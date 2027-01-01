@@ -16,7 +16,7 @@ import argparse, array, json, math, os, pathlib, re, shutil, subprocess, sys, te
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tests/golden"
-VIDEOS = ["layouts", "effects", "voice"]
+VIDEOS = ["layouts", "effects", "voice", "moves"]
 STILLS = 12                 # from every video, spread evenly
 MOST_SPOT, MOST_ALL = 10, 1.8   # of 255: the worst spot of 8 by 8 points, and the whole picture on average
 OTHER_SPOT, OTHER_ALL = 16, 3.0  # the same on another Mac: those of GitHub came to 12 and 1.97

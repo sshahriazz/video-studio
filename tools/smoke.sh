@@ -37,6 +37,9 @@ step stills
 [[ -s "$dir/.studio/sheet.jpg" ]]
 step export --size 720 --name h264
 step export --size 720 --codec prores --name prores
+mkdir "$t/else where"
+step export --size 720 --name away --to "$t/else where"
+[[ -s "$t/else where/away.mp4" ]]
 for f in "$dir"/exports/*; do
   $ff -v error -i $f -f null - && print "${f:t}: $(stat -f %z $f) bytes, plays to the end"
 done
