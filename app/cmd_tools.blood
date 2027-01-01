@@ -5,7 +5,7 @@ namespace studio
 /// `code`, `scene` and `fix` are for programs that read the answer as JSON: what went wrong, where, and what helps.
 pub struct Trouble { why: str, code: str = "failed", scene: str = "", fix: str = "" }
 
-/// Everything the app installs for itself is below this folder. The name is the old app's, so nothing is downloaded twice.
+/// Everything the app installs for itself is below this folder. The person's downloads are there, so the name stays.
 pub fn data_dir() -> str needs { std.sys.Env } { "${std.sys.home_dir() ?? "/tmp"}/Library/Application Support/studio.video.desktop" }
 pub fn engines_dir() -> str needs { std.sys.Env } { "${data_dir()}/engines" }
 /// The files that come with the app: told by whoever started this program, else found next to it.

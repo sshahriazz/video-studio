@@ -29,7 +29,6 @@ fn health_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.E
 /// Draws this part. Never changes the app. It lies over the whole window, and so do the job's log and the export dialog.
 pub fn view_health(a: App, mut v: ui.View<Msg>) {
     view_jobs_over(a, mut v)
-    if !a.dir.is_empty() { view_move(a, mut v) }
     if !a.health.opened { return }
     over(a.look, mut v, "health", 660.0, "System", false, act("health.close", "")) { mut v =>
         wrapped(a.look, mut v, "intro", "What Video Studio needs on this Mac, what each part is for and how much space it takes.", 618.0, false)

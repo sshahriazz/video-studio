@@ -71,8 +71,6 @@ The start screen has two pages: **Your videos**, the last changed first, and [**
 - **Show in Finder** shows the video's folder.
 - **Restore** appears when a video cannot be opened because its `project.json` is damaged. It brings back the last version that worked and keeps the damaged file as `project-damaged.json`.
 
-**Videos from the old app:** a message offers **Move this video to the new app**, or **Not now**. The old files are copied to an `old-app` folder first. Layouts that were written in code are written again by Claude Code. If that was not finished, press **Ask Claude Code again**. **Move this video** over the picture opens the same message.
-
 ## 3. Templates
 
 A template is a finished design that asks for your facts. The app comes with the ones below, and you can keep your own. Press **Templates** on the start screen.

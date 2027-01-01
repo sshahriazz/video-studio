@@ -339,8 +339,6 @@ fn l3_keep(res: str, dir: str, name: str, raw: str, edits: str, draft: bool) nee
     run_tool("$res/bin/ffmpeg", a, dir, tool_env(res, []), .Quiet)?
     if draft { let _ = l3_write("$keep/$name.draft", "") } else { l3_remove("$keep/$name.draft") }
     try { std.sys.Fs.rename(small, "$dir/assets/$name.mp4")? } catch { _ => fail Trouble { why: "assets/$name.mp4 could not be saved." } }
-    // Older versions kept a second, larger copy that nothing reads.
-    l3_remove("$keep/$name.mov")
     let _ = l3_write("$keep/$name.look", edits)
 }
 /// The 3D shots of a video that are only drafts, for a word before the export.

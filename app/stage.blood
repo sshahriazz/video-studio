@@ -437,9 +437,7 @@ fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
         v.row("note", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 6.0), style: st }) { mut v =>
             let m = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
             v.text_box("t", text, .Fill, .Hug, m)
-            // An old video has its own way over, which asks Claude only for what the app cannot do itself.
-            if a.home.old is .Some(_) { push_button(a.look, mut v, "old", "Move this video", .Secondary, act("home.old", "")) }
-            else { push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
+            push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", ""))
         }
     }
 }

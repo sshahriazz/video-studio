@@ -43,8 +43,6 @@ pub struct Home {
     before: Vec<(u64, str)> = []
     /// Files waiting to be brought in, and where in the document the first of each lot goes; then the lot being done.
     waiting: Vec<HomeLot> = [], lot: Option<HomeLot> = .None
-    /// What stands between a video made with the old app and this one. Nothing for all others.
-    old: Option<OldFilm> = .None
 }
 
 // ---------- reading a project
@@ -217,9 +215,6 @@ pub fn prepare_project(res: str, dir: str) -> bool needs { std.sys.Fs, std.sys.P
         for f in [("template/AGENTS.md", "AGENTS.md"), ("template/CLAUDE.md", "CLAUDE.md"), ("template/studio", "studio"), ("bloodshot-skill.md", ".claude/skills/bloodshot/SKILL.md"), ("template/project.schema.json", ".studio/project.schema.json")] { home_refresh("$dir/${f.1}", home_read("$res/${f.0}"))? }
         // `./studio` starts this very program, wherever it is now, with the files that come with it.
         home_refresh("$dir/.studio/app", "${std.sys.Process.self_path()?}\n$res\n")?
-        // The settings as older versions wrote them, which nobody has changed since.
-        let set = "$dir/.claude/settings.json"
-        if home_there(set) && home_read(set) == HOME_OLD_SET { home_refresh(set, home_read("$res/template/.claude/settings.json"))? }
         for f in [".claude/settings.json", "scenes.blood"] { if !home_there("$dir/$f") { let _ = std.sys.Fs.copy_file("$res/template/$f", "$dir/$f")? } }
         let fd = std.sys.Fs.open("$dir/studio", .Read)?
         let ok = try { std.sys.set_file_mode(fd, 493u32)?; true } catch { _ => false }
@@ -227,7 +222,6 @@ pub fn prepare_project(res: str, dir: str) -> bool needs { std.sys.Fs, std.sys.P
         ok
     } catch { _ => false }
 }
-const HOME_OLD_SET: str = "{\n  \"permissions\": {\n    \"allow\": [\"Bash(./studio:*)\"]\n  }\n}\n"
 /// Writes a file only when it says something new, so its date keeps its meaning.
 fn home_refresh(file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { if !text.is_empty() && text != home_read(file) { std.sys.Fs.write_atomic(file, std.bytes.of_str(text))? } }
 fn home_or(x: str, other: str) -> str { if x.trim().is_empty() { other.clone() } else { x.trim() } }
@@ -270,9 +264,7 @@ pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys
     home_pick_scene(mut a)
     a.home.files = list_assets(dir)
     home_brief(a)
-    a.home.old = old_film(a.res, dir, a.doc)
     // Told at once, because the picture lacks something the person knows was there.
-    a.home.opened = a.home.old is .Some(_)
     a.dirty = true
     true
 }
@@ -426,8 +418,6 @@ pub fn tick_home(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
         a.home.walked = a.now
         let all = list_assets(a.dir)
         if all != a.home.files { a.home.files = move all; a.dirty = true; home_brief(a) }
-        // Claude Code may have finished the layouts meanwhile.
-        if a.home.old is .Some(_) && !a.home.opened { a.home.old = old_film(a.res, a.dir, a.doc) }
     }
 }
 
@@ -735,8 +725,6 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             for i in 1..lines.len() { if !lines[i].is_empty() { files.push(lines[i].clone()) } }
             if !a.dir.is_empty() && !files.is_empty() { home_bring(mut a, files, lines[0]) }
         }
-        "move" => move_old(mut a)
-        "old" => a.home.opened = a.home.old is .Some(_)
         // Files copied in Finder.
         "paste" => {
             if a.dir.is_empty() { a.warn("Open a video first, then add files to it."); return true }

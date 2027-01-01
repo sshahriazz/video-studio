@@ -266,8 +266,6 @@ What the pen draws, from the back to the front:
 
 The app builds `scenes.blood` by itself when it changes, but run the command anyway: it shows the mistakes here.
 
-A project from the old app may still have `scenes.js` and `style.css`. They no longer do anything. When the person opens such a video, the app offers to move it: the old files then go to `old-app/`, and `old-app/what-to-do.md` says which layouts to write.
-
 ## Bloodshot clips (3D, physics, product shots)
 
 Bloodshot is installed by the app. Use it when a scene needs real 3D, light, cloth, liquid or physical motion that a layout cannot do. It is slower to write and render, so use it for one or two hero shots, not whole videos.
