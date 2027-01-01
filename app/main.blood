@@ -108,7 +108,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             "pick" => { let b: Vec<str> = []; for x in arg.split("|") { b.push(x.clone()) }; a.also = []; a.scene = b[0].clone(); a.key = if b.len() > 1 { b[1].clone() } else { "" }; a.tab = if a.key.is_empty() { 1 } else { 2 }; true }
             _ => false
         }
-        "home" => do_home(mut a, rest, arg), "place" => do_place(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "thing" => if rest == "addfile" { do_thing(mut a, "add", "picture|$arg") } else if rest == "file" { a.edit(a.of_key("file"), json_text(arg)); true } else { do_thing(mut a, rest, arg) }, "paint" => do_paint(mut a, rest, arg), "look" => do_look(mut a, rest, arg), "dress" => do_dress(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg)
+        "home" => do_home(mut a, rest, arg), "place" => do_place(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "thing" => if rest == "addfile" { do_thing(mut a, "add", "picture|$arg") } else if rest == "file" { a.edit(a.of_key("file"), json_text(arg)); true } else { do_thing(mut a, rest, arg) }, "paint" => do_paint(mut a, rest, arg), "look" => do_look(mut a, rest, arg), "temp" => do_temp(mut a, rest, arg), "dress" => do_dress(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg)
         "sound" => do_sound(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg)
         _ => false
     }
@@ -169,6 +169,7 @@ fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
         link.follow(mut a, mut sh)
         if a.look_new { a.look_new = false; let _ = sh.set_theme(a.look.theme) }
         home_pictures(mut a, mut sh)
+        temp_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
         review_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
@@ -286,6 +287,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
         link.follow(mut a, mut sh)
         if a.look_new { a.look_new = false; let _ = sh.set_theme(a.look.theme) }
         home_pictures(mut a, mut sh)
+        temp_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
         review_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)

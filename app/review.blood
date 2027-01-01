@@ -25,7 +25,7 @@ const REVIEW_PICS: str = ".studio/review"
 // ---------- what changed
 
 /// A list only helps when there was a finished video before. While Claude makes the first version, everything is new.
-fn review_worth(res: str, v: std.json.Value) -> bool needs { std.sys.Fs } { let d = Doc { root: v.clone() }; d.count("scenes") > 0 && unfilled(res, d).is_empty() }
+fn review_worth(res: str, v: std.json.Value) -> bool needs { std.sys.Env, std.sys.Fs } { let d = Doc { root: v.clone() }; d.count("scenes") > 0 && unfilled(res, d).is_empty() }
 /// Takes in what the person changed since the last look. It needs no answer.
 fn review_mine(mut a: App) {
     if a.review.rev == a.doc.rev { return }
@@ -38,7 +38,7 @@ fn review_mine(mut a: App) {
     a.review.last = a.doc.root.clone()
 }
 /// Something else changed the file: `before` is the document without that.
-fn review_theirs(mut a: App, before: std.json.Value) needs { std.sys.Fs } {
+fn review_theirs(mut a: App, before: std.json.Value) needs { std.sys.Env, std.sys.Fs } {
     a.review.rev = a.doc.rev
     a.review.last = a.doc.root.clone()
     if a.review.base.is_null() { if !review_worth(a.res, before) { return }; a.review.base = before.clone() }
@@ -46,7 +46,7 @@ fn review_theirs(mut a: App, before: std.json.Value) needs { std.sys.Fs } {
     review_list(mut a)
 }
 /// Starts for a video that was just opened. `good` is the file as this app last knew it.
-fn review_start(mut a: App, dir: str, good: str) needs { std.sys.Fs } {
+fn review_start(mut a: App, dir: str, good: str) needs { std.sys.Env, std.sys.Fs } {
     a.review = Review { rev: a.doc.rev, last: a.doc.root.clone(), gone: review_all_pics(a.review) }
     let text = home_read("$dir/$REVIEW_FILE")
     let from = try { std.json.Value.parse(if text.is_empty() { good } else { text })? } catch { _ => return }

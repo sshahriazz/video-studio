@@ -505,6 +505,11 @@ const HELP: str = "Commands, all run in this folder:
   ./studio object [list SCENE] [set SCENE ID FIELD=VALUE ...] [remove SCENE ID] [order SCENE ID front|back|up|down]
   ./studio set SCENE KEY FIELD=VALUE ...   the place and look of any element; an empty value takes it out
   ./studio look [list] [use|save NAME SCENE KEY] [remove NAME]  ready looks, such as neon or chrome
+  ./studio template [list] [show ID]  templates, and the facts each asks for
+  ./studio template use ID [\"Fact=words\" ...] [--replace]   put a template in this video
+  ./studio template new ID NAME [\"Fact=words\" ...]           make another video from it
+  ./studio template save NAME [--ask \"words=Fact\" ...]       keep this video as a template
+  ./studio template [rename|copy|remove|export|import|preview] ...
   ./studio clip NAME                  build a 3D shot from clips/NAME.blood
   ./studio clip-check NAME FRAMES     look at frames of a 3D shot
   ./studio catalog [WORDS]            find things for 3D shots
@@ -546,6 +551,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "brand" => brand_command(dir, args)?
             "object" => object_command(res, dir, args)?
             "set" => set_command(res, dir, args)?
+            "template" => template_command(res, dir, args)?
             "look" => look_command(res, dir, args)?
             "stills" => { fresh_layouts(res, dir)?; stills_command(res, dir, args)? }
             "export" => { fresh_layouts(res, dir)?; export_command(res, dir, args)? }

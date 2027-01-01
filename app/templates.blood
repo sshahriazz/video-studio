@@ -1,0 +1,766 @@
+/// Templates: the app's own, and the person's. A template is a project whose words have [Fact] in them, and a list of the
+/// facts it asks for.
+///
+/// The app's own are in `templates.json`, with a short moving picture of each in `previews/`. The person's are folders in
+/// the app's own data, `templates/NAME`, with `template.json`, `project.json`, the files it uses and `preview.mp4`. A
+/// video made from a template has its own copy of everything, so a template can be changed or taken away at any time.
+namespace studio
+
+pub struct Fact { name: str, ask: str, sample: str = "" }
+pub struct Template { id: str, title: str, group: str, about: str, format: str = "9:16", facts: Vec<Fact> = [], scenes: u64 = 0, loops: bool = false, own: bool = false
+    /// The folder of one of the person's own, and the moving picture, empty when there is none.
+    dir: str = "", film: str = "", back: str = "#f6f1e7", ink: str = "#1d1b18", accent: str = "#e4572e" }
+struct TempPic { id: str, stamp: i64, image: ui.ImageId, frame: u64, w: u64, h: u64 }
+pub struct Temps {
+    /// The page with the templates is open on the start screen.
+    page: bool = false, all: Vec<Template> = [], fav: Vec<str> = []
+    group: str = "", find: str = "", pick: str = "", title: str = ""
+    /// For keeping the open video as a template: its name, its group, and the texts to ask for.
+    name: str = "", into: str = "Mine", asks: Vec<str> = []
+    /// The small moving pictures, the large one of the picked template, and when they were last moved on.
+    pics: Vec<TempPic> = [], big: Option<TempPic> = .None, at: u64 = 0, next: u64 = 0, making: Vec<str> = [], since: u64 = 0 }
+
+/// The groups, in the order people look for them.
+const TEMPLATE_GROUPS: [str; 7] = ["Sell", "Build trust", "Get followers", "Local business", "Agency", "Explain", "Loop"]
+const MINE: str = "my:"
+fn temps_dir() -> str needs { std.sys.Env } { "${data_dir()}/templates" }
+/// The folder of one of the person's own, or nothing when the name could lead somewhere else.
+fn temp_folder(id: str) -> str needs { std.sys.Env } { if !id.starts_with(MINE) { return "" }; let s = id[MINE.len()..id.len()].clone(); if s.is_empty() || s != home_slug(s) { "" } else { "${temps_dir()}/$s" } }
+
+// ---------- reading
+
+fn facts_of(v: std.json.Value) -> Vec<Fact> { let out: Vec<Fact> = []; for f in home_items(fk_sub(v, "facts")) { out.push(Fact { name: fk_str(f, "name"), ask: fk_str(f, "ask"), sample: fk_str(f, "sample") }) }; out }
+fn facts_json(all: Vec<Fact>) -> std.json.Value { let out: Vec<std.json.Value> = []; for f in all { out.push(json_put(std.json.Value.Null, [("name", json_text(f.name)), ("ask", json_text(f.ask)), ("sample", json_text(f.sample))])) }; json_list(out) }
+/// The facts that the scenes really have: those the template describes first, then any other word in [brackets].
+fn facts_used(known: Vec<Fact>, scenes: std.json.Value) -> Vec<Fact> {
+    let there: Vec<str> = []
+    home_slots(scenes, mut there)
+    let out: Vec<Fact> = []
+    for f in known { if home_in(there, "[${f.name}]") { out.push(f.clone()) } }
+    for x in there {
+        let name = x[1..x.len() - 1].clone()
+        if name.trim().is_empty() || name.len() > 60 { continue }
+        let have = false
+        for f in out { if f.name == name { have = true } }
+        if !have { out.push(Fact { name: name.clone(), ask: name }) }
+    }
+    out
+}
+fn temp_read(id: str, about: std.json.Value, project: std.json.Value, dir: str, film: str) -> Template {
+    let brand = fk_sub(project, "brand")
+    let t = Template { id: id.clone(), title: fk_str(about, "title"), group: fk_str(about, "group"), about: fk_str(about, "about"), facts: facts_used(facts_of(about), fk_sub(project, "scenes")), scenes: home_items(fk_sub(project, "scenes")).len(), loops: fk_flag(project, "loop", false), own: !dir.is_empty(), dir: dir.clone(), film: film.clone() }
+    if format_size(fk_str(project, "format")).0 > 0u32 { t.format = fk_str(project, "format") }
+    if side_hex(fk_str(brand, "background")) is .Some(_) { t.back = fk_str(brand, "background") }
+    if side_hex(fk_str(brand, "text")) is .Some(_) { t.ink = fk_str(brand, "text") }
+    if side_hex(fk_str(brand, "accent")) is .Some(_) { t.accent = fk_str(brand, "accent") }
+    t
+}
+fn json_read(path: str) -> std.json.Value needs { std.sys.Fs } { try { std.json.Value.parse(home_read(path))? } catch { _ => std.json.Value.Null } }
+/// The person's own first, by name, then the app's.
+fn all_templates(res: str) -> Vec<Template> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Template> = []
+    for e in try { std.sys.Fs.list(temps_dir())? } catch { _ => [] } {
+        let dir = "${temps_dir()}/${e.name}"
+        if e.name.starts_with(".") || e.name != home_slug(e.name) || !is_there("$dir/template.json") { continue }
+        let p = json_read("$dir/project.json")
+        if !fk_sub(p, "scenes").is_array() { continue }
+        out.push(temp_read("$MINE${e.name}", json_read("$dir/template.json"), p, dir, if is_there("$dir/preview.mp4") { "$dir/preview.mp4" } else { "" }))
+    }
+    out.sort_by { a: Template, b: Template => std.text.lower(a.title).cmp(std.text.lower(b.title)) }
+    for t in home_templates(res) { let id = fk_str(t, "id"); let film = "$res/previews/$id.mp4"; out.push(temp_read(id, t, fk_sub(t, "project"), "", if is_there(film) { film } else { "" })) }
+    out
+}
+fn temp_named(all: Vec<Template>, name: str) -> Option<Template> {
+    for t in all { if t.id == name || t.id == "$MINE$name" { return .Some(t.clone()) } }
+    for t in all { if std.text.lower(t.title) == std.text.lower(name.trim()) { return .Some(t.clone()) } }
+    .None
+}
+/// The project inside a template, or nothing.
+fn temp_project(res: str, id: str) -> std.json.Value needs { std.sys.Fs, std.sys.Env } {
+    if id.starts_with(MINE) { let dir = temp_folder(id); return if dir.is_empty() { std.json.Value.Null } else { json_read("$dir/project.json") } }
+    for t in home_templates(res) { if fk_str(t, "id") == id { return fk_sub(t, "project") } }
+    std.json.Value.Null
+}
+
+// ---------- filling in
+
+/// Every text in `v` with the words on the left of `all` replaced by those on the right.
+fn words_changed(v: std.json.Value, all: Vec<(str, str)>) -> std.json.Value {
+    match v {
+        .Str { value } => { let s = value.clone(); for x in all { if s.contains(x.0) { s = s.replace(x.0, x.1) } }; json_text(s) }
+        .List { items } => { let out: Vec<std.json.Value> = []; for i in 0..items.len() { out.push(words_changed(items[i], all)) }; json_list(out) }
+        .Object { keys, values } => { let o = std.json.object(); for i in 0..keys.len() { o.push(keys[i], if keys[i] == "id" || keys[i] == "layout" || keys[i] == "media" || keys[i] == "file" { values[i].clone() } else { words_changed(values[i], all) }) }; o.finish() }
+        _ => v.clone()
+    }
+}
+/// A template's project with the facts that were given. What was left empty keeps its [brackets], and the brief lists it.
+fn facts_in(p: std.json.Value, facts: Vec<(str, str)>) -> std.json.Value {
+    let all: Vec<(str, str)> = []
+    for f in facts { if !f.1.trim().is_empty() { all.push(("[${f.0}]", f.1.trim())) } }
+    let lines: Vec<str> = []
+    for l in fk_str(p, "brief").split("\n") {
+        let line = l.clone()
+        for f in facts { if !f.1.trim().is_empty() && line.trim() == "${f.0}:" { line = "${f.0}: ${f.1.trim()}" } }
+        lines.push(line)
+    }
+    json_put(p, [("scenes", words_changed(fk_sub(p, "scenes"), all)), ("brief", json_text(std.text.join(lines, "\n")))])
+}
+/// What a template's folder has that belongs to the template and not to a video made from it.
+fn temp_only(name: str) -> bool { name.starts_with(".") || side_has(["exports", "template.json", "preview.mp4", "project.json", "AGENTS.md", "CLAUDE.md", "studio", "brief.md", "voice"], name) }
+
+// ---------- keeping
+
+/// A text of the video that could be asked for, and what it is called.
+struct Ask { text: str, name: str }
+fn temp_asks(d: Doc) -> Vec<Ask> {
+    let out: Vec<Ask> = []
+    for id in d.scenes() {
+        let all: Vec<(str, str)> = []
+        for k in d.keys("scenes/$id/text") { all.push((d.text("scenes/$id/text/$k"), "${side_title(id)} ${std.text.lower(side_title(k))}")) }
+        for i in 0..d.count("scenes/$id/items") { all.push((d.text("scenes/$id/items/$i").split("|")[0].trim(), "${side_title(id)} point ${i + 1}")) }
+        for x in d.things(id) { all.push((fk_str(x, "text"), "${side_title(id)} ${fk_str(x, "id").replace("-", " ")}")) }
+        for x in all {
+            if x.0.trim().len() < 2 || x.0.contains("[") { continue }
+            let have = false
+            for o in out { if o.text == x.0 { have = true } }
+            if !have { out.push(Ask { text: x.0.clone(), name: x.1.clone() }) }
+        }
+    }
+    out
+}
+/// The first line of the brief, unless it only names a fact.
+fn temp_about(d: Doc) -> str { let s = d.text("brief").split("\n")[0].trim(); if s.contains(":") { "" } else { side_short(s, 60) } }
+/// Keeps a video as a template. `asks` are the texts that turn into facts, each with its name. One with the same name is
+/// replaced. Returns what went wrong, or nothing.
+fn save_template(dir: str, d: Doc, name: str, group: str, about: str, asks: Vec<Ask>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let slug = home_slug(name)
+    if slug.is_empty() { return "Give the template a name with at least one letter or number." }
+    if d.scenes().is_empty() { return "This video has no scenes yet, so there is nothing to keep." }
+    let (to, tmp) = ("${temps_dir()}/$slug", "${temps_dir()}/.new-$slug")
+    if dir == to { return "This is that template already. It saves itself while you change it." }
+    let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+    if !(try { std.sys.Fs.make_dir_all("$tmp/assets/fonts")?; true } catch { _ => false }) { return "The template could not be saved. Check that the disk has room." }
+    // Only files the video uses go along.
+    let text = d.root.encode()
+    let bad = ""
+    for f in list_assets(dir) { if text.contains(f.path) { let into = place_above("$tmp/${f.path}"); let _ = try { std.sys.Fs.make_dir_all(into)?; true } catch { _ => false }; if !home_copy("$dir/${f.path}", "$tmp/${f.path}") { bad = f.path.clone() } } }
+    for f in ["scenes.blood", "clips"] { if is_there("$dir/$f") { let _ = home_copy("$dir/$f", "$tmp/$f") } }
+    // The longest first, so that a text inside another one does not break it up.
+    let sorted: Vec<Ask> = []
+    for a in asks { sorted.push(Ask { text: a.text.clone(), name: a.name.clone() }) }
+    sorted.sort_by { a: Ask, b: Ask => if a.text.len() > b.text.len() { Ordering.Less } else if a.text.len() < b.text.len() { Ordering.Greater } else { Ordering.Equal } }
+    let (swap, facts, brief): (Vec<(str, str)>, Vec<Fact>, str) = ([], [], "")
+    for a in sorted { swap.push((a.text.clone(), "[${a.name}]")) }
+    for a in asks { facts.push(Fact { name: a.name.clone(), ask: a.name.clone(), sample: a.text.clone() }); brief.push("${a.name}: \n") }
+    let old = fk_str(d.root, "brief").trim()
+    let p = json_put(d.root, [("scenes", words_changed(d.get("scenes"), swap)), ("brief", json_text(if facts.is_empty() { old.clone() } else { brief.trim() })), ("name", json_text(name.trim())), ("template", std.json.Value.Null)])
+    let t = json_put(std.json.Value.Null, [("title", json_text(name.trim())), ("group", json_text(if group.is_empty() { "Mine" } else { group.clone() })), ("about", json_text(about.trim())), ("facts", facts_json(facts)), ("kind", json_num(1.0))])
+    let ok = bad.is_empty() && home_write("$tmp/project.json", p) && home_write("$tmp/template.json", t)
+    if ok && is_there(to) && !to_trash(to) { ok = false }
+    if ok { ok = try { std.sys.Fs.rename(tmp, to)?; true } catch { _ => false } }
+    if !ok { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false } }
+    if !bad.is_empty() { return "$bad could not be copied, so the template was not saved." }
+    if ok { "" } else { "The template could not be saved. Check that the disk has room." }
+}
+fn temp_free(name: str) -> str needs { std.sys.Fs, std.sys.Env } { let (out, k): (str, u64) = (name.clone(), 2); while is_there("${temps_dir()}/${home_slug(out)}") { out = "$name $k"; k += 1 }; out }
+/// A copy that belongs to the person. Returns its id, or nothing when it failed.
+fn copy_template(res: str, t: Template) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let title = temp_free(if t.own { "${t.title} copy" } else { "My ${std.text.lower(t.title)}" })
+    let to = "${temps_dir()}/${home_slug(title)}"
+    let about = json_put(std.json.Value.Null, [("title", json_text(title)), ("group", json_text(t.group)), ("about", json_text(t.about)), ("facts", facts_json(t.facts)), ("kind", json_num(1.0))])
+    let ok = try { std.sys.Fs.make_dir_all("$to/assets/fonts")?; true } catch { _ => false }
+    if t.own { for e in try { std.sys.Fs.list(t.dir)? } catch { _ => [] } { if !temp_only(e.name) && ok { ok = home_copy("${t.dir}/${e.name}", to) } } }
+    if ok && !t.film.is_empty() { let _ = home_copy(t.film, "$to/preview.mp4") }
+    ok = ok && home_write("$to/project.json", json_put(temp_project(res, t.id), [("name", json_text(title)), ("format", json_text(t.format))])) && home_write("$to/template.json", about)
+    if ok { "$MINE${home_slug(title)}" } else { let _ = to_trash(to); "" }
+}
+fn temp_set(dir: str, all: Vec<(str, std.json.Value)>) -> bool needs { std.sys.Fs } { home_write("$dir/template.json", json_put(json_read("$dir/template.json"), all)) }
+
+// ---------- one file
+
+const TEMPLATE_END: str = ".vstemplate"
+/// The kinds of files a template may bring along. Code is never one of them.
+fn temp_file_ok(name: str) -> bool { let k = asset_kind(name); !name.starts_with(".") && k != "file" }
+/// Puts a template in one file, for another Mac. Returns its path, or what went wrong after a `!`.
+fn export_template(t: Template, res: str, into: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if !is_folder(into) { return "!That folder is not there." }
+    let p = temp_project(res, t.id)
+    for s in home_items(fk_sub(p, "scenes")) { let l = fk_str(s, "layout"); if !l.is_empty() && layout_info(l) is .None { return "!Scene ${fk_str(s, "id")} uses the layout $l, which was made for this video. A template file holds no code, so give the scene one of the app's layouts first." } }
+    if p.encode().contains("clips/") { return "!A scene has a 3D shot, which is code. Use its finished video from the files instead, then save the file again." }
+    let tmp = "${data_dir()}/cache/export-${std.sys.Process.pid()}"
+    let box = "$tmp/${home_slug(t.title)}"
+    let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+    let ok = try { std.sys.Fs.make_dir_all("$box/assets/fonts")?; true } catch { _ => false }
+    if t.own { for f in list_assets(t.dir) { if ok && temp_file_ok(side_leaf(f.path)) { ok = home_copy("${t.dir}/${f.path}", "$box/${f.path}") } } }
+    if ok && !t.film.is_empty() { let _ = home_copy(t.film, "$box/preview.mp4") }
+    ok = ok && home_write("$box/project.json", p) && home_write("$box/template.json", json_put(std.json.Value.Null, [("title", json_text(t.title)), ("group", json_text(t.group)), ("about", json_text(t.about)), ("facts", facts_json(t.facts)), ("kind", json_num(1.0))]))
+    let (out, k): (str, u64) = ("$into/${home_slug(t.title)}$TEMPLATE_END", 2)
+    while is_there(out) { out = "$into/${home_slug(t.title)} $k$TEMPLATE_END"; k += 1 }
+    ok = ok && home_run("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--keepParent", box, out.clone()]).ok
+    let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+    if ok { out } else { "!The file could not be written. Check that the disk has room." }
+}
+/// The largest template file that is opened, in bytes.
+const TEMPLATE_MOST: u64 = 1000000000
+/// Takes in a template file. Only its project, its description and its pictures, videos, sounds and fonts are used, so a
+/// file from someone else cannot bring a program. Returns the new id, or what went wrong after a `!`.
+fn import_template(file: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if !file.ends_with(TEMPLATE_END) || !is_there(file) { return "!That is not a template file. Its name ends with $TEMPLATE_END." }
+    if home_size(file) > TEMPLATE_MOST { return "!That file is too large to be a template." }
+    let tmp = "${data_dir()}/cache/import-${std.sys.Process.pid()}"
+    let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+    let out = if !(try { std.sys.Fs.make_dir_all(tmp)?; true } catch { _ => false }) || !home_run("/usr/bin/ditto", ["-x", "-k", "--norsrc", file.clone(), tmp.clone()]).ok { "!The file is damaged." } else { import_box(tmp) }
+    let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+    out
+}
+fn import_box(tmp: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let box = ""
+    for e in try { std.sys.Fs.list(tmp)? } catch { _ => [] } { if e.kind is .Dir && is_there("$tmp/${e.name}/template.json") { box = "$tmp/${e.name}" } }
+    if box.is_empty() { return "!There is no template in that file." }
+    let (about, p) = (json_read("$box/template.json"), json_read("$box/project.json"))
+    if fk_num(about, "kind", 1.0) > 1.0 { return "!That file is from a newer Video Studio. Update the app, then open it again." }
+    let why = project_problem(p.encode())
+    if !why.is_empty() { return "!The template in that file cannot be used. $why" }
+    let title = temp_free(home_or(fk_str(about, "title"), "Template"))
+    let to = "${temps_dir()}/${home_slug(title)}"
+    if home_slug(title).is_empty() { return "!The template in that file has no name." }
+    let ok = try { std.sys.Fs.make_dir_all("$to/assets/fonts")?; true } catch { _ => false }
+    for sub in ["assets", "assets/fonts"] { for e in try { std.sys.Fs.list("$box/$sub")? } catch { _ => [] } {
+        // A link could point at a file of the person's.
+        if !(e.kind is .File) || !temp_file_ok(e.name) || !ok { continue }
+        ok = home_copy("$box/$sub/${e.name}", "$to/$sub/${e.name}")
+    } }
+    for e in try { std.sys.Fs.list(box)? } catch { _ => [] } { if e.name == "preview.mp4" && e.kind is .File { let _ = home_copy("$box/preview.mp4", "$to/preview.mp4") } }
+    let keep = json_put(about, [("title", json_text(title))])
+    ok = ok && home_write("$to/project.json", json_put(p, [("name", json_text(title)), ("template", std.json.Value.Null)])) && home_write("$to/template.json", json_put(std.json.Value.Null, [("title", json_text(title)), ("group", fk_sub(keep, "group")), ("about", fk_sub(keep, "about")), ("facts", facts_json(facts_of(keep))), ("kind", json_num(1.0))]))
+    if ok { "$MINE${home_slug(title)}" } else { let _ = to_trash(to); "!The template could not be saved. Check that the disk has room." }
+}
+
+// ---------- the moving picture
+
+const PREVIEW_RATE: f64 = 10.0
+/// Draws a short moving picture of a project: the start of every scene, about eight seconds in all.
+fn film_template(res: str, dir: str, out: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let d = load_doc(dir)?
+    let f = film_of(res, dir, d)?
+    let at: Vec<f64> = []
+    let each = std.num.max<f64>(8.5 / f.spans.len().to_f64(), 1.1)
+    // One that loops is shown whole, so its picture loops too.
+    if d.flag("loop", false) && f.dur < 12.0 { let n = (f.dur * PREVIEW_RATE).to_u64(); for i in 0..n { at.push(i.to_f64() / PREVIEW_RATE) } }
+    else { for s in f.spans { let n = (std.num.min<f64>(each, s.end - s.start) * PREVIEW_RATE).to_u64(); for i in 0..n { at.push(s.start + i.to_f64() / PREVIEW_RATE) } } }
+    let live = open_live(job_engine(res, dir), f.path, 324u32)?
+    let part = "$out.part.mp4"
+    let (w, h) = temp_size(d.text("format"), 324)
+    let cmd = std.sys.command("$res/bin/ffmpeg")
+    cmd.args = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x$h", "-r", "10", "-i", "-", "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", part.clone()]
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => { live.done(); fail Trouble { why: "The video encoder could not be started." } } }
+    let bad: Option<Trouble> = try {
+        for i in 0..at.len() {
+            tell_part(i.to_f64() / at.len().to_f64(), "Making the moving picture")
+            let (r, from) = live.ask("frame", at[i])?
+            if r.bytes != w * h * 4 { fail Trouble { why: "The film engine drew another size than asked for: ${r.w} by ${r.h}." } }
+            try { kid.write_all(live.got.view_range(from, from + r.bytes))? } catch { _ => fail Trouble { why: "The moving picture could not be saved." } }
+        }
+        .None
+    } catch { e => .Some(e) }
+    live.done()
+    kid.close_stdin()
+    let end = try { kid.wait()? } catch { _ => std.sys.Exit.Unknown }
+    if bad is .Some(e) { fail e }
+    if !ends_well(end) || file_len(part) == 0 { fail Trouble { why: "The moving picture could not be saved." } }
+    try { std.sys.Fs.rename(part, out)? } catch { _ => fail Trouble { why: "The moving picture could not be saved." } }
+    tell_part(1.0, "Moving picture ready")
+}
+/// The same for one of the person's own, filled in with its samples.
+fn film_own(res: str, id: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let Some(t) = temp_named(all_templates(res), id) else { fail Trouble { why: "There is no template called $id.", code: "no_template" } }
+    if !t.own { fail Trouble { why: "The app's own templates have their pictures already.", code: "bad_argument" } }
+    let facts: Vec<(str, str)> = []
+    for f in t.facts { facts.push((f.name.clone(), if f.sample.is_empty() { f.name.clone() } else { f.sample.clone() })) }
+    let (into, name) = ("${data_dir()}/cache/preview-${std.sys.Process.pid()}", "preview")
+    let _ = try { std.sys.Fs.remove_tree(into)?; std.sys.Fs.make_dir_all(into)?; true } catch { _ => try { std.sys.Fs.make_dir_all(into)?; true } catch { _ => false } }
+    let why = home_make(into, into, res, name, "template:${t.id}", t.format, "", facts)
+    let bad: Option<Trouble> = if !why.is_empty() { .Some(Trouble { why }) } else { try { let _ = prepare_project(res, "$into/$name"); film_template(res, "$into/$name", "${t.dir}/preview.mp4")?; .None } catch { e => .Some(e) } }
+    let _ = try { std.sys.Fs.remove_tree(into)?; true } catch { _ => false }
+    if bad is .Some(e) { fail e }
+}
+
+// ---------- in the app
+
+fn fav_file() -> str needs { std.sys.Env } { "${temps_dir()}/favourites.json" }
+fn temps_read(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+    a.temps.all = all_templates(a.res)
+    a.temps.fav = []
+    let d = Doc {}
+    if d.take(home_read(fav_file()), 1) { for i in 0..d.count("ids") { a.temps.fav.push(d.text("ids/$i")) } }
+}
+fn temp_shown(a: App) -> Vec<u64> {
+    let (out, find): (Vec<u64>, str) = ([], std.text.lower(a.temps.find.trim()))
+    for i in 0..a.temps.all.len() {
+        let t = a.temps.all[i].clone()
+        let fits = match a.temps.group { "" => true, "fav" => home_in(a.temps.fav, t.id), "own" => t.own, _ => t.group == a.temps.group }
+        if fits && (find.is_empty() || std.text.lower("${t.title} ${t.about} ${t.group}").contains(find)) { out.push(i) }
+    }
+    out
+}
+fn temp_pick(mut a: App, id: str) needs { std.sys.Fs, std.sys.Env } {
+    let Some(t) = temp_named(a.temps.all, id) else { a.warn("That template is no longer there."); return }
+    home_ask(mut a, temp_name(a, t.title), "template:${t.id}")
+    a.home.opened = false
+    a.stage.focus = false
+    a.doc.set("new/format", json_text(t.format), a.now)
+    a.temps.pick = t.id.clone()
+    a.temps.title = t.title.clone()
+}
+fn temp_name(a: App, title: str) -> str needs { std.sys.Fs } { let (out, k): (str, u64) = (title.clone(), 2); while home_there("${a.root}/${home_slug(out)}") { out = "$title $k"; k += 1 }; out }
+/// What the person wrote for each fact of the picked template.
+fn temp_facts(a: App) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for t in a.temps.all { if t.id == a.temps.pick { for i in 0..t.facts.len() { out.push((t.facts[i].name.clone(), a.doc.text("new/fact$i"))) } } }
+    out
+}
+/// A template of the person's that is open to be changed, or nothing.
+fn App.temp_open(a: App) -> str needs { std.sys.Env } { let at = "${temps_dir()}/"; if a.dir.starts_with(at) { "$MINE${a.dir[at.len()..a.dir.len()]}" } else { "" } }
+/// `temp.*`: `page`, `videos`, `group|NAME`, `find|TEXT`, `pick|ID`, `fav|ID`, `make`, `title|TEXT`, `rename`, `copy`, `edit`,
+/// `export`, `import`, `drop`; and for the open video `name|TEXT`, `into|GROUP`, `ask|TEXT` and `save`.
+pub fn do_temp(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    match what {
+        "name" => { a.temps.name = arg.clone(); return true }
+        "into" => { a.temps.into = arg.clone(); return true }
+        "title" => { a.temps.title = arg.clone(); return true }
+        "find" => { a.temps.find = arg.clone(); return true }
+        "ask" => { let next: Vec<str> = []; for x in a.temps.asks { if x != arg { next.push(x.clone()) } }; if next.len() == a.temps.asks.len() { next.push(arg.clone()) }; a.temps.asks = next; return true }
+        "save" => {
+            if a.dir.is_empty() { return true }
+            let name = if a.temps.name.is_empty() { a.doc.text("name") } else { a.temps.name.clone() }
+            let asks: Vec<Ask> = []
+            for x in temp_asks(a.doc) { if side_has(a.temps.asks, x.text) { asks.push(Ask { text: x.text.clone(), name: x.name.clone() }) } }
+            let why = save_template(a.dir, a.doc, name, a.temps.into, temp_about(a.doc), asks)
+            if why.is_empty() { a.say("Kept as a template. It is under Templates on the start screen."); a.temps.name = ""; a.temps.asks = []; a.start_job("template", "Making the template's moving picture", ["template", "preview", "$MINE${home_slug(name)}"]) } else { a.warn(why) }
+            return true
+        }
+        _ => {}
+    }
+    if !a.dir.is_empty() { return true }
+    let t = temp_named(a.temps.all, a.temps.pick) ?? Template { id: "", title: "", group: "", about: "" }
+    match what {
+        "page" => { a.home.opened = false; temps_read(mut a); a.temps.page = true; if t.id.is_empty() { a.temps.pick = "" } }
+        "videos" => a.temps.page = false
+        "group" => a.temps.group = if a.temps.group == arg { "" } else { arg.clone() }
+        "pick" => if arg.is_empty() { a.temps.pick = "" } else { temp_pick(mut a, arg) }
+        "fav" => {
+            let next: Vec<str> = []
+            for x in a.temps.fav { if x != arg { next.push(x.clone()) } }
+            if next.len() == a.temps.fav.len() { next.push(arg.clone()) }
+            a.temps.fav = next
+            let all: Vec<std.json.Value> = []
+            for x in a.temps.fav { all.push(json_text(x)) }
+            let _ = try { std.sys.Fs.make_dir_all(temps_dir())?; true } catch { _ => false }
+            if !home_write(fav_file(), json_put(std.json.Value.Null, [("ids", json_list(all))])) { a.warn("The favourite could not be saved.") }
+        }
+        "make" => { if t.id.is_empty() { return true }; a.send("home.create", "") }
+        "import" => {
+            let file = arg.clone()
+            if file.is_empty() {
+                let got = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { title: .Some("Open a template file"), prompt: .Some("Open") })? } catch { _ => { a.warn("The file window could not be opened."); return true } }
+                if got is .Some(all) { if all.len() > 0 { file = all[0].clone() } }
+            }
+            if file.is_empty() { return true }
+            let id = import_template(file)
+            if id.starts_with("!") { a.warn(id[1..id.len()].clone()); return true }
+            temps_read(mut a); a.temps.group = ""; a.temps.find = ""; temp_pick(mut a, id); a.say("Added to your templates.")
+        }
+        "copy" => {
+            if t.id.is_empty() { return true }
+            let id = copy_template(a.res, t)
+            if id.is_empty() { a.warn("The template could not be copied. Check that the disk has room."); return true }
+            temps_read(mut a); temp_pick(mut a, id); a.say("This one is yours. Change it as you like.")
+        }
+        "rename" => {
+            if !t.own { return true }
+            if a.temps.title.trim().is_empty() { a.warn("Give the template a name."); return true }
+            if temp_set(t.dir, [("title", json_text(a.temps.title.trim()))]) { a.say("Renamed.") } else { a.warn("The new name could not be saved.") }
+            temps_read(mut a)
+        }
+        "edit" => if t.own { if open_project(mut a, t.dir) { a.say("You are changing the template ${t.title}. Words in [brackets] are what it asks for. Videos made from it stay as they are.") } }
+        "export" => {
+            if t.id.is_empty() { return true }
+            let into = if arg.is_empty() { ask_folder(mut a, "Choose where to save the template file", "Save here", "${a.home.me}/Downloads") } else { arg.clone() }
+            if into.is_empty() { return true }
+            let out = export_template(t, a.res, into)
+            if out.starts_with("!") { a.warn(out[1..out.len()].clone()) } else { a.say("Saved ${side_leaf(out)}. Open it from Templates on another Mac."); let _ = try { ui.desktop.reveal_file(out)?; true } catch { _ => false } }
+        }
+        "drop" => {
+            if !t.own { return true }
+            if to_trash(t.dir) { a.say("${t.title} is in the Trash. Videos made from it stay as they are."); a.temps.pick = ""; temps_read(mut a) } else { a.warn("The template could not be moved to the Trash.") }
+        }
+        _ => return false
+    }
+    true
+}
+
+// ---------- pictures in the window
+
+fn temp_cache() -> str needs { std.sys.Env } { "${data_dir()}/cache/previews" }
+/// One frame of a file of raw pictures.
+fn frame_of(path: str, at: u64, size: u64) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let b = std.bytes.Bytes.new()
+    let fd = try { std.sys.Fs.open(path, .Read)? } catch { _ => return b }
+    while b.len() < size { let n = try { std.sys.Fs.read_at(fd, at * size + b.len(), size - b.len(), mut b)? } catch { _ => 0 }; if n == 0 { break } }
+    std.sys.Fs.close_quiet(move fd)
+    b
+}
+/// The raw pictures of a preview, or nothing until ffmpeg has unpacked them in the background.
+fn temp_strip(mut a: App, t: Template, big: bool, stamp: i64, w: u64, h: u64) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let file = "${temp_cache()}/${if big { "large" } else { "card" }}-${t.id.replace(":", "-")}-$stamp.rgba"
+    if home_there(file) { return file }
+    if home_in(a.temps.making, file) { return "" }
+    // One at a time, and not for ever when one fails.
+    if !a.temps.making.is_empty() && a.now < a.temps.since + 8000000000 && !home_there(a.temps.making[a.temps.making.len() - 1]) { return "" }
+    a.temps.making.push(file.clone())
+    a.temps.since = a.now
+    let _ = try { std.sys.Fs.make_dir_all(temp_cache())?; true } catch { _ => return "" }
+    // Older ones of the same template go, and of the large ones only this stays.
+    for e in try { std.sys.Fs.list(temp_cache())? } catch { _ => [] } { if e.name.starts_with(if big { "large-" } else { "card-${t.id.replace(":", "-")}-" }) { let _ = try { std.sys.Fs.remove_tree("${temp_cache()}/${e.name}")?; true } catch { _ => false } } }
+    let args: Vec<str> = ["-c", "f=\"$$1\"; shift; (\"$$0\" \"$$@\" \"$$f.part\" && mv \"$$f.part\" \"$$f\" || rm -f \"$$f.part\") >/dev/null 2>&1 </dev/null &", "${a.res}/bin/ffmpeg", file, "-y", "-nostdin", "-loglevel", "error", "-threads", "2", "-i", t.film.clone(), "-vf", "fps=${if big { "10" } else { "1.25" }},scale=$w:$h:flags=lanczos", "-pix_fmt", "rgba", "-f", "rawvideo"]
+    let _ = home_run("/bin/sh", args)
+    ""
+}
+fn temp_size(format: str, short: u64) -> (u64, u64) { let (w, h) = format_size(format); if w < h { (short, short * h.to_u64() / w.to_u64() / 2 * 2) } else { (short * w.to_u64() / h.to_u64() / 2 * 2, short) } }
+/// Moves the pictures on the templates page on: the picked one plays, the others change every now and then.
+pub fn temp_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if !a.dir.is_empty() || !a.temps.page {
+        if a.temps.pics.len() > 0 || a.temps.big is .Some(_) { for p in a.temps.pics { sh.release_image(p.image) }; a.temps.pics = []; if a.temps.big is .Some(b) { sh.release_image(b.image) }; a.temps.big = .None; a.temps.making = [] }
+        return
+    }
+    if a.now < a.temps.at + 100000000 { return }
+    a.temps.at = a.now
+    let turn = a.now / 100000000
+    if a.temps.big is .Some(b) { if b.id != a.temps.pick { sh.release_image(b.image); a.temps.big = .None } }
+    if temp_named(a.temps.all, a.temps.pick) is .Some(t) { if !t.film.is_empty() && !a.temps.pick.is_empty() {
+        let (w, h) = temp_size(t.format, 324)
+        let stamp = home_stamp(t.film)
+        let file = temp_strip(mut a, t, true, stamp, w, h)
+        let n = if file.is_empty() { 0 } else { home_size(file) / (w * h * 4) }
+        if n > 0 {
+            let pixels = frame_of(file, turn % n, w * h * 4)
+            if pixels.len() == w * h * 4 {
+                let old = if a.temps.big is .Some(b) { b.image } else { ui.ImageId.none() }
+                let image = if old.is_none() { sh.upload_image(pixels, w, h) } else { sh.replace_image(old, pixels, w, h) }
+                a.temps.big = .Some(TempPic { id: t.id.clone(), stamp, image, frame: turn % n, w, h })
+                a.dirty = true
+            }
+        }
+    } }
+    // Two cards a turn: each changes about once in a second and a half.
+    let kept: Vec<TempPic> = []
+    for p in a.temps.pics { let here = false; for t in a.temps.all { if t.id == p.id { here = true } }; if here { kept.push(p.clone()) } else { sh.release_image(p.image) } }
+    a.temps.pics = kept
+    let shown = temp_shown(a)
+    if shown.is_empty() { return }
+    for _two in 0..2u64 {
+        a.temps.next = (a.temps.next + 1) % shown.len()
+        let t = a.temps.all[shown[a.temps.next]].clone()
+        if t.film.is_empty() { continue }
+        let (w, h) = temp_size(t.format, 216)
+        let stamp = home_stamp(t.film)
+        let file = temp_strip(mut a, t, false, stamp, w, h)
+        let n = if file.is_empty() { 0 } else { home_size(file) / (w * h * 4) }
+        if n == 0 { continue }
+        let (old, frame, at): (ui.ImageId, u64, i64) = (ui.ImageId.none(), 0, -1)
+        for i in 0..a.temps.pics.len() { if a.temps.pics[i].id == t.id { old = a.temps.pics[i].image; frame = (a.temps.pics[i].frame + 1) % n; at = i.to_i64() } }
+        let pixels = frame_of(file, frame, w * h * 4)
+        if pixels.len() != w * h * 4 { continue }
+        let image = if old.is_none() { sh.upload_image(pixels, w, h) } else { sh.replace_image(old, pixels, w, h) }
+        let one = TempPic { id: t.id.clone(), stamp, image, frame, w, h }
+        if at >= 0 { a.temps.pics[at.to_u64()] = one } else { a.temps.pics.push(one) }
+        a.dirty = true
+    }
+}
+
+// ---------- the page
+
+/// Words to choose one of, in as many lines as they need.
+fn chips(k: Look, mut v: ui.View<Msg>, key: str, all: Vec<(str, str)>, now: str, width: f32, what: str) {
+    let (lines, from, used): (Vec<(u64, u64)>, u64, f32) = ([], 0, 0.0)
+    for x in 0..all.len() {
+        let wide = v.measure_text(all[x].1, ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 22.0
+        if x > from && used + wide > width { lines.push((from, x)); from = x; used = 0.0 }
+        used += wide + 6.0
+    }
+    lines.push((from, all.len()))
+    v.col(key, ui.Box { gap: 6.0 }) { mut v => for l in 0..lines.len() { v.row_ix(l, ui.Box { gap: 6.0 }) { mut v =>
+        for i in lines[l].0..lines[l].1 {
+            let on = all[i].0 == now
+            let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, color: .Some(if on { k.accent } else { k.ink }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 13.0, pad: ui.Insets.xy(10.0, 0.0) })
+            v.button_box("c-${all[i].0}", all[i].1, .Hug, .Fixed { pt: 26.0 }, st, act(what, all[i].0))
+            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        }
+    } } }
+}
+const TEMP_W: f32 = 176.0
+const TEMP_SIDE: f32 = 380.0
+fn temp_still(k: Look, mut v: ui.View<Msg>, t: Template, pic: Option<TempPic>, w: f32, h: f32) {
+    let (fw, fh) = format_size(t.format)
+    let shape = fw.to_f32() / fh.to_f32()
+    let tall = std.num.min<f32>(h, w / shape)
+    if pic is .Some(p) { let st = v.style(ui.Style { radius: 6.0, shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: 0.16 }); v.image_styled("still", ui.Size { w: tall * shape, h: tall }, p.image, st); return }
+    let paper = v.style(ui.Style { bg: .Some(home_colour(t.back)), radius: 6.0, clip_children: true })
+    v.col("paper", ui.Box { w: .Fixed { pt: tall * shape }, h: .Fixed { pt: tall }, justify: .Center, gap: 8.0, pad: ui.Insets.all(12.0), style: paper }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(home_colour(t.accent)), radius: 1.5 })
+        v.rect("bar", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 3.0 }, style: bar })
+        let ink = v.style(ui.Style { color: .Some(home_colour(t.ink)), font: ui.Font.sized(13.0, ui.FACE_BOLD) })
+        v.text_box("title", t.title, .Fill, .Hug, ink)
+    }
+}
+fn temp_card(a: App, mut v: ui.View<Msg>, t: Template) {
+    let k = a.look.clone()
+    let on = t.id == a.temps.pick
+    let edge = v.style(ui.Style { bg: .Some(k.field), border: .Some(if on { k.accent } else { k.line }), hover_border: .Some(if on { k.accent } else { k.soft }), border_w: if on { 2.0 } else { 1.0 }, radius: 10.0, clip_children: true })
+    v.col("t-${t.id}", ui.Box { w: .Fixed { pt: TEMP_W }, h: .Hug, style: edge }) { mut v =>
+        let back = v.style(ui.Style { bg: .Some(k.stage), radii: .Some(ui.CornerRadii { tl: 9.0, tr: 9.0 }) })
+        v.stack("pic", ui.Box { w: .Fill, h: .Fixed { pt: 262.0 }, style: back }) { mut v =>
+            let pic: Option<TempPic> = .None
+            for p in a.temps.pics { if p.id == t.id { pic = .Some(p.clone()) } }
+            v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); temp_still(k, mut v, t, pic, TEMP_W - 24.0, 240.0) }
+            let clear = v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), hover_bg: .Some(k.ink.with_alpha(0.05)), pressed_bg: .Some(k.ink.with_alpha(0.10)) })
+            v.button_box("open", "${t.title}. ${t.about}", .Fill, .Fill, clear, act("temp.pick", t.id))
+        }
+        v.row("about", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets { left: 12.0, right: 4.0, top: 8.0, bottom: 8.0 } }) { mut v =>
+            v.col("w", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v => head(k, mut v, "name", side_short(t.title, 18)); small(k, mut v, "facts", if t.own { "Yours, ${t.format}" } else { t.group.clone() }) }
+            let star = home_in(a.temps.fav, t.id)
+            side_small_button(k, mut v, "fav", if star { "Take ${t.title} out of your favourites" } else { "Add ${t.title} to your favourites" }, if star { "star.fill" } else { "star" }, act("temp.fav", t.id))
+        }
+    }
+}
+/// The templates page of the start screen.
+fn view_temps(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    let paper = v.style(ui.Style { bg: .Some(k.panel) })
+    v.row("temps", ui.Box { w: .Fill, h: .Fill, style: paper }) { mut v =>
+        let picked = temp_named(a.temps.all, a.temps.pick)
+        let wide = a.w - (if picked is .Some(_) && !a.temps.pick.is_empty() { TEMP_SIDE } else { 0.0 })
+        v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 18.0, pad: ui.Insets { left: 32.0, right: 32.0, top: 28.0, bottom: 32.0 } }) { mut v =>
+            v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+                home_tabs(a, mut v)
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(if a.temps.find.is_empty() { k.soft } else { k.ink }), pad: ui.Insets.xy(9.0, 0.0) })
+                v.field("find", "Search templates", a.temps.find, ui.FieldSpec { w: .Fixed { pt: 190.0 }, h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("temp.find", s) })
+                push_button(k, mut v, "file", "Open a template file", .Secondary, act("temp.import", ""))
+            }
+            let groups: Vec<(str, str)> = [("", "All"), ("fav", "Favourites"), ("own", "Yours")]
+            for g in TEMPLATE_GROUPS.to_vec() { groups.push((g.clone(), g.clone())) }
+            chips(k, mut v, "groups", groups, a.temps.group, wide - 64.0, "temp.group")
+            let shown = temp_shown(a)
+            if shown.is_empty() { small(k, mut v, "none", match a.temps.group { "fav" => "No favourites yet. Press the star on a template.", "own" => "None of your own yet. Open a video, and under Brief choose Keep as a template. Or pick one of these and press Make it mine.", _ => "No template fits. Try another word." }) }
+            let n = std.num.max<u64>(((wide - 64.0 + 16.0) / (TEMP_W + 16.0)).to_u64(), 1)
+            let at: u64 = 0
+            while at < shown.len() {
+                let end = std.num.min<u64>(at + n, shown.len())
+                v.row_at("r", at, ui.Box { w: .Fill, h: .Hug, gap: 16.0 }) { mut v => for i in at..end { temp_card(a, mut v, a.temps.all[shown[i]]) } }
+                at = end
+            }
+        } }
+        if picked is .Some(t) { if !a.temps.pick.is_empty() { temp_side(a, mut v, t) } }
+    }
+}
+/// The picked template: how it moves, what it asks for, and what can be done with it.
+fn temp_side(a: App, mut v: ui.View<Msg>, t: Template) {
+    let k = a.look.clone()
+    let inner: f32 = TEMP_SIDE - 48.0
+    let st = v.style(ui.Style { bg: .Some(k.chrome), border: .Some(k.line), border_w: 1.0 })
+    let field = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+    let empty = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.soft), pad: ui.Insets.xy(9.0, 0.0) })
+    v.col("side", ui.Box { w: .Fixed { pt: TEMP_SIDE }, h: .Fill, style: st }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v => v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 20.0, bottom: 20.0 } }) { mut v =>
+            v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                let big = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(17.0, ui.FACE_SEMIBOLD) })
+                v.text("title", side_short(t.title, 30), big)
+                v.describe_heading()
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                side_small_button(k, mut v, "x", "Close", "xmark", act("temp.pick", ""))
+            }
+            v.col("film", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v => v.decorative(); temp_still(k, mut v, t, a.temps.big.clone(), inner, 330.0) }
+            let about = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            v.text_box("about", "${t.about}${if t.about.is_empty() { "" } else { ". " }}${home_scenes(t.scenes)}${if t.loops { ", runs round for ever" } else { "" }}.", .Fill, .Hug, about)
+            v.col("name", ui.Box { gap: 4.0 }) { mut v =>
+                small(k, mut v, "l", "Name of the new video")
+                let name = a.doc.text("new/name")
+                v.field("f", "Name of the video", name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: if name.is_empty() { empty } else { field } }, |move s: str| -> Msg { Msg.Text { path: "new/name", v: move s } })
+                v.key(.Enter, ui.Mods {}, act("temp.make", ""))
+            }
+            v.col("format", ui.Box { gap: 4.0 }) { mut v =>
+                small(k, mut v, "l", "Format")
+                let (now, at): (str, u64) = (a.doc.text("new/format"), 0)
+                for i in 0..4 { if HOME_FORMATS[i] == now { at = i } }
+                ui.kit.segments(mut v, "s", HOME_FORMATS, at, inner, k.theme, |i: u64| -> Msg { Msg.Text { path: "new/format", v: HOME_FORMATS[i].clone() } })
+            }
+            if !a.side.brands.is_empty() { v.col("brand", ui.Box { gap: 4.0 }) { mut v =>
+                small(k, mut v, "l", "Brand")
+                let all: Vec<(str, str)> = [("", "As it is")]
+                for b in a.side.brands { all.push((b.slug.clone(), side_short(b.name, 20))) }
+                chips(k, mut v, "b", all, a.doc.text("new/brand"), inner, "home.brand")
+            } }
+            if !t.facts.is_empty() { v.col("facts", ui.Box { gap: 8.0 }) { mut v =>
+                head(k, mut v, "h", "Your facts")
+                v.text_box("why", "What you leave empty keeps its [brackets]. You can fill it in later, or ask Claude to.", .Fill, .Hug, about)
+                for i in 0..t.facts.len() { v.col_at("f", i, ui.Box { gap: 3.0 }) { mut v =>
+                    let (path, f) = ("new/fact$i", t.facts[i].clone())
+                    small(k, mut v, "l", if f.ask == f.name { f.name.clone() } else { side_short("${f.name}: ${std.text.lower(f.ask[0..1])}${f.ask[1..f.ask.len()]}", 52) })
+                    let now = a.doc.text(path)
+                    v.field("f", if f.sample.is_empty() { f.ask.clone() } else { "Such as ${f.sample}" }, now, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: if now.is_empty() { empty } else { field } }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
+                } }
+            } }
+            v.col("own", ui.Box { gap: 8.0 }) { mut v =>
+                head(k, mut v, "h", if t.own { "Your template" } else { "Change this template" })
+                if t.own {
+                    v.row("name", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        v.field("f", "Name of the template", a.temps.title, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: field }, |move s: str| -> Msg { act("temp.title", s) })
+                        push_button(k, mut v, "b", "Rename", .Secondary, act("temp.rename", ""))
+                    }
+                    v.row("do", ui.Box { gap: 6.0 }) { mut v =>
+                        push_button(k, mut v, "edit", "Edit", .Secondary, act("temp.edit", ""))
+                        push_button(k, mut v, "copy", "Duplicate", .Secondary, act("temp.copy", ""))
+                        push_button(k, mut v, "out", "Save as a file", .Secondary, act("temp.export", ""))
+                        push_button(k, mut v, "drop", "Delete", .Ghost, act("temp.drop", ""))
+                    }
+                } else { v.row("do", ui.Box { gap: 6.0 }) { mut v =>
+                    push_button(k, mut v, "copy", "Make it mine", .Secondary, act("temp.copy", ""))
+                    push_button(k, mut v, "out", "Save as a file", .Secondary, act("temp.export", ""))
+                } }
+            }
+        } }
+        v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: 24.0, right: 24.0, top: 12.0, bottom: 14.0 } }) { mut v =>
+            if !a.home.error.is_empty() { let red = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.home.error, .Fill, .Hug, red) }
+            ui.kit.button(mut v, "make", "Make this video", ui.kit.ButtonStyle { kind: .Primary, fill: true, disabled: a.doc.text("new/name").trim().is_empty() }, k.theme, act("temp.make", ""))
+        }
+    }
+}
+/// The two pages of the start screen.
+fn home_tabs(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    for x in [("videos", "Your videos", false), ("page", "Templates", true)] {
+        let on = a.temps.page == x.2
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if on { ui.Color.clear() } else { k.chrome }), color: .Some(if on { k.ink } else { k.soft }), font: ui.Font.sized(22.0, ui.FACE_SEMIBOLD), radius: 8.0, pad: ui.Insets.xy(4.0, 0.0) })
+        v.button_box(x.0, x.1, .Hug, .Fixed { pt: 34.0 }, st, act("temp.${x.0}", ""))
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.spacer("gap-${x.0}", .Fixed { pt: 10.0 }, .Fixed { pt: 1.0 })
+    }
+}
+/// Under Brief: keeps the open video as a template.
+fn view_keep(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    side_section(a, mut v, "template", "Keep as a template", false) { mut v =>
+        let name = if a.temps.name.is_empty() { a.doc.text("name") } else { a.temps.name.clone() }
+        let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+        v.field("f", "Name of the template", name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("temp.name", s) })
+        let groups: Vec<(str, str)> = [("Mine", "Mine")]
+        for g in TEMPLATE_GROUPS.to_vec() { groups.push((g.clone(), g.clone())) }
+        chips(k, mut v, "g", groups, a.temps.into, a.side_w(), "temp.into")
+        let soft = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+        v.text_box("why", "Tick the words that change from video to video. The template asks for them.", .Fill, .Hug, soft)
+        for x in temp_asks(a.doc) { side_switch(k, mut v, "a-${x.text}", side_short(x.text, 34), side_has(a.temps.asks, x.text), act("temp.ask", x.text)) }
+        v.row("b", ui.Box {}) { mut v => push_button(k, mut v, "save", "Keep as a template", .Secondary, act("temp.save", "")) }
+    }
+}
+
+// ---------- the command
+
+@derive(std.Json) struct FactNow { pub name: str, pub ask: str, pub sample: str }
+@derive(std.Json) struct TemplateNow { pub id: str, pub title: str, pub group: str, pub about: str, pub format: str, pub own: bool, pub facts: Vec<FactNow> }
+@derive(std.Json) struct TemplatesNow { pub ok: bool, pub templates: Vec<TemplateNow> }
+fn told_facts(t: Template, args: Vec<str>, from: u64) -> Vec<(str, str)> fails { Trouble } {
+    let out: Vec<(str, str)> = []
+    for i in from..args.len() {
+        if args[i].starts_with("--") { continue }
+        let at = try { std.text.find(args[i], "=")? } catch { _ => fail Trouble { why: "${args[i]} has to be written \"Fact=words\".", code: "bad_argument" } }
+        let name = args[i][0..at].trim()
+        let found = ""
+        for f in t.facts { if std.text.lower(f.name) == std.text.lower(name) { found = f.name.clone() } }
+        if found.is_empty() { let all: Vec<str> = []; for f in t.facts { all.push(f.name.clone()) }; fail Trouble { why: "${t.title} has no fact called $name. It asks for ${std.text.join(all, ", ")}.", code: "no_fact" } }
+        out.push((found, args[i][at + 1..args[i].len()].clone()))
+    }
+    out
+}
+/// `template list|show ID|use ID [Fact=words …] [--replace]|new ID NAME [Fact=words …]|save NAME [--ask "SCENE/field=Name" …]`,
+/// and `rename ID NAME`, `copy ID`, `remove ID`, `export ID [FOLDER]`, `import FILE`, `preview ID`.
+fn template_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let what = if args.is_empty() { "list" } else { args[0].clone() }
+    let all = all_templates(res)
+    if what == "list" {
+        let out: Vec<TemplateNow> = []
+        for t in all { let facts: Vec<FactNow> = []; for f in t.facts { facts.push(FactNow { name: f.name.clone(), ask: f.ask.clone(), sample: f.sample.clone() }) }; out.push(TemplateNow { id: t.id.clone(), title: t.title.clone(), group: t.group.clone(), about: t.about.clone(), format: t.format.clone(), own: t.own, facts }) }
+        if as_json() { tell_json(std.json.encode(TemplatesNow { ok: true, templates: out })); return }
+        for t in all { tell("${t.id}: ${t.title} (${t.group}). ${t.about}") }
+        return
+    }
+    let name = if args.len() > 1 { args[1].clone() } else { "" }
+    if what == "film" { if args.len() < 3 { fail Trouble { why: "template film takes a project folder and a file.", code: "bad_argument" } }; film_template(res, name, args[2])?; return }
+    if what == "import" { let id = import_template(name); if id.starts_with("!") { fail Trouble { why: id[1..id.len()].clone(), code: "template" } }; tell("Added the template $id."); return }
+    if what == "save" {
+        if name.is_empty() { fail Trouble { why: "Name the template: ./studio template save \"My offer\"", code: "bad_argument" } }
+        let d = load_doc(dir)?
+        let (asks, known, i): (Vec<Ask>, Vec<Ask>, u64) = ([], temp_asks(d), 2)
+        while i < args.len() {
+            if args[i] != "--ask" || i + 1 >= args.len() { fail Trouble { why: "After the name come --ask \"words in the video=Name of the fact\", once for each.", code: "bad_argument" } }
+            let at = try { std.text.find(args[i + 1], "=")? } catch { _ => args[i + 1].len() }
+            let text: str = args[i + 1][0..at].clone()
+            let found = false
+            for x in known { if x.text == text { found = true; asks.push(Ask { text: text.clone(), name: if at < args[i + 1].len() { args[i + 1][at + 1..args[i + 1].len()].trim() } else { x.name.clone() } }) } }
+            if !found { let can: Vec<str> = []; for x in known { can.push("\"${x.text}\"") }; fail Trouble { why: "No words on screen are \"$text\". There are ${std.text.join(can, ", ")}.", code: "no_words" } }
+            i += 2
+        }
+        let why = save_template(dir, d, name, "Mine", temp_about(d), asks)
+        if !why.is_empty() { fail Trouble { why, code: "template" } }
+        film_own(res, "$MINE${home_slug(name)}")?
+        tell("Kept as the template $MINE${home_slug(name)}.")
+        return
+    }
+    let Some(t) = temp_named(all, name) else { fail Trouble { why: if name.is_empty() { "Name the template. See ./studio template list." } else { "There is no template called $name. See ./studio template list." }, code: "no_template" } }
+    if (what == "remove" || what == "rename" || what == "preview") && !t.own { fail Trouble { why: "${t.title} belongs to the app. Make your own copy first: ./studio template copy ${t.id}", code: "not_yours" } }
+    match what {
+        "show" => { tell("${t.title} (${t.group}, ${t.format}). ${t.about}"); for f in t.facts { tell("  ${f.name}: ${f.ask}${if f.sample.is_empty() { "" } else { ", such as \"${f.sample}\"" }}") }; tell(home_pretty(temp_project(res, t.id))) }
+        "use" => {
+            let d = load_doc(dir)?
+            if !d.scenes().is_empty() && !side_has(args, "--replace") { fail Trouble { why: "This video has scenes already. Add --replace to put the template in their place, or make a new video with ./studio template new.", code: "has_scenes" } }
+            let p = facts_in(temp_project(res, t.id), told_facts(t, args, 2)?)
+            if t.own { for f in list_assets(t.dir) {
+                let to = "$dir/${f.path}"
+                if is_there(to) { if !same_file(to, "${t.dir}/${f.path}") { fail Trouble { why: "This video has another file called ${f.path}. Rename it, then try again. Nothing was changed.", code: "same_name" } }; continue }
+                let _ = try { std.sys.Fs.make_dir_all(place_above(to))?; true } catch { _ => false }
+                if !home_copy("${t.dir}/${f.path}", to) { fail Trouble { why: "${f.path} could not be copied." } }
+            } }
+            let root = d.root.clone()
+            match p { .Object { keys, values } => { for i in 0..keys.len() { if keys[i] != "name" && keys[i] != "format" { root = json_put(root, [(keys[i].clone(), values[i].clone())]) } } }, _ => {} }
+            if !home_write("$dir/project.json", json_put(root, [("template", json_text(t.id))])) { fail Trouble { why: "project.json could not be written." } }
+            tell("This video now has the scenes of ${t.title}. Replace every word in [brackets] that is left.")
+        }
+        "new" => {
+            let title = if args.len() > 2 { args[2].clone() } else { "" }
+            if title.is_empty() || title.contains("=") { fail Trouble { why: "Name the new video: ./studio template new ${t.id} \"Spring sale\"", code: "bad_argument" } }
+            let root = place_above(dir)
+            let why = home_make(root, root, res, title, "template:${t.id}", t.format, "", told_facts(t, args, 3)?)
+            if !why.is_empty() { fail Trouble { why, code: "template" } }
+            let _ = prepare_project(res, "$root/${home_slug(title)}")
+            tell("Made $root/${home_slug(title)}")
+        }
+        "rename" => { if args.len() < 3 || args[2].trim().is_empty() { fail Trouble { why: "Give the new name too.", code: "bad_argument" } }; if !temp_set(t.dir, [("title", json_text(args[2].trim()))]) { fail Trouble { why: "The new name could not be saved." } }; tell("Renamed to ${args[2].trim()}.") }
+        "copy" => { let id = copy_template(res, t); if id.is_empty() { fail Trouble { why: "The template could not be copied." } }; tell("Made $id. Its project is in ${temp_folder(id)}.") }
+        "remove" => { if !to_trash(t.dir) { fail Trouble { why: "The template could not be moved to the Trash." } }; tell("Moved ${t.title} to the Trash.") }
+        "export" => { let out = export_template(t, res, if args.len() > 2 { args[2].clone() } else { "$dir/exports" }); if out.starts_with("!") { fail Trouble { why: out[1..out.len()].clone(), code: "template" } }; tell("Saved $out") }
+        "preview" => { film_own(res, t.id)?; tell("The moving picture of ${t.title} is new.") }
+        _ => fail Trouble { why: "template takes list, show, use, new, save, rename, copy, remove, export, import or preview.", code: "bad_argument" }
+    }
+}
+
+test "templates: facts go in, and what is left keeps its brackets" {
+    let p = std.json.Value.parse("{\"brief\":\"Product: \\nPrice: \",\"scenes\":[{\"id\":\"a\",\"text\":{\"title\":\"[Product] for [Price]\"}}]}")?
+    let out = facts_in(p, [("Product", "Tea"), ("Price", "")])
+    assert fk_str(fk_sub(home_items(fk_sub(out, "scenes"))[0], "text"), "title") == "Tea for [Price]"
+    assert fk_str(out, "brief") == "Product: Tea\nPrice: "
+}
+test "templates: every word in brackets is a fact" {
+    let s = std.json.Value.parse("[{\"id\":\"a\",\"say\":\"[One] and [Two]\"}]")?
+    let all = facts_used([Fact { name: "Two", ask: "The second" }, Fact { name: "Gone", ask: "Not used" }], s)
+    assert all.len() == 2 && all[0].ask == "The second" && all[1].name == "One"
+}

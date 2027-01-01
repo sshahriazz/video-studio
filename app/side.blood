@@ -518,6 +518,7 @@ fn side_brief(a: App, mut v: ui.View<Msg>) {
         if some { side_files(a, mut v, "", "", "side.reveal") }
         else { small(a.look, mut v, "none", "Nothing here yet. Add pictures, videos, a logo or music, and Claude can use them.") }
     }
+    view_keep(a, mut v)
 }
 /// The project's files as small pictures, three across. `what` is told the path of the one clicked.
 fn side_files(a: App, mut v: ui.View<Msg>, kinds: str, now: str, what: str) {
