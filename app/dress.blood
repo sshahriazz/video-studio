@@ -99,7 +99,7 @@ fn view_thing(a: App, mut v: ui.View<Msg>) {
             }
             "picture" | "drawing" => {
                 thing_size(a, mut v, 40.0)
-                if kind == "drawing" || !a.side_drawing().is_empty() { side_switch(a.look, mut v, "drawn", "Sharp drawing in one or more colours", kind == "drawing", act("thing.drawn", "")) }
+                if kind == "drawing" || !a.side_drawing().is_empty() { side_switch(a.look, mut v, "drawn", "Use the sharp drawing", kind == "drawing", act("thing.drawn", "")) }
                 side_files(a, mut v, "picture video", a.doc.text(a.of_key("file")), "thing.file")
             }
             "pieces" => { side_symbols(a, mut v, "kinds", thing_pieces(), a.doc.text(a.of_key("shape")), "thing.shape", ""); num_row(a, mut v, a.of_key("amount"), "How many", 1.0, 400.0, 1.0, 40.0, ""); num_row(a, mut v, a.of_key("size"), "Size of a piece", 1.0, 30.0, 0.5, 8.0, "") }

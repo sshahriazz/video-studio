@@ -135,779 +135,6 @@
   }
  },
  {
-  "id": "before-after",
-  "group": "Build trust",
-  "title": "Before and after",
-  "about": "Show the change, then how you did it",
-  "facts": [
-   {
-    "name": "Result",
-    "ask": "What changed, in a few words",
-    "sample": "Same kitchen, better photo"
-   },
-   {
-    "name": "Service",
-    "ask": "What you do",
-    "sample": "Photo editing for listings"
-   },
-   {
-    "name": "Step 1",
-    "ask": "What the customer does first",
-    "sample": "Send your photos"
-   },
-   {
-    "name": "Step 2",
-    "ask": "What you do",
-    "sample": "We fix light and lines"
-   },
-   {
-    "name": "Step 3",
-    "ask": "How it ends",
-    "sample": "Ready to publish"
-   },
-   {
-    "name": "Time",
-    "ask": "How long it takes",
-    "sample": "24 hours"
-   },
-   {
-    "name": "Contact",
-    "ask": "Website or phone",
-    "sample": "yourstudio.com"
-   }
-  ],
-  "project": {
-   "brief": "Result: \nService: \nStep 1: \nStep 2: \nStep 3: \nTime: \nContact: ",
-   "brand": {
-    "background": "#f3efe6",
-    "text": "#14231f",
-    "accent": "#0b7a5e",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
-    "logo": "",
-    "ground": "rings"
-   },
-   "voice": {
-    "engine": "fast",
-    "name": "am_michael",
-    "speed": 1
-   },
-   "transition": "wipe",
-   "captions": {
-    "style": "box"
-   },
-   "scenes": [
-    {
-     "id": "hook",
-     "layout": "before-after",
-     "say": "Look at this. [Result].",
-     "media": "",
-     "text": {
-      "title": "[Result]",
-      "before": "Before",
-      "after": "After"
-     },
-     "duration": 5
-    },
-    {
-     "id": "service",
-     "layout": "words",
-     "say": "That is [Service].",
-     "media": "",
-     "text": {
-      "title": "[Service]"
-     },
-     "tone": "accent"
-    },
-    {
-     "id": "steps",
-     "layout": "steps",
-     "say": "[Step 1]. [Step 2]. [Step 3].",
-     "media": "",
-     "text": {
-      "title": "How it works"
-     },
-     "items": [
-      "[Step 1]",
-      "[Step 2]",
-      "[Step 3]"
-     ]
-    },
-    {
-     "id": "time",
-     "layout": "numbers",
-     "say": "All of it in [Time].",
-     "media": "",
-     "text": {},
-     "tone": "ink",
-     "items": [
-      "[Time] | from start to finish"
-     ]
-    },
-    {
-     "id": "action",
-     "layout": "cta",
-     "say": "Send us yours.",
-     "media": "",
-     "text": {
-      "title": "Your turn",
-      "button": "Get started",
-      "contact": "[Contact]"
-     },
-     "duration": 2.8
-    }
-   ]
-  }
- },
- {
-  "id": "myth",
-  "group": "Get followers",
-  "title": "Myth or fact",
-  "about": "Three things people believe, and the truth",
-  "facts": [
-   {
-    "name": "Topic",
-    "ask": "What it is about",
-    "sample": "Coffee"
-   },
-   {
-    "name": "Myth 1",
-    "ask": "Something people wrongly believe",
-    "sample": "Dark roast has more caffeine"
-   },
-   {
-    "name": "Truth 1",
-    "ask": "What is true",
-    "sample": "Light and dark are about the same"
-   },
-   {
-    "name": "Myth 2",
-    "ask": "Another wrong belief",
-    "sample": "Beans belong in the fridge"
-   },
-   {
-    "name": "Truth 2",
-    "ask": "What is true",
-    "sample": "They pick up damp and smells"
-   },
-   {
-    "name": "Fact",
-    "ask": "Something surprising that is true",
-    "sample": "Coffee beans are seeds"
-   },
-   {
-    "name": "Why",
-    "ask": "A few words about it",
-    "sample": "They grow inside a small fruit"
-   },
-   {
-    "name": "Page",
-    "ask": "Your name on social media",
-    "sample": "@yourcafe"
-   }
-  ],
-  "project": {
-   "brief": "Topic: \nMyth 1: \nTruth 1: \nMyth 2: \nTruth 2: \nFact: \nWhy: \nPage: ",
-   "brand": {
-    "background": "#2b1055",
-    "text": "#fff4fb",
-    "accent": "#ff5fa2",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
-    "logo": "",
-    "ground": "dots"
-   },
-   "voice": {
-    "engine": "fast",
-    "name": "am_fenrir",
-    "speed": 1
-   },
-   "transition": "rise",
-   "captions": {
-    "style": "plain"
-   },
-   "scenes": [
-    {
-     "id": "hook",
-     "layout": "words",
-     "say": "[Topic]. Myth, or fact?",
-     "media": "",
-     "text": {
-      "title": "[Topic] myth or fact?",
-      "highlight": "fact?"
-     },
-     "tone": "accent"
-    },
-    {
-     "id": "one",
-     "layout": "verdict",
-     "say": "[Myth 1]. Myth! [Truth 1].",
-     "media": "",
-     "text": {
-      "title": "[Myth 1]",
-      "stamp": "Myth",
-      "subtitle": "[Truth 1]"
-     }
-    },
-    {
-     "id": "two",
-     "layout": "verdict",
-     "say": "[Myth 2]. Myth! [Truth 2].",
-     "media": "",
-     "text": {
-      "title": "[Myth 2]",
-      "stamp": "Myth",
-      "subtitle": "[Truth 2]"
-     }
-    },
-    {
-     "id": "three",
-     "layout": "verdict",
-     "say": "[Fact]. Fact! [Why].",
-     "media": "",
-     "text": {
-      "title": "[Fact]",
-      "stamp": "Fact",
-      "subtitle": "[Why]"
-     }
-    },
-    {
-     "id": "action",
-     "layout": "cta",
-     "say": "How many did you know? Follow for more.",
-     "media": "",
-     "text": {
-      "title": "How many did you know?",
-      "button": "Follow for more",
-      "contact": "[Page]"
-     },
-     "duration": 2.8
-    }
-   ]
-  }
- },
- {
-  "id": "dish",
-  "group": "Local business",
-  "title": "Dish of the week",
-  "about": "A plate, what is in it, where to eat it",
-  "facts": [
-   {
-    "name": "Dish",
-    "ask": "Its name",
-    "sample": "Mushroom pappardelle"
-   },
-   {
-    "name": "Part 1",
-    "ask": "Something good in it",
-    "sample": "Fresh pasta"
-   },
-   {
-    "name": "Part 2",
-    "ask": "Another",
-    "sample": "Crispy sage"
-   },
-   {
-    "name": "Part 3",
-    "ask": "One more",
-    "sample": "Wild mushrooms"
-   },
-   {
-    "name": "Price",
-    "ask": "What it costs",
-    "sample": "$17"
-   },
-   {
-    "name": "Place",
-    "ask": "The restaurant",
-    "sample": "Your restaurant"
-   },
-   {
-    "name": "Address",
-    "ask": "Street and number",
-    "sample": "12 Harbour Street"
-   },
-   {
-    "name": "Hours",
-    "ask": "When it is open",
-    "sample": "Every day, 12 to 22"
-   }
-  ],
-  "project": {
-   "brief": "Dish: \nPart 1: \nPart 2: \nPart 3: \nPrice: \nPlace: \nAddress: \nHours: ",
-   "brand": {
-    "background": "#1d2b1f",
-    "text": "#fbf3e1",
-    "accent": "#f2a33a",
-    "font": "Gloock",
-    "bodyFont": "DM Sans",
-    "logo": "",
-    "ground": ""
-   },
-   "voice": {
-    "engine": "fast",
-    "name": "bf_emma",
-    "speed": 1
-   },
-   "transition": "fade",
-   "captions": {
-    "style": "plain"
-   },
-   "scenes": [
-    {
-     "id": "hook",
-     "layout": "words",
-     "say": "This week: [Dish].",
-     "media": "",
-     "text": {
-      "title": "[Dish]",
-      "subtitle": "This week only"
-     }
-    },
-    {
-     "id": "parts",
-     "layout": "labels",
-     "say": "[Part 1], [Part 2], and [Part 3].",
-     "media": "",
-     "text": {
-      "title": "What is in it"
-     },
-     "items": [
-      "[Part 1] | 26 | 33",
-      "[Part 2] | 76 | 42",
-      "[Part 3] | 42 | 58"
-     ]
-    },
-    {
-     "id": "price",
-     "layout": "product",
-     "say": "All of that for [Price].",
-     "media": "",
-     "text": {
-      "title": "[Dish]",
-      "price": "[Price]"
-     }
-    },
-    {
-     "id": "place",
-     "layout": "place",
-     "say": "Find us at [Address]. [Hours].",
-     "media": "",
-     "text": {
-      "title": "[Place]",
-      "address": "[Address]",
-      "hours": "[Hours]"
-     }
-    }
-   ]
-  }
- },
- {
-  "id": "results",
-  "group": "Agency",
-  "title": "Monthly results",
-  "about": "What happened this month, in numbers a client enjoys",
-  "facts": [
-   {
-    "name": "Client",
-    "ask": "Who it is for",
-    "sample": "Harbour Bikes"
-   },
-   {
-    "name": "Month",
-    "ask": "Which month",
-    "sample": "May"
-   },
-   {
-    "name": "Measure",
-    "ask": "What the chart counts",
-    "sample": "Website visits"
-   },
-   {
-    "name": "Growth",
-    "ask": "The change",
-    "sample": "+64%"
-   },
-   {
-    "name": "Month 1",
-    "ask": "First month and its number",
-    "sample": "Feb | 5200"
-   },
-   {
-    "name": "Month 2",
-    "ask": "Second",
-    "sample": "Mar | 6100"
-   },
-   {
-    "name": "Month 3",
-    "ask": "Third",
-    "sample": "Apr | 6900"
-   },
-   {
-    "name": "Month 4",
-    "ask": "This month",
-    "sample": "May | 8500"
-   },
-   {
-    "name": "Number 1",
-    "ask": "A result and what it is",
-    "sample": "312 | new enquiries"
-   },
-   {
-    "name": "Number 2",
-    "ask": "Another",
-    "sample": "48 | bike rentals booked"
-   },
-   {
-    "name": "Number 3",
-    "ask": "One more",
-    "sample": "4.8 | average review"
-   },
-   {
-    "name": "Next 1",
-    "ask": "First plan for next month",
-    "sample": "Two new landing pages"
-   },
-   {
-    "name": "Next 2",
-    "ask": "Second plan",
-    "sample": "Weekly short videos"
-   },
-   {
-    "name": "Next 3",
-    "ask": "Third plan",
-    "sample": "Ask riders for reviews"
-   },
-   {
-    "name": "Agency",
-    "ask": "Your name",
-    "sample": "Your agency"
-   }
-  ],
-  "project": {
-   "brief": "Client: \nMonth: \nMeasure: \nGrowth: \nMonth 1: \nMonth 2: \nMonth 3: \nMonth 4: \nNumber 1: \nNumber 2: \nNumber 3: \nNext 1: \nNext 2: \nNext 3: \nAgency: ",
-   "brand": {
-    "background": "#0d1526",
-    "text": "#f2f6ff",
-    "accent": "#b8f34a",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
-    "logo": "",
-    "ground": "grid"
-   },
-   "voice": {
-    "engine": "fast",
-    "name": "af_heart",
-    "speed": 1
-   },
-   "transition": "slide",
-   "captions": {
-    "style": "box"
-   },
-   "scenes": [
-    {
-     "id": "hook",
-     "layout": "words",
-     "say": "[Client], here is your [Month].",
-     "media": "",
-     "text": {
-      "title": "[Client] in [Month]",
-      "highlight": "[Month]"
-     },
-     "tone": "accent"
-    },
-    {
-     "id": "chart",
-     "layout": "chart",
-     "say": "[Measure]: [Growth].",
-     "media": "",
-     "text": {
-      "title": "[Measure]",
-      "number": "[Growth]"
-     },
-     "items": [
-      "[Month 1]",
-      "[Month 2]",
-      "[Month 3]",
-      "[Month 4]"
-     ],
-     "duration": 5
-    },
-    {
-     "id": "numbers",
-     "layout": "numbers",
-     "say": "And what came out of it.",
-     "media": "",
-     "text": {
-      "title": "What came of it"
-     },
-     "items": [
-      "[Number 1]",
-      "[Number 2]",
-      "[Number 3]"
-     ],
-     "duration": 4.5
-    },
-    {
-     "id": "next",
-     "layout": "steps",
-     "say": "Next: [Next 1]. [Next 2]. And [Next 3].",
-     "media": "",
-     "text": {
-      "title": "Next month"
-     },
-     "items": [
-      "[Next 1]",
-      "[Next 2]",
-      "[Next 3]"
-     ]
-    },
-    {
-     "id": "end",
-     "layout": "cta",
-     "say": "Questions? Just reply.",
-     "media": "",
-     "text": {
-      "title": "Questions? Just reply",
-      "contact": "[Agency]"
-     },
-     "tone": "ink",
-     "duration": 2.8
-    }
-   ]
-  }
- },
- {
-  "id": "explainer",
-  "group": "Explain",
-  "title": "Explainer",
-  "about": "The problem, your answer, how it works",
-  "facts": [
-   {
-    "name": "Problem",
-    "ask": "What goes wrong today",
-    "sample": "Missed calls are missed bookings"
-   },
-   {
-    "name": "Answer",
-    "ask": "What you offer",
-    "sample": "Your own booking page"
-   },
-   {
-    "name": "In short",
-    "ask": "How it helps, in a few words",
-    "sample": "Customers book while you work"
-   },
-   {
-    "name": "Screen",
-    "ask": "What the screen is called",
-    "sample": "Book a visit"
-   },
-   {
-    "name": "Screen 1",
-    "ask": "A line on it and a detail",
-    "sample": "Haircut | 45 min"
-   },
-   {
-    "name": "Screen 2",
-    "ask": "Another",
-    "sample": "Tuesday 14:30 | Free"
-   },
-   {
-    "name": "Screen 3",
-    "ask": "One more",
-    "sample": "Reminder | Sent the day before"
-   },
-   {
-    "name": "Screen button",
-    "ask": "The button on it",
-    "sample": "Confirm"
-   },
-   {
-    "name": "Step 1",
-    "ask": "How to start",
-    "sample": "Add your services"
-   },
-   {
-    "name": "Step 2",
-    "ask": "Then",
-    "sample": "Share the link"
-   },
-   {
-    "name": "Step 3",
-    "ask": "And last",
-    "sample": "Watch the calendar fill"
-   },
-   {
-    "name": "Contact",
-    "ask": "Website or phone",
-    "sample": "yourcompany.com"
-   }
-  ],
-  "project": {
-   "brief": "Problem: \nAnswer: \nIn short: \nScreen: \nScreen 1: \nScreen 2: \nScreen 3: \nScreen button: \nStep 1: \nStep 2: \nStep 3: \nContact: ",
-   "brand": {
-    "background": "#eaf0ff",
-    "text": "#131a3a",
-    "accent": "#3d5afe",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
-    "logo": "",
-    "ground": "blobs"
-   },
-   "voice": {
-    "engine": "fast",
-    "name": "af_heart",
-    "speed": 1
-   },
-   "transition": "slide",
-   "captions": {
-    "style": "box"
-   },
-   "scenes": [
-    {
-     "id": "problem",
-     "layout": "words",
-     "say": "[Problem].",
-     "media": "",
-     "text": {
-      "title": "[Problem]"
-     },
-     "tone": "ink"
-    },
-    {
-     "id": "answer",
-     "layout": "idea",
-     "say": "There is a better way. [Answer].",
-     "media": "",
-     "text": {
-      "title": "[Answer]",
-      "icon": "bulb"
-     }
-    },
-    {
-     "id": "look",
-     "layout": "phone",
-     "say": "[In short].",
-     "media": "",
-     "text": {
-      "title": "[In short]",
-      "screen": "[Screen]",
-      "button": "[Screen button]"
-     },
-     "items": [
-      "[Screen 1] | check",
-      "[Screen 2] | calendar",
-      "[Screen 3] | bell"
-     ],
-     "duration": 5
-    },
-    {
-     "id": "steps",
-     "layout": "steps",
-     "say": "[Step 1]. [Step 2]. And [Step 3].",
-     "media": "",
-     "text": {
-      "title": "Three steps"
-     },
-     "items": [
-      "[Step 1]",
-      "[Step 2]",
-      "[Step 3]"
-     ]
-    },
-    {
-     "id": "action",
-     "layout": "cta",
-     "say": "Try it today.",
-     "media": "",
-     "text": {
-      "title": "Try it today",
-      "button": "Get started",
-      "contact": "[Contact]"
-     },
-     "tone": "accent",
-     "duration": 2.8
-    }
-   ]
-  }
- },
- {
-  "id": "loop-offer",
-  "group": "Loop",
-  "title": "Offer loop",
-  "about": "Plays round and round, for ads and shop screens",
-  "facts": [
-   {
-    "name": "Offer",
-    "ask": "Two or three words",
-    "sample": "2 for 1"
-   },
-   {
-    "name": "Product",
-    "ask": "What it is for",
-    "sample": "Ramen Monday"
-   },
-   {
-    "name": "Terms",
-    "ask": "When, or for whom",
-    "sample": "Every Monday"
-   },
-   {
-    "name": "Price",
-    "ask": "What it costs",
-    "sample": "$14"
-   }
-  ],
-  "project": {
-   "brief": "Offer: \nProduct: \nTerms: \nPrice: ",
-   "brand": {
-    "background": "#e4331d",
-    "text": "#fff1dc",
-    "accent": "#ffc83a",
-    "font": "Bricolage Grotesque",
-    "bodyFont": "DM Sans",
-    "logo": "",
-    "ground": "stripes"
-   },
-   "voice": {
-    "engine": "fast",
-    "name": "af_bella",
-    "speed": 1
-   },
-   "transition": "slide",
-   "captions": {
-    "on": false
-   },
-   "loop": true,
-   "scenes": [
-    {
-     "id": "offer",
-     "layout": "rows",
-     "say": "",
-     "media": "",
-     "text": {
-      "title": "[Offer]",
-      "subtitle": "[Terms]",
-      "rows": "[Product]"
-     },
-     "duration": 4
-    },
-    {
-     "id": "product",
-     "layout": "product",
-     "say": "",
-     "media": "",
-     "text": {
-      "title": "[Product]",
-      "price": "[Price]"
-     },
-     "duration": 4
-    }
-   ]
-  }
- },
- {
   "id": "launch",
   "group": "Sell",
   "title": "Product launch",
@@ -1335,6 +562,131 @@
   }
  },
  {
+  "id": "before-after",
+  "group": "Build trust",
+  "title": "Before and after",
+  "about": "Show the change, then how you did it",
+  "facts": [
+   {
+    "name": "Result",
+    "ask": "What changed, in a few words",
+    "sample": "Same kitchen, better photo"
+   },
+   {
+    "name": "Service",
+    "ask": "What you do",
+    "sample": "Photo editing for listings"
+   },
+   {
+    "name": "Step 1",
+    "ask": "What the customer does first",
+    "sample": "Send your photos"
+   },
+   {
+    "name": "Step 2",
+    "ask": "What you do",
+    "sample": "We fix light and lines"
+   },
+   {
+    "name": "Step 3",
+    "ask": "How it ends",
+    "sample": "Ready to publish"
+   },
+   {
+    "name": "Time",
+    "ask": "How long it takes",
+    "sample": "24 hours"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "yourstudio.com"
+   }
+  ],
+  "project": {
+   "brief": "Result: \nService: \nStep 1: \nStep 2: \nStep 3: \nTime: \nContact: ",
+   "brand": {
+    "background": "#f3efe6",
+    "text": "#14231f",
+    "accent": "#0b7a5e",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": "rings"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_michael",
+    "speed": 1
+   },
+   "transition": "wipe",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "before-after",
+     "say": "Look at this. [Result].",
+     "media": "",
+     "text": {
+      "title": "[Result]",
+      "before": "Before",
+      "after": "After"
+     },
+     "duration": 5
+    },
+    {
+     "id": "service",
+     "layout": "words",
+     "say": "That is [Service].",
+     "media": "",
+     "text": {
+      "title": "[Service]"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "steps",
+     "layout": "steps",
+     "say": "[Step 1]. [Step 2]. [Step 3].",
+     "media": "",
+     "text": {
+      "title": "How it works"
+     },
+     "items": [
+      "[Step 1]",
+      "[Step 2]",
+      "[Step 3]"
+     ]
+    },
+    {
+     "id": "time",
+     "layout": "numbers",
+     "say": "All of it in [Time].",
+     "media": "",
+     "text": {},
+     "tone": "ink",
+     "items": [
+      "[Time] | from start to finish"
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Send us yours.",
+     "media": "",
+     "text": {
+      "title": "Your turn",
+      "button": "Get started",
+      "contact": "[Contact]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
   "id": "review",
   "group": "Build trust",
   "title": "Customer review",
@@ -1695,7 +1047,7 @@
      "tone": "accent",
      "objects": [
       {
-       "id": "s1",
+       "id": "blob",
        "type": "shape",
        "x": -34,
        "y": -38,
@@ -1706,7 +1058,7 @@
        "stay": "float"
       },
       {
-       "id": "s2",
+       "id": "blob-2",
        "type": "shape",
        "x": 36,
        "y": 38,
@@ -1771,6 +1123,133 @@
       "title": "Come and see",
       "button": "Book a visit",
       "contact": "[Contact]"
+     },
+     "duration": 2.8
+    }
+   ]
+  }
+ },
+ {
+  "id": "myth",
+  "group": "Get followers",
+  "title": "Myth or fact",
+  "about": "Three things people believe, and the truth",
+  "facts": [
+   {
+    "name": "Topic",
+    "ask": "What it is about",
+    "sample": "Coffee"
+   },
+   {
+    "name": "Myth 1",
+    "ask": "Something people wrongly believe",
+    "sample": "Dark roast has more caffeine"
+   },
+   {
+    "name": "Truth 1",
+    "ask": "What is true",
+    "sample": "Light and dark are about the same"
+   },
+   {
+    "name": "Myth 2",
+    "ask": "Another wrong belief",
+    "sample": "Beans belong in the fridge"
+   },
+   {
+    "name": "Truth 2",
+    "ask": "What is true",
+    "sample": "They pick up damp and smells"
+   },
+   {
+    "name": "Fact",
+    "ask": "Something surprising that is true",
+    "sample": "Coffee beans are seeds"
+   },
+   {
+    "name": "Why",
+    "ask": "A few words about it",
+    "sample": "They grow inside a small fruit"
+   },
+   {
+    "name": "Page",
+    "ask": "Your name on social media",
+    "sample": "@yourcafe"
+   }
+  ],
+  "project": {
+   "brief": "Topic: \nMyth 1: \nTruth 1: \nMyth 2: \nTruth 2: \nFact: \nWhy: \nPage: ",
+   "brand": {
+    "background": "#2b1055",
+    "text": "#fff4fb",
+    "accent": "#ff5fa2",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": "dots"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "am_fenrir",
+    "speed": 1
+   },
+   "transition": "rise",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "[Topic]. Myth, or fact?",
+     "media": "",
+     "text": {
+      "title": "[Topic] myth or fact?",
+      "highlight": "fact?"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "one",
+     "layout": "verdict",
+     "say": "[Myth 1]. Myth! [Truth 1].",
+     "media": "",
+     "text": {
+      "title": "[Myth 1]",
+      "stamp": "Myth",
+      "subtitle": "[Truth 1]"
+     }
+    },
+    {
+     "id": "two",
+     "layout": "verdict",
+     "say": "[Myth 2]. Myth! [Truth 2].",
+     "media": "",
+     "text": {
+      "title": "[Myth 2]",
+      "stamp": "Myth",
+      "subtitle": "[Truth 2]"
+     }
+    },
+    {
+     "id": "three",
+     "layout": "verdict",
+     "say": "[Fact]. Fact! [Why].",
+     "media": "",
+     "text": {
+      "title": "[Fact]",
+      "stamp": "Fact",
+      "subtitle": "[Why]"
+     }
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "How many did you know? Follow for more.",
+     "media": "",
+     "text": {
+      "title": "How many did you know?",
+      "button": "Follow for more",
+      "contact": "[Page]"
      },
      "duration": 2.8
     }
@@ -2257,6 +1736,122 @@
   }
  },
  {
+  "id": "dish",
+  "group": "Local business",
+  "title": "Dish of the week",
+  "about": "A plate, what is in it, where to eat it",
+  "facts": [
+   {
+    "name": "Dish",
+    "ask": "Its name",
+    "sample": "Mushroom pappardelle"
+   },
+   {
+    "name": "Part 1",
+    "ask": "Something good in it",
+    "sample": "Fresh pasta"
+   },
+   {
+    "name": "Part 2",
+    "ask": "Another",
+    "sample": "Crispy sage"
+   },
+   {
+    "name": "Part 3",
+    "ask": "One more",
+    "sample": "Wild mushrooms"
+   },
+   {
+    "name": "Price",
+    "ask": "What it costs",
+    "sample": "$17"
+   },
+   {
+    "name": "Place",
+    "ask": "The restaurant",
+    "sample": "Your restaurant"
+   },
+   {
+    "name": "Address",
+    "ask": "Street and number",
+    "sample": "12 Harbour Street"
+   },
+   {
+    "name": "Hours",
+    "ask": "When it is open",
+    "sample": "Every day, 12 to 22"
+   }
+  ],
+  "project": {
+   "brief": "Dish: \nPart 1: \nPart 2: \nPart 3: \nPrice: \nPlace: \nAddress: \nHours: ",
+   "brand": {
+    "background": "#1d2b1f",
+    "text": "#fbf3e1",
+    "accent": "#f2a33a",
+    "font": "Gloock",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": ""
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "bf_emma",
+    "speed": 1
+   },
+   "transition": "fade",
+   "captions": {
+    "style": "plain"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "This week: [Dish].",
+     "media": "",
+     "text": {
+      "title": "[Dish]",
+      "subtitle": "This week only"
+     }
+    },
+    {
+     "id": "parts",
+     "layout": "labels",
+     "say": "[Part 1], [Part 2], and [Part 3].",
+     "media": "",
+     "text": {
+      "title": "What is in it"
+     },
+     "items": [
+      "[Part 1] | 26 | 33",
+      "[Part 2] | 76 | 42",
+      "[Part 3] | 42 | 58"
+     ]
+    },
+    {
+     "id": "price",
+     "layout": "product",
+     "say": "All of that for [Price].",
+     "media": "",
+     "text": {
+      "title": "[Dish]",
+      "price": "[Price]"
+     }
+    },
+    {
+     "id": "place",
+     "layout": "place",
+     "say": "Find us at [Address]. [Hours].",
+     "media": "",
+     "text": {
+      "title": "[Place]",
+      "address": "[Address]",
+      "hours": "[Hours]"
+     }
+    }
+   ]
+  }
+ },
+ {
   "id": "tour",
   "group": "Local business",
   "title": "Property tour",
@@ -2649,6 +2244,181 @@
       "address": "[Address]",
       "hours": "[Hours]"
      }
+    }
+   ]
+  }
+ },
+ {
+  "id": "results",
+  "group": "Agency",
+  "title": "Monthly results",
+  "about": "What happened this month, in numbers a client enjoys",
+  "facts": [
+   {
+    "name": "Client",
+    "ask": "Who it is for",
+    "sample": "Harbour Bikes"
+   },
+   {
+    "name": "Month",
+    "ask": "Which month",
+    "sample": "May"
+   },
+   {
+    "name": "Measure",
+    "ask": "What the chart counts",
+    "sample": "Website visits"
+   },
+   {
+    "name": "Growth",
+    "ask": "The change",
+    "sample": "+64%"
+   },
+   {
+    "name": "Month 1",
+    "ask": "First month and its number",
+    "sample": "Feb | 5200"
+   },
+   {
+    "name": "Month 2",
+    "ask": "Second",
+    "sample": "Mar | 6100"
+   },
+   {
+    "name": "Month 3",
+    "ask": "Third",
+    "sample": "Apr | 6900"
+   },
+   {
+    "name": "Month 4",
+    "ask": "This month",
+    "sample": "May | 8500"
+   },
+   {
+    "name": "Number 1",
+    "ask": "A result and what it is",
+    "sample": "312 | new enquiries"
+   },
+   {
+    "name": "Number 2",
+    "ask": "Another",
+    "sample": "48 | bike rentals booked"
+   },
+   {
+    "name": "Number 3",
+    "ask": "One more",
+    "sample": "4.8 | average review"
+   },
+   {
+    "name": "Next 1",
+    "ask": "First plan for next month",
+    "sample": "Two new landing pages"
+   },
+   {
+    "name": "Next 2",
+    "ask": "Second plan",
+    "sample": "Weekly short videos"
+   },
+   {
+    "name": "Next 3",
+    "ask": "Third plan",
+    "sample": "Ask riders for reviews"
+   },
+   {
+    "name": "Agency",
+    "ask": "Your name",
+    "sample": "Your agency"
+   }
+  ],
+  "project": {
+   "brief": "Client: \nMonth: \nMeasure: \nGrowth: \nMonth 1: \nMonth 2: \nMonth 3: \nMonth 4: \nNumber 1: \nNumber 2: \nNumber 3: \nNext 1: \nNext 2: \nNext 3: \nAgency: ",
+   "brand": {
+    "background": "#0d1526",
+    "text": "#f2f6ff",
+    "accent": "#b8f34a",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": "grid"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "hook",
+     "layout": "words",
+     "say": "[Client], here is your [Month].",
+     "media": "",
+     "text": {
+      "title": "[Client] in [Month]",
+      "highlight": "[Month]"
+     },
+     "tone": "accent"
+    },
+    {
+     "id": "chart",
+     "layout": "chart",
+     "say": "[Measure]: [Growth].",
+     "media": "",
+     "text": {
+      "title": "[Measure]",
+      "number": "[Growth]"
+     },
+     "items": [
+      "[Month 1]",
+      "[Month 2]",
+      "[Month 3]",
+      "[Month 4]"
+     ],
+     "duration": 5
+    },
+    {
+     "id": "numbers",
+     "layout": "numbers",
+     "say": "And what came out of it.",
+     "media": "",
+     "text": {
+      "title": "What came of it"
+     },
+     "items": [
+      "[Number 1]",
+      "[Number 2]",
+      "[Number 3]"
+     ],
+     "duration": 4.5
+    },
+    {
+     "id": "next",
+     "layout": "steps",
+     "say": "Next: [Next 1]. [Next 2]. And [Next 3].",
+     "media": "",
+     "text": {
+      "title": "Next month"
+     },
+     "items": [
+      "[Next 1]",
+      "[Next 2]",
+      "[Next 3]"
+     ]
+    },
+    {
+     "id": "end",
+     "layout": "cta",
+     "say": "Questions? Just reply.",
+     "media": "",
+     "text": {
+      "title": "Questions? Just reply",
+      "contact": "[Agency]"
+     },
+     "tone": "ink",
+     "duration": 2.8
     }
    ]
   }
@@ -3114,6 +2884,161 @@
      },
      "tone": "ink",
      "duration": 3
+    }
+   ]
+  }
+ },
+ {
+  "id": "explainer",
+  "group": "Explain",
+  "title": "Explainer",
+  "about": "The problem, your answer, how it works",
+  "facts": [
+   {
+    "name": "Problem",
+    "ask": "What goes wrong today",
+    "sample": "Missed calls are missed bookings"
+   },
+   {
+    "name": "Answer",
+    "ask": "What you offer",
+    "sample": "Your own booking page"
+   },
+   {
+    "name": "In short",
+    "ask": "How it helps, in a few words",
+    "sample": "Customers book while you work"
+   },
+   {
+    "name": "Screen",
+    "ask": "What the screen is called",
+    "sample": "Book a visit"
+   },
+   {
+    "name": "Screen 1",
+    "ask": "A line on it and a detail",
+    "sample": "Haircut | 45 min"
+   },
+   {
+    "name": "Screen 2",
+    "ask": "Another",
+    "sample": "Tuesday 14:30 | Free"
+   },
+   {
+    "name": "Screen 3",
+    "ask": "One more",
+    "sample": "Reminder | Sent the day before"
+   },
+   {
+    "name": "Screen button",
+    "ask": "The button on it",
+    "sample": "Confirm"
+   },
+   {
+    "name": "Step 1",
+    "ask": "How to start",
+    "sample": "Add your services"
+   },
+   {
+    "name": "Step 2",
+    "ask": "Then",
+    "sample": "Share the link"
+   },
+   {
+    "name": "Step 3",
+    "ask": "And last",
+    "sample": "Watch the calendar fill"
+   },
+   {
+    "name": "Contact",
+    "ask": "Website or phone",
+    "sample": "yourcompany.com"
+   }
+  ],
+  "project": {
+   "brief": "Problem: \nAnswer: \nIn short: \nScreen: \nScreen 1: \nScreen 2: \nScreen 3: \nScreen button: \nStep 1: \nStep 2: \nStep 3: \nContact: ",
+   "brand": {
+    "background": "#eaf0ff",
+    "text": "#131a3a",
+    "accent": "#3d5afe",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": "blobs"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_heart",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "style": "box"
+   },
+   "scenes": [
+    {
+     "id": "problem",
+     "layout": "words",
+     "say": "[Problem].",
+     "media": "",
+     "text": {
+      "title": "[Problem]"
+     },
+     "tone": "ink"
+    },
+    {
+     "id": "answer",
+     "layout": "idea",
+     "say": "There is a better way. [Answer].",
+     "media": "",
+     "text": {
+      "title": "[Answer]",
+      "icon": "bulb"
+     }
+    },
+    {
+     "id": "look",
+     "layout": "phone",
+     "say": "[In short].",
+     "media": "",
+     "text": {
+      "title": "[In short]",
+      "screen": "[Screen]",
+      "button": "[Screen button]"
+     },
+     "items": [
+      "[Screen 1] | check",
+      "[Screen 2] | calendar",
+      "[Screen 3] | bell"
+     ],
+     "duration": 5
+    },
+    {
+     "id": "steps",
+     "layout": "steps",
+     "say": "[Step 1]. [Step 2]. And [Step 3].",
+     "media": "",
+     "text": {
+      "title": "Three steps"
+     },
+     "items": [
+      "[Step 1]",
+      "[Step 2]",
+      "[Step 3]"
+     ]
+    },
+    {
+     "id": "action",
+     "layout": "cta",
+     "say": "Try it today.",
+     "media": "",
+     "text": {
+      "title": "Try it today",
+      "button": "Get started",
+      "contact": "[Contact]"
+     },
+     "tone": "accent",
+     "duration": 2.8
     }
    ]
   }
@@ -3730,6 +3655,81 @@
      },
      "tone": "accent",
      "duration": 3
+    }
+   ]
+  }
+ },
+ {
+  "id": "loop-offer",
+  "group": "Loop",
+  "title": "Offer loop",
+  "about": "Plays round and round, for ads and shop screens",
+  "facts": [
+   {
+    "name": "Offer",
+    "ask": "Two or three words",
+    "sample": "2 for 1"
+   },
+   {
+    "name": "Product",
+    "ask": "What it is for",
+    "sample": "Ramen Monday"
+   },
+   {
+    "name": "Terms",
+    "ask": "When, or for whom",
+    "sample": "Every Monday"
+   },
+   {
+    "name": "Price",
+    "ask": "What it costs",
+    "sample": "$14"
+   }
+  ],
+  "project": {
+   "brief": "Offer: \nProduct: \nTerms: \nPrice: ",
+   "brand": {
+    "background": "#e4331d",
+    "text": "#fff1dc",
+    "accent": "#ffc83a",
+    "font": "Bricolage Grotesque",
+    "bodyFont": "DM Sans",
+    "logo": "",
+    "ground": "stripes"
+   },
+   "voice": {
+    "engine": "fast",
+    "name": "af_bella",
+    "speed": 1
+   },
+   "transition": "slide",
+   "captions": {
+    "on": false
+   },
+   "loop": true,
+   "scenes": [
+    {
+     "id": "offer",
+     "layout": "rows",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": "[Offer]",
+      "subtitle": "[Terms]",
+      "rows": "[Product]"
+     },
+     "duration": 4
+    },
+    {
+     "id": "product",
+     "layout": "product",
+     "say": "",
+     "media": "",
+     "text": {
+      "title": "[Product]",
+      "price": "[Price]"
+     },
+     "duration": 4
     }
    ]
   }

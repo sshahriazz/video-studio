@@ -159,7 +159,7 @@ templates = [
   facts=[("Business", "Your name", "Harbour Dental"), ("Reason 1", "A reason to pick you", "Open until nine"), ("Reason 2", "Another", "No waiting room"), ("Reason 3", "One more", "You know the price first"), ("Proof", "A number and what it is", "1200 | happy patients"), ("Contact", "Website or phone", "yourbusiness.com")],
   brand=brand("#e9f7ff", "#06283d", "#0aa2c0", "rings", font="Titan One", body="Poppins"), voice="af_heart", transition="rise", captions={"style": "box"},
   scenes=[
-   scene("hook", "words", "Why [Business]?", tone="accent", title="Why [Business]?", highlight="Why", objects=[shape("s1", "blob", -34, -38, 26, "#ffffff/25", behind=True, stay="float"), shape("s2", "blob", 36, 38, 34, "#ffffff/20", behind=True, stay="float", stayLen=3.4)]),
+   scene("hook", "words", "Why [Business]?", tone="accent", title="Why [Business]?", highlight="Why", objects=[shape("blob", "blob", -34, -38, 26, "#ffffff/25", behind=True, stay="float"), shape("blob-2", "blob", 36, 38, 34, "#ffffff/20", behind=True, stay="float", stayLen=3.4)]),
    scene("one", "idea", "One. [Reason 1].", title="[Reason 1]", icon="clock"),
    scene("two", "idea", "Two. [Reason 2].", title="[Reason 2]", icon="heart", tone="ink"),
    scene("three", "idea", "Three. [Reason 3].", title="[Reason 3]", icon="check"),
@@ -339,6 +339,8 @@ for t in templates:
     assert used == known, (t["id"], used ^ known)
 
 out = [{"id": t["id"], "group": t["group"], "title": t["title"], "about": t["about"], "facts": [{"name": n, "ask": a, "sample": s} for n, a, s in t["facts"]], "project": project(t)} for t in templates]
+goals = ["Sell", "Build trust", "Get followers", "Local business", "Agency", "Explain", "Loop"]
+out.sort(key=lambda t: goals.index(t["group"]))
 (root / "files/templates.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
 print(len(out), "templates")
 
