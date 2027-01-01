@@ -280,7 +280,10 @@ pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys
 fn home_pick_scene(mut a: App) {
     let all = a.doc.scenes()
     for s in all { if s == a.scene { return } }
-    a.scene = if all.is_empty() { "" } else { all[0].clone() }
+    // The one that stands where the picked one was, as with Undo right after a new version.
+    let at: u64 = 0
+    for i in 0..a.film.spans.len() { if a.film.spans[i].id == a.scene { at = i } }
+    a.scene = if all.is_empty() { "" } else { all[std.num.min<u64>(at, all.len() - 1)].clone() }
     if a.key != "captions" { a.key = "" }
 }
 /// Writes the document now if it has changes. Changes made on disk meanwhile are kept as well.

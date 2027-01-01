@@ -1025,7 +1025,7 @@ fn line_read(mut a: App) needs { std.sys.Fs } {
         let own = line_str(j, "transition")
         let can = d.versions_of(s.id)
         let ways = ""
-        if can.len() > 1 { for n in 0..can.len() { if can[n] == s.id { ways = "${line_name(can[0])} ${n + 1}/${can.len()}" } } }
+        if can.len() > 1 { for n in 0..can.len() { if can[n] == s.id { ways = "${ways_name(can)} ${n + 1}/${can.len()}" } } }
         let one = LineScene { ways, id: s.id.clone(), start: s.start, end: s.end, min: s.min, voice: s.voice.clone(), voice_file: s.voice_file.clone(), voice_at: s.voice_at, voice_len: s.voice_len, way: if own.is_empty() { way.clone() } else { own.clone() }, own_way: !own.is_empty() }
         let m = line_str(j, "media")
         if line_is_video(m) {
@@ -1153,7 +1153,7 @@ pub fn tick_line(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
         a.line.seen_doc = a.doc.rev
         a.line.seen_film = a.film.whole.clone()
         line_read(mut a)
-        if a.line.ahead { a.line.ahead = false; if line_at(a, a.scene) is .Some(i) { a.t = a.line.scenes[i].start } }
+        if a.line.ahead { a.line.ahead = false; if line_at(a, a.scene) is .Some(i) { let s = a.line.scenes[i].clone(); a.t = s.start + std.num.min<f64>((s.end - s.start) * 0.4, 0.8) } }
         a.dirty = true
     }
     // A hand that rests during a drag must not split it into two undo steps.

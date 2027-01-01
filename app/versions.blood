@@ -27,6 +27,8 @@ pub fn cuts_of(shapes: Vec<str>, withs: Vec<str>) -> Vec<Cut> {
 }
 /// `hook-2` as a person says it.
 pub fn way_name(id: str) -> str { side_title(id.replace("-", " ")) }
+/// What the versions of a scene are called together: Hook for `hook`, `hook-2` and `hook-3`, whichever of them the video uses.
+pub fn ways_name(ids: Vec<str>) -> str { let out = ""; for x in ids { if out.is_empty() || x.len() < out.len() { out = x.clone() } }; way_name(out) }
 /// `16:9, Hook 2`
 pub fn cut_name(d: Doc, c: Cut) -> str {
     let shape = if c.shape.is_empty() { own_shape(d) } else { c.shape.clone() }
@@ -93,7 +95,7 @@ pub fn do_view(mut a: App, what: str, arg: str) -> bool needs { std.sys.Fs } {
             a.doc.set("scenes", json_list(out), a.now)
             a.doc.group = ""
             show_scene(mut a, id)
-            a.say("This is version ${have.len() + 1} of ${side_title(main)}. Change its words, picture or look. The other scenes stay the same.")
+            a.say("This is version ${have.len() + 1} of ${ways_name(have)}. Change its words, picture or look. The other scenes stay the same.")
         }
         "main" => {
             let main = a.doc.main_of(a.scene)

@@ -396,7 +396,7 @@ fn view_choices(a: App, mut v: ui.View<Msg>) {
     if !others.is_empty() {
         let one = a.doc.versions_of(others[0]).len() == others.len() + 1
         let (names, values): (Vec<str>, Vec<str>) = ([if one { "${way_name(a.doc.main_of(others[0]))} 1" } else { "As it is" }], [""])
-        for s in others { let all = a.doc.versions_of(s); for i in 0..all.len() { if all[i] == s { names.push("${way_name(all[0])} ${i + 1}") } }; values.push(s.clone()) }
+        for s in others { let all = a.doc.versions_of(s); for i in 0..all.len() { if all[i] == s { names.push("${ways_name(all)} ${i + 1}") } }; values.push(s.clone()) }
         several(a.look, mut v, "with", "Versions", names, values, p.withs)
     }
     v.row("two", ui.Box { gap: 16.0 }) { mut v =>
