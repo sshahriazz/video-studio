@@ -474,6 +474,11 @@ pub fn build_film(mut a: App) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys
 }
 /// Works out the timeline and writes the film file. Needs no window, so commands use it too.
 pub fn make_film(res: str, dir: str, doc: Doc) -> FilmState needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } { fk_make(res, dir, doc, FilmState {}, true) }
+/// The same in another file, so what the open app shows is left alone.
+fn make_film_at(res: str, dir: str, doc: Doc, path: str) -> FilmState needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let media: Vec<MediaInfo> = try { std.json.decode<Vec<MediaInfo>>(std.sys.Fs.read_text("$dir/.studio/media.json")?)? } catch { _ => [] }
+    fk_make(res, dir, doc, FilmState { dir: dir.clone(), path: path.clone(), media }, true)
+}
 
 // ---------- the running engine
 

@@ -17,6 +17,8 @@ pub struct Job { id: u64, kind: str, title: str, args: Vec<str> = []
 pub struct Jobs { all: Vec<Job> = [], opened: bool = false, picked: u64 = 0, last_id: u64 = 0, polled: u64 = 0
     /// The export dialog and what is chosen in it. Kept while the app is open.
     asking: bool = false, plan: ExportPlan = ExportPlan {}, reveal: bool = true, free: u64 = 0, todo: Vec<str> = [], rough: Vec<str> = []
+    /// What `check` found when the dialog was opened.
+    found: Vec<Issue> = []
     /// The project's layouts: when they were last looked at, and the files as they were seen and as they were dealt with.
     lay_at: u64 = 0, lay_seen: str = "", lay_done: str = ""
     /// The folder where a stopped export left a half-made file, and until when to look for it.
@@ -35,7 +37,7 @@ const WATCH: str = "app=$$1; log=$$2; shift 2; \"$$@\" & job=$$!; exec 2>/dev/nu
 /// Starts `studio DIR args…` in the background. A running job of the same kind is left alone.
 pub fn App.start_job(mut a: App, kind: str, title: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     if a.busy(kind) { return }
-    let quiet = kind == "probe"
+    let quiet = kind == "probe" || kind == "review" || kind == "look"
     let me = try { std.sys.Process.self_path()? } catch { _ => { a.warn("$title could not start: the app cannot find itself."); return } }
     let (path, id) = try { next_log(a.dir, quiet)? } catch { _ => { a.warn("$title could not start: its log cannot be written."); return } }
     // The command reads the project from disk, so what is on screen is saved first.
@@ -177,6 +179,9 @@ fn job_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.Env,
     a.dirty = true
     note_time(mut a, j)
     if j.kind == "probe" || j.kind.starts_with("install:") { health_ended(mut a, j); if j.quiet { return } }
+    // Without its pictures the list of changes is still of use.
+    if j.kind == "review" { return }
+    if j.kind == "look" { a.jobs.found = checked(j.data); return }
     if j.kind == "import" { home_brought(mut a, j) }
     if j.state == "failed" {
         a.warn("${j.title} did not finish. ${j.line}")
@@ -358,6 +363,7 @@ fn view_export(a: App, mut v: ui.View<Msg>) {
             if !a.jobs.rough.is_empty() { warn_line(a.look, mut v, "g", draft_words(a.jobs.rough)) }
             if !a.jobs.todo.is_empty() { warn_line(a.look, mut v, "f", "Template text left. ${std.text.join(a.jobs.todo, "; ")}") }
         }
+        view_found(a, mut v)
         v.row("acts", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             if todo > 0 && !a.busy("voice") { push_button(a.look, mut v, "voice", "Record voice first", .Secondary, act("jobs.voice", "")) }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
@@ -365,6 +371,25 @@ fn view_export(a: App, mut v: ui.View<Msg>) {
             let wait = a.busy("export") || a.busy("voice") || a.film.dur <= 0.0 || !a.film.missing.is_empty() || !a.jobs.todo.is_empty()
             ui.kit.button(mut v, "go", if a.busy("export") { "Exporting" } else if a.busy("voice") { "Recording voice" } else { "Export" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, disabled: wait }, a.look.theme, act("jobs.go", ""))
         }
+    }
+}
+/// What the check says. A click goes to the place. It never holds up the export.
+fn view_found(a: App, mut v: ui.View<Msg>) {
+    if a.busy("look") { v.row("looking", ui.Box { align: .Center, gap: 8.0 }) { mut v => ui.kit.spinner(mut v, "s", 12.0, a.look.soft); small(a.look, mut v, "t", "Checking the pictures and the sound") }; return }
+    if a.jobs.found.is_empty() { return }
+    v.col("found", ui.Box { gap: 6.0 }) { mut v =>
+        // A low window has less room under the choices.
+        let low = a.h <= 780.0
+        let most: u64 = if a.h > 860.0 { 5 } else if low { 1 } else { 2 }
+        if !low { head(a.look, mut v, "h", "Worth a look before you export") }
+        for i in 0..std.num.min<u64>(a.jobs.found.len(), most) {
+            let x = a.jobs.found[i].clone()
+            v.row("f$i", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+                wrapped(a.look, mut v, "t", if low && a.jobs.found.len() > 1 { "1 of ${a.jobs.found.len()} things to look at. ${x.message}" } else { x.message }, if x.scene.is_empty() { 440.0 } else { 370.0 }, true)
+                if !x.scene.is_empty() { v.spacer("s", .Fill, .Fixed { pt: 1.0 }); push_button(a.look, mut v, "go", "Show", .Ghost, act("jobs.point", "${x.scene}|${x.key}|${x.at}")) }
+            }
+        }
+        if !low && a.jobs.found.len() > most { small(a.look, mut v, "more", "and ${a.jobs.found.len() - most} more") }
     }
 }
 fn warn_line(k: Look, mut v: ui.View<Msg>, key: str, text: str) {
@@ -390,6 +415,18 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             a.jobs.todo = unfilled(a.res, a.doc)
             a.jobs.rough = l3_drafts(a.dir, a.doc)
             a.jobs.plan.name = clean_name(a.doc.text("name"))
+            a.jobs.found = []
+            a.start_job("look", "Check before the export", ["check", "--json"])
+        }
+        // `SCENE|KEY|SECONDS`: shows what the check is about.
+        "point" => {
+            let p = arg.split("|")
+            if p.len() != 3 { return false }
+            a.jobs.asking = false
+            if p[0].is_empty() { return true }
+            a.scene = p[0].clone(); a.key = p[1].clone(); a.tab = if a.key.is_empty() { 1 } else { 2 }
+            let t = std.num.parse_f64(p[2]) ?? -1.0
+            if t >= 0.0 { a.playing = false; a.t = t }
         }
         "set" => {
             let cut = try { std.text.find(arg, "|")? } catch { _ => return false }
@@ -441,7 +478,7 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
 
 const HELP: str = "Commands, all run in this folder:
   ./studio status                     the video, its scenes, and what is ready on this Mac
-  ./studio check                      problems to fix before an export
+  ./studio check [--quick]            problems to fix before an export; --quick reads only project.json
   ./studio voice [SCENE ...] [--again]  record voice lines that changed
   ./studio voice SCENE --take N       use an earlier take of an Expressive line
   ./studio music upbeat|calm          compose music as long as the video
@@ -453,10 +490,14 @@ const HELP: str = "Commands, all run in this folder:
   ./studio catalog [WORDS]            find things for 3D shots
   ./studio bloodshot ARGS             run Bloodshot itself
   ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
-                  [--quality small|high|best] [--name NAME] [--blur]"
+                  [--quality small|high|best] [--name NAME] [--blur]
+status, check, voice and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+What project.json may hold is in .studio/project.schema.json."
 
 /// `studio DIR COMMAND …`, run from a terminal or by a job. Returns the exit code.
-pub fn command(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+pub fn command(res: str, place: str, cmd: str, all: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let args: Vec<str> = []
+    for a in all { if a != "--json" { args.push(a.clone()) } }
     if !is_heavy(cmd) && cmd != "stills" && cmd != "check" && !in_job() { return command_now(res, place, cmd, args) }
     // The Expressive voice needs several GB, so it is not a quick one. The setup of Bloodshot replaces files that 3D shots and layouts use.
     let kind: str = if cmd == "voice" && (try { load_doc(place)?.text("voice/engine") == "expressive" } catch { _ => false }) { "voice-expressive" } else if cmd == "install" && args.len() > 0 && args[0] == "bloodshot" { "setup-3d" } else { cmd.clone() }
@@ -467,15 +508,18 @@ pub fn command(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
     match move turn { .Some(t) => t.release(), .None => {} }
     code
 }
+/// A failure as JSON.
+@derive(std.Json) struct FailedNow { pub code: str, pub scene: str, pub message: str, pub fix: str }
 fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let code: u8 = 0u8
     // A job started without an open project has no folder.
     let dir = if place == "-" { "" } else { place.clone() }
     let bad: Option<Trouble> = try {
+        if as_json() && cmd != "status" && cmd != "check" && cmd != "voice" && cmd != "export" { fail Trouble { why: "--json works with status, check, voice and export.", code: "no_json" } }
         match cmd {
             "" | "help" | "--help" => tell(HELP)
             "status" => status_command(res, dir)?
-            "check" => code = check_command(res, dir)?
+            "check" => code = check_command(res, dir, args)?
             "voice" => voice_command(res, dir, args)?
             "music" => code = music_command(res, dir, args)
             "stills" => { fresh_layouts(res, dir)?; stills_command(res, dir, args)? }
@@ -484,63 +528,52 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "layouts" => layouts_command(res, dir)?
             "clip" | "clip-check" | "catalog" | "bloodshot" => code = clip_command(res, dir, cmd, args)
             "probe" => tell("%%data ${std.json.encode(look_over(res, if args.is_empty() { "" } else { args[0].clone() }))}")
+            "review-pics" => review_pics_command(res, dir)?
             "install" => install_command(res, if args.is_empty() { "" } else { args[0].clone() })?
             "remove" => remove_command(if args.is_empty() { "" } else { args[0].clone() })?
             _ => fail Trouble { why: "There is no command called $cmd. Run ./studio help." }
         }
         .None
     } catch { e => .Some(e) }
-    if bad is .Some(e) { tell(e.why); return 1u8 }
+    if bad is .Some(e) {
+        if as_json() { tell_json("{\"ok\":false,\"error\":${std.json.encode(FailedNow { code: e.code.clone(), scene: e.scene.clone(), message: e.why.clone(), fix: e.fix.clone() })}}") } else { tell(e.why) }
+        return 1u8
+    }
     code
 }
+@derive(std.Json) struct SceneNow { pub id: str, pub start: f64, pub end: f64, pub layout: str, pub voice: str, pub take: u64, pub takes: u64, pub media: str }
+@derive(std.Json) struct PartNow { pub id: str, pub name: str, pub state: str, pub note: str }
+@derive(std.Json) struct StatusNow { pub ok: bool, pub name: str, pub format: str, pub width: u32, pub height: u32, pub fps: u32, pub seconds: f64, pub music: str, pub scenes: Vec<SceneNow>, pub mac: Vec<PartNow> }
+/// `status`: the video, its scenes, and what is ready on this Mac.
 fn status_command(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let d = load_doc(dir)?
     let f = make_film(res, dir, d)
-    tell("${d.text("name")}: ${d.text("format")}, ${f.w} by ${f.h}, ${f.fps} frames a second, ${fixed(f.dur, 1)} s, ${d.scenes().len()} scenes")
+    let all: Vec<SceneNow> = []
     for s in d.scenes() {
-        let at = ""
-        for x in f.spans { if x.id == s { at = "${fixed(x.start, 2)} to ${fixed(x.end, 2)} s" } }
-        let voice = match voice_state(dir, d, s) { "ok" => { let n = takes_now(dir, d, s); let on = read_voice("$dir/voice/$s.json").take; let i: u64 = 0; for k in 0..n.len() { if n[k].n == on { i = k + 1 } }; if n.len() > 1 && i > 0 { "voice recorded, take $i of ${n.len()}" } else { "voice recorded" } }, "stale" => "voice out of date", "missing" => "voice not recorded", _ => "no voice line" }
-        let shows = d.text("scenes/$s/media")
-        tell("  $s: $at, ${d.text("scenes/$s/layout")}, $voice${if shows.is_empty() { "" } else { ", shows $shows" }}")
+        let n = SceneNow { id: s.clone(), start: 0.0, end: 0.0, layout: d.text("scenes/$s/layout"), voice: voice_state(dir, d, s), take: 0, takes: 0, media: d.text("scenes/$s/media") }
+        for x in f.spans { if x.id == s { n.start = x.start; n.end = x.end } }
+        if n.voice == "ok" {
+            let have = takes_now(dir, d, s)
+            let on = read_voice("$dir/voice/$s.json").take
+            n.takes = std.num.max<u64>(have.len(), 1)
+            n.take = 1
+            for k in 0..have.len() { if have[k].n == on { n.take = k + 1 } }
+        }
+        all.push(n)
     }
     let m = d.text("music/file")
+    if as_json() {
+        let mac: Vec<PartNow> = []
+        for x in look_over(res, "").needs_of { mac.push(PartNow { id: x.id.clone(), name: x.name.clone(), state: x.state.clone(), note: x.note.clone() }) }
+        tell_json(std.json.encode(StatusNow { ok: true, name: d.text("name"), format: d.text("format"), width: f.w, height: f.h, fps: f.fps, seconds: f.dur, music: m, scenes: all, mac }))
+        return
+    }
+    tell("${d.text("name")}: ${d.text("format")}, ${f.w} by ${f.h}, ${f.fps} frames a second, ${fixed(f.dur, 1)} s, ${all.len()} scenes")
+    for n in all {
+        let voice = match n.voice { "ok" => if n.takes > 1 && n.take > 0 { "voice recorded, take ${n.take} of ${n.takes}" } else { "voice recorded" }, "stale" => "voice out of date", "missing" => "voice not recorded", _ => "no voice line" }
+        tell("  ${n.id}: ${if n.end > 0.0 { "${fixed(n.start, 2)} to ${fixed(n.end, 2)} s" } else { "" }}, ${n.layout}, $voice${if n.media.is_empty() { "" } else { ", shows ${n.media}" }}")
+    }
     tell(if m.is_empty() { "Music: none" } else { "Music: $m" })
     tell("")
     tell(health_report(res, dir))
-}
-/// Lists what would spoil an export. 1 when there is something, so a script can tell.
-fn check_command(res: str, dir: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
-    let d = load_doc(dir)?
-    let bad: Vec<str> = []
-    for x in unfilled(res, d) { bad.push("Template text left in $x") }
-    for s in d.scenes() { match voice_state(dir, d, s) { "missing" => bad.push("$s: the voice line is not recorded. Run ./studio voice"), "stale" => bad.push("$s: the words changed since they were recorded. Run ./studio voice"), _ => {} } }
-    let built = try { fresh_layouts(res, dir)?; "" } catch { e => e.why }
-    if !built.is_empty() { bad.push(built) }
-    let f = film_of(res, dir, d)?
-    for x in f.missing { bad.push(x.clone()) }
-    // A file that is gone is in the list above.
-    for x in sound_plan(res, dir, d, f.spans, true).notes { if !x.contains(" was not found.") && !x.contains(" is not in this project.") { bad.push(x.clone()) } }
-    for x in outside(res, dir, f)? { bad.push(x.clone()) }
-    if bad.is_empty() { tell("Nothing to fix. ${fixed(f.dur, 1)} s, ${f.spans.len()} scenes."); return 0u8 }
-    for x in bad { tell(x) }
-    1u8
-}
-/// Words that run off the picture, seen by the engine itself in the middle of each scene.
-fn outside(res: str, dir: str, f: FilmState) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Trouble } {
-    let out: Vec<str> = []
-    let live = open_live(job_engine(res, dir), f.path, std.num.min<u32>(f.w, f.h))?
-    let bad: Option<Trouble> = try {
-        for s in f.spans {
-            let (r, _from) = live.ask("seen", s.start + (s.end - s.start) * 0.6)?
-            for x in r.seen {
-                if x.full || x.kind == "media" || x.w <= 0.0 { continue }
-                if x.x < -2.0 || x.y < -2.0 || x.x + x.w > f.w.to_f64() + 2.0 || x.y + x.h > f.h.to_f64() + 2.0 { out.push("${x.scene}: ${x.key} runs off the picture. Make it shorter or smaller.") }
-            }
-        }
-        .None
-    } catch { e => .Some(e) }
-    live.done()
-    if bad is .Some(e) { fail e }
-    out
 }

@@ -87,6 +87,18 @@ Claude Code runs in the terminal on the right, in your video's folder, with your
 
 Files the app can take in: most pictures (also HEIC, WebP, AVIF and SVG), videos (MP4, MOV, M4V, WebM, MKV, AVI), sound (MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, AIFF, CAF) and fonts (TTF, OTF). Videos the engine cannot step through frame by frame are converted once, and HDR becomes normal colour. Very large pictures are made smaller, still sharp enough for 4K.
 
+### Review what changed
+
+When Claude Code, or any other program, changes a video that was already finished, **Review 1 change** (or **Review 5 changes**) appears at the top. Your own edits are not in the list, and the first version that Claude makes of a new video needs no review.
+
+- The window shows each changed scene before and after, and in words what is different. What belongs to the whole video, such as the brand, comes first.
+- **Keep** accepts one scene, **Put back** returns it to how it was. **Keep everything** and **Put everything back** do all at once.
+- **Later** closes the window. The list waits, also when you close the app.
+- Putting back is one undo step. When the words of a voice line go back, record the line again.
+- Changes to `scenes.blood`, the layouts made for the video, are not in the list. Ask Claude to take those back.
+
+A mistake in the changed file, such as a number in quotes, is shown at the foot of the window. Claude Code is told at once too, so it can correct it.
+
 ## 4. The picture
 
 - **Play** and **Pause** start and stop the preview, with sound.
@@ -276,6 +288,7 @@ Press **Export**. Finished videos go to the `exports` folder of your video and a
 
 - The window shows about how big the file will be and how much space is free.
 - **Record voice first** appears when lines are missing or out of date (**Recording voice** while it runs).
+- **Worth a look before you export** lists what a viewer would have trouble with: words that are hard to read, run off the picture, lie over each other or under the buttons of phone apps, and more than 2.5 seconds without sound. **Show** takes you there. You can export all the same.
 - The button says **Exporting** while it works.
 - The app plays every finished file to the end and checks it before you get it. A file that fails is not saved.
 
@@ -351,7 +364,7 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 <!-- auto:commands -->
 ```text
 ./studio status                     the video, its scenes, and what is ready on this Mac
-./studio check                      problems to fix before an export
+./studio check [--quick]            problems to fix before an export; --quick reads only project.json
 ./studio voice [SCENE ...] [--again]  record voice lines that changed
 ./studio voice SCENE --take N       use an earlier take of an Expressive line
 ./studio music upbeat|calm          compose music as long as the video
@@ -364,8 +377,19 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio bloodshot ARGS             run Bloodshot itself
 ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
                 [--quality small|high|best] [--name NAME] [--blur]
+status, check, voice and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+What project.json may hold is in .studio/project.schema.json.
 ```
 <!-- /auto -->
+
+`check` ends with code 1 when there is something to fix. Lines that begin with "Advice" are worth a look and do not count as a fault.
+
+With `--json` the answer is one JSON object, and everything meant for people goes to the error output:
+
+```json
+{"ok":false,"problems":1,"issues":[{"code":"off_picture","level":"problem","scene":"hook","key":"text.title","path":"scenes/hook","at":1.9,"message":"hook: Title runs off the picture.","fix":"Make it shorter or smaller."}]}
+{"ok":false,"error":{"code":"no_such_scene","scene":"intro","message":"There is no scene called intro. Scenes: hook, offer.","fix":""}}
+```
 
 ## 17. Files of a video
 

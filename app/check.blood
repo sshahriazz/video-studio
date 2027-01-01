@@ -1,0 +1,286 @@
+/// What would spoil a video, found before anyone else sees it: mistakes in project.json, words that are hard to read or
+/// lie under a phone's buttons, and silence. `./studio check` tells it, and so does the app after Claude changed something.
+namespace studio
+
+/// `level` is `problem` for what has to be fixed and `advice` for what is worth a look. `path` is the field in project.json.
+@derive(std.Json, Eq) pub struct Issue { pub code: str, pub level: str, pub scene: str = "", pub key: str = "", pub path: str = "", pub at: f64 = -1.0, pub message: str, pub fix: str = "" }
+pub fn Issue.line(x: Issue) -> str { "${if x.level == "advice" { "Advice: " } else { "" }}${x.message}${if x.fix.is_empty() { "" } else { " ${x.fix}" }}" }
+
+// ---------- project.json against its schema
+
+/// Checks a value against a part of `template/project.schema.json`. It knows the words of JSON Schema that the file uses.
+fn schema_look(all: std.json.Value, rule: std.json.Value, v: std.json.Value, path: str, mut out: Vec<Issue>) {
+    if out.len() > 40 { return }
+    let r = fk_str(rule, "$$ref")
+    if !r.is_empty() { schema_look(all, fk_sub(fk_sub(all, "$$defs"), r.replace("#/$$defs/", "")), v, path, mut out); return }
+    let want = fk_str(rule, "type")
+    let good = match want { "string" => v.as_str() is .Some(_), "number" => v.as_f64() is .Some(_), "boolean" => v.as_bool() is .Some(_), "array" => v.is_array(), "object" => v.is_object(), _ => true }
+    if !good {
+        let need = match want { "string" => "text in quotes", "number" => "a number without quotes", "boolean" => "true or false", "array" => "a list in [ ]", _ => "an object in { }" }
+        out.push(schema_issue("wrong_type", "problem", path, "$path is ${schema_said(v)}.", "It has to be $need."))
+        return
+    }
+    if want == "string" {
+        let s = v.as_str() ?? ""
+        match fk_sub(rule, "enum") { .List { items } => {
+            let some = false
+            let names: Vec<str> = []
+            for i in 0..items.len() { let n = items[i].as_str() ?? ""; if n == s { some = true }; if !n.is_empty() { names.push(n) } }
+            if !some { out.push(schema_issue("unknown_value", "problem", path, "$path is \"$s\".", "It can be ${std.text.join(names, ", ")}.")) }
+        }, _ => {} }
+        if fk_str(rule, "format") == "colour" && !s.is_empty() && side_hex(s) is .None { out.push(schema_issue("not_a_colour", "problem", path, "$path is \"$s\", which is not a colour.", "Write it such as #e4572e.")) }
+    }
+    if want == "number" {
+        let n = v.as_f64() ?? 0.0
+        let (low, high) = (fk_num(rule, "minimum", n), fk_num(rule, "maximum", n))
+        if n < low || n > high { out.push(schema_issue("out_of_range", "problem", path, "$path is ${schema_number(n)}.", "It goes from ${schema_number(low)} to ${schema_number(high)}.")) }
+    }
+    match v {
+        .List { items } => for i in 0..items.len() {
+            let id = fk_str(items[i], "id")
+            schema_look(all, fk_sub(rule, "items"), items[i], "$path/${if id.is_empty() { "$i" } else { id }}", mut out)
+        }
+        .Object { keys, values } => {
+            let (known, other) = (fk_sub(rule, "properties"), fk_sub(rule, "additionalProperties"))
+            for i in 0..keys.len() {
+                let here = if path.is_empty() { keys[i].clone() } else { "$path/${keys[i]}" }
+                if known.get_view(keys[i]) is .Some(x) { schema_look(all, x.to_owned(), values[i], here, mut out) }
+                else if other.is_object() { schema_look(all, other, values[i], here, mut out) }
+                else if other.as_bool() == .Some(false) {
+                    let near = schema_near(keys[i], known)
+                    out.push(schema_issue("unknown_field", "advice", here, "$here is not a field the app knows, so it does nothing.", if near.is_empty() { "" } else { "Did you mean \"$near\"?" }))
+                }
+            }
+            match fk_sub(rule, "required") { .List { items } => for i in 0..items.len() { let k = items[i].as_str() ?? ""; if !fk_has(v, k) { out.push(schema_issue("missing_field", "problem", if path.is_empty() { k } else { "$path/$k" }, "${if path.is_empty() { "project.json" } else { path }} has no \"$k\".", "")) } }, _ => {} }
+        }
+        _ => {}
+    }
+}
+fn schema_issue(code: str, level: str, path: str, message: str, fix: str) -> Issue {
+    let p = path.split("/")
+    let scene = if p.len() > 1 && p[0] == "scenes" { p[1].clone() } else { "" }
+    let key = if p.len() > 3 && (p[2] == "fx" || p[2] == "place") { p[3].clone() } else if p.len() > 3 && p[2] == "text" { "text.${p[3]}" } else { "" }
+    Issue { code: code.clone(), level: level.clone(), scene, key, path: path.clone(), message: message.clone(), fix: fix.clone() }
+}
+fn schema_number(n: f64) -> str { let s = fixed(n, 2); while s.contains(".") && (s.ends_with("0") || s.ends_with(".")) { let dot = s.ends_with("."); s = s[0..s.len() - 1].clone(); if dot { break } }; s }
+fn schema_said(v: std.json.Value) -> str { let s = v.encode(); if s.len() > 40 { if v.is_array() { "a list" } else if v.is_object() { "an object" } else { "a long text" } } else { s } }
+/// The known field that looks most like `name`, when one is close enough to be meant.
+fn schema_near(name: str, known: std.json.Value) -> str {
+    let (best, least): (str, u64) = ("", 3)
+    match known { .Object { keys, .. } => for i in 0..keys.len() { let n = schema_apart(std.text.lower(name.replace("_", "")), std.text.lower(keys[i].replace("_", ""))); if n < least && n < keys[i].len() { least = n; best = keys[i].clone() } }, _ => {} }
+    best
+}
+/// How many letters have to be changed, added or left out to turn one word into the other.
+fn schema_apart(a: str, b: str) -> u64 {
+    let row: Vec<u64> = []
+    for j in 0..b.len() + 1 { row.push(j) }
+    for i in 0..a.len() {
+        let last = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let up = row[j + 1]
+            row[j + 1] = std.num.min<u64>(std.num.min<u64>(up + 1, row[j] + 1), last + if a.byte(i) == b.byte(j) { 0 } else { 1 })
+            last = up
+        }
+    }
+    row[b.len()]
+}
+/// What is wrong with the document itself. Quick: nothing is drawn.
+pub fn doc_issues(res: str, d: Doc) -> Vec<Issue> needs { std.sys.Fs } {
+    let out: Vec<Issue> = []
+    let rules = try { std.json.Value.parse(std.sys.Fs.read_text("$res/template/project.schema.json")?)? } catch { _ => return out }
+    schema_look(rules, rules, d.root, "", mut out)
+    out
+}
+
+// ---------- what can be seen and heard
+
+/// How light a colour is to the eye, 0 to 1, and how far apart two are: 1 is the same, 21 is black on white.
+fn eye_light(r: u8, g: u8, b: u8) -> f64 {
+    0.2126 * eye_linear(r) + 0.7152 * eye_linear(g) + 0.0722 * eye_linear(b)
+}
+fn eye_linear(x: u8) -> f64 { let c = x.to_f64() / 255.0; if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) } }
+fn eye_apart(a: f64, b: f64) -> f64 { (std.num.max<f64>(a, b) + 0.05) / (std.num.min<f64>(a, b) + 0.05) }
+/// The middle value of a list.
+fn eye_middle(list: Vec<f64>) -> f64 { if list.is_empty() { return 0.0 }; let all = list.clone(); all.sort_by { a: f64, b: f64 => if a < b { Ordering.Less } else if a > b { Ordering.Greater } else { Ordering.Equal } }; all[all.len() / 2] }
+/// How well the words in a box stand out. `both` is the picture, `without` the same with the words hidden. The points that
+/// differ are the words, and with a shape behind them the shape as well: then the two are told apart by their light.
+fn words_stand_out(both: [u8], without: [u8], w: u64, h: u64, x0: u64, y0: u64, x1: u64, y1: u64) -> f64 {
+    let (ink, under): (Vec<f64>, Vec<f64>) = ([], [])
+    let most: f64 = 0.0
+    let light: Vec<(f64, f64)> = []
+    for y in y0..std.num.min<u64>(y1, h) { for x in x0..std.num.min<u64>(x1, w) {
+        let i = (y * w + x) * 4
+        let a = eye_light(both[i + 2], both[i + 1], both[i])
+        let b = eye_light(without[i + 2], without[i + 1], without[i])
+        most = std.num.max<f64>(most, std.f64.abs(a - b))
+        light.push((a, b))
+    } }
+    if most < 0.004 || light.is_empty() { return 1.0 }
+    // Only the heart of the letters: their edges are mixed with what is under them.
+    for p in light { if std.f64.abs(p.0 - p.1) > most * 0.6 { ink.push(p.0); under.push(p.1) } }
+    let plain_ = eye_apart(eye_middle(ink), eye_middle(under))
+    if ink.len() * 100 < light.len() * 55 { return plain_ }
+    // More than half of the box changed: a pill or a button. Its words are the smaller part, at the other end.
+    let all: Vec<f64> = []
+    for p in light { all.push(p.0) }
+    let ground = eye_middle(all)
+    let far: Vec<f64> = []
+    let top: f64 = 0.0
+    for a in all { top = std.num.max<f64>(top, std.f64.abs(a - ground)) }
+    for a in all { if std.f64.abs(a - ground) > top * 0.6 { far.push(a) } }
+    eye_apart(eye_middle(far), ground)
+}
+/// Draws every scene twice, with and without its words, and looks at what a viewer would have trouble with.
+fn picture_issues(res: str, dir: str, d: Doc, f: FilmState) -> Vec<Issue> needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let out: Vec<Issue> = []
+    let engine = job_engine(res, dir)
+    let live = open_live(engine, f.path, 540u32)?
+    let times: Vec<f64> = []
+    let seen: Vec<Vec<Seen>> = []
+    let pics: Vec<std.bytes.Bytes> = []
+    let (w, h): (u64, u64) = (0, 0)
+    let bare = Doc { root: d.root.clone() }
+    let bad: Option<Trouble> = try {
+        for s in f.spans {
+            // Late enough for the words to have come in, and before the next scene comes.
+            let t = s.start + (s.end - s.start) * 0.72
+            let here = live.ask("seen", t)?.0.seen
+            let (r, from) = live.ask("frame", t)?
+            if r.w > 0 { w = r.w; h = r.h }
+            let b = std.bytes.Bytes.new()
+            b.push_bytes(live.got.view_range(from, from + r.bytes))
+            pics.push(move b); times.push(t)
+            for x in here { if x.kind == "text" && x.scene == s.id { bare.root = with(bare.root, parts_of("scenes/${s.id}/fx/${x.key}/hidden"), 0, .Some(std.json.Value.Bool { value: true })) } }
+            seen.push(here)
+        }
+        .None
+    } catch { e => .Some(e) }
+    live.done()
+    if bad is .Some(e) { fail e }
+    if w == 0 && !pics.is_empty() { let k = 540.0 / std.num.min<u32>(f.w, f.h).to_f64(); w = (f.w.to_f64() * k / 2.0 + 0.5).to_u64() * 2; h = (f.h.to_f64() * k / 2.0 + 0.5).to_u64() * 2 }
+    let second = make_film_at(res, dir, bare, "$dir/.studio/film-bare-${std.sys.Process.pid()}.json")
+    let also = open_live(engine, second.path, 540u32)?
+    // The engine gives the boxes in points of the picture it drew.
+    let (fw, fh) = (w.to_f64(), h.to_f64())
+    let (left, top, right, low) = covered_by_phone(f.w, f.h)
+    let bad2: Option<Trouble> = try {
+        for i in 0..f.spans.len() {
+            let s = f.spans[i].clone()
+            let (r, from) = also.ask("frame", times[i])?
+            let words: Vec<Seen> = []
+            for x in seen[i] { if x.scene == s.id && x.kind == "text" && x.w > 1.0 && x.h > 1.0 { words.push(x.clone()) } }
+            for x in words {
+                let what = side_name(x.key)
+                if x.x < -2.0 || x.y < -2.0 || x.x + x.w > fw + 2.0 || x.y + x.h > fh + 2.0 {
+                    out.push(Issue { code: "off_picture", level: "problem", scene: s.id.clone(), key: x.key.clone(), path: "scenes/${s.id}", at: times[i], message: "${s.id}: $what runs off the picture.", fix: "Make it shorter or smaller." })
+                    continue
+                }
+                // What is left of the box between the buttons. A corner under them does no harm.
+                let free_w = std.num.max<f64>(std.num.min<f64>(x.x + x.w, fw * (1.0 - right)) - std.num.max<f64>(x.x, fw * left), 0.0)
+                let free_h = std.num.max<f64>(std.num.min<f64>(x.y + x.h, fh * (1.0 - low)) - std.num.max<f64>(x.y, fh * top), 0.0)
+                if f.h > f.w && x.key != "captions" && free_w * free_h < 0.85 * x.w * x.h {
+                    out.push(Issue { code: "under_phone_buttons", level: "advice", scene: s.id.clone(), key: x.key.clone(), path: "scenes/${s.id}/place/${x.key}", at: times[i], message: "${s.id}: $what lies where phone apps draw their own buttons and texts.", fix: "Move it towards the middle." })
+                }
+                if r.bytes != w * h * 4 || pics[i].len() != r.bytes { continue }
+                let (x0, y0) = (std.num.max<f64>(x.x, 0.0).to_u64(), std.num.max<f64>(x.y, 0.0).to_u64())
+                let (x1, y1) = ((x.x + x.w).to_u64() + 1, (x.y + x.h).to_u64() + 1)
+                let apart = words_stand_out(pics[i].view_of(), also.got.view_range(from, from + r.bytes), w, h, x0, y0, x1, y1)
+                // 3 is what the rules for accessible pages ask of large letters. Words in a video are large, and often have a shadow.
+                if apart > 1.05 && apart < 2.2 { out.push(Issue { code: "hard_to_read", level: "advice", scene: s.id.clone(), key: x.key.clone(), path: "scenes/${s.id}/fx/${x.key}/color", at: times[i], message: "${s.id}: $what is hard to read, its contrast is ${fixed(apart, 1)} to 1.", fix: "Aim for 3 or more: change its colour, or darken the picture." }) }
+            }
+            for a in 0..words.len() { for b in a + 1..words.len() {
+                let (p, q) = (words[a].clone(), words[b].clone())
+                let wide = std.num.min<f64>(p.x + p.w, q.x + q.w) - std.num.max<f64>(p.x, q.x)
+                let tall = std.num.min<f64>(p.y + p.h, q.y + q.h) - std.num.max<f64>(p.y, q.y)
+                if wide > 0.0 && tall > 0.0 && wide * tall > 0.15 * std.num.min<f64>(p.w * p.h, q.w * q.h) { out.push(Issue { code: "overlap", level: "advice", scene: s.id.clone(), key: p.key.clone(), path: "scenes/${s.id}/place/${p.key}", at: times[i], message: "${s.id}: ${side_name(p.key)} and ${side_name(q.key)} lie over each other.", fix: "Move one of them." }) }
+            } }
+        }
+        .None
+    } catch { e => .Some(e) }
+    also.done()
+    let _ = try { std.sys.Fs.remove(second.path)?; true } catch { _ => false }
+    if bad2 is .Some(e) { fail e }
+    out
+}
+/// Longer than this without any sound feels like a fault.
+const QUIET: f64 = 2.5
+/// Stretches without voice, music, effects or the sound of a video. `heard` is from and to, in film seconds.
+fn silence_issues(heard: Vec<(f64, f64)>, spans: Vec<Span>, dur: f64) -> Vec<Issue> {
+    if dur <= 0.0 { return [] }
+    if heard.is_empty() { return [Issue { code: "no_sound", level: "advice", message: "The whole video is silent.", fix: "Record the voice, or add music with ./studio music upbeat." }] }
+    let out: Vec<Issue> = []
+    let t: f64 = 0.0
+    loop {
+        // How far sound reaches without a stop from here, then where it begins again.
+        let more = true
+        while more { more = false; for x in heard { if x.0 <= t + 0.01 && x.1 > t + 0.001 { t = x.1; more = true } } }
+        if t >= dur - 0.01 { break }
+        let next = dur
+        for x in heard { if x.0 > t && x.0 < next { next = x.0 } }
+        if next - t > QUIET {
+            let scene = ""
+            for s in spans { if t + 0.05 >= s.start && t + 0.05 < s.end { scene = s.id.clone() } }
+            out.push(Issue { code: "silence", level: "advice", scene, at: t, message: "Nothing is heard from ${fixed(t, 1)} to ${fixed(next, 1)} s.", fix: "Add music, or make the scene shorter." })
+        }
+        t = next
+        if t >= dur - 0.01 { break }
+    }
+    out
+}
+fn heard_in(p: SoundPlan, f: FilmState) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for x in p.pieces {
+        let end = if x.to > x.from { x.at + x.to - x.from } else { x.at }
+        for s in f.spans { if x.to <= x.from && std.f64.abs(s.voice_at - x.at) < 0.002 { end = s.voice_at + s.voice_len } }
+        // Music with no end of its own plays to the end of the video.
+        if end <= x.at { end = f.dur }
+        out.push((x.at, end))
+    }
+    out
+}
+
+/// Everything there is to say about the project, problems first.
+pub fn all_issues(res: str, dir: str, d: Doc) -> (Vec<Issue>, FilmState) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let bad = doc_issues(res, d)
+    for x in unfilled(res, d) { bad.push(Issue { code: "template_text", level: "problem", scene: x.split(":")[0].clone(), message: "Template text left in $x.", fix: "" }) }
+    for s in d.scenes() { match voice_state(dir, d, s) {
+        "missing" => bad.push(Issue { code: "voice_missing", level: "problem", scene: s.clone(), path: "scenes/$s/say", message: "$s: the voice line is not recorded.", fix: "Run ./studio voice" })
+        "stale" => bad.push(Issue { code: "voice_old", level: "problem", scene: s.clone(), path: "scenes/$s/say", message: "$s: the words or the voice changed since it was recorded.", fix: "Run ./studio voice" })
+        _ => {}
+    } }
+    let built = try { fresh_layouts(res, dir)?; "" } catch { e => e.why }
+    if !built.is_empty() { bad.push(Issue { code: "layouts", level: "problem", path: "scenes.blood", message: built.clone(), fix: "" }) }
+    let f = film_of(res, dir, d)?
+    // When the layouts could not be built, that is said once and not again for every scene.
+    for x in f.missing { if !built.is_empty() && x.ends_with("is not built yet") { continue }; bad.push(Issue { code: "file", level: "problem", scene: if x.contains(":") && d.scenes().contains(x.split(":")[0]) { x.split(":")[0].clone() } else { "" }, message: x.clone(), fix: "" }) }
+    let p = sound_plan(res, dir, d, f.spans, true)
+    // A file that is gone is in the list above.
+    for x in p.notes { if !x.contains(" was not found.") && !x.contains(" is not in this project.") { bad.push(Issue { code: "sound", level: "problem", message: x.clone(), fix: "" }) } }
+    for x in picture_issues(res, dir, d, f)? { bad.push(x.clone()) }
+    for x in silence_issues(heard_in(p, f), f.spans, f.dur) { bad.push(x.clone()) }
+    let out: Vec<Issue> = []
+    for level in ["problem", "advice"] { for x in bad { if x.level == level && !out.contains(x) { out.push(x.clone()) } } }
+    (out, move f)
+}
+@derive(std.Json) struct Checked { pub ok: bool = true, pub problems: u64 = 0, pub issues: Vec<Issue> = [] }
+/// What the check found, for the export dialog. It leaves out what the dialog says already.
+fn checked(data: str) -> Vec<Issue> {
+    let c = try { std.json.decode<Checked>(data)? } catch { _ => return [] }
+    let out: Vec<Issue> = []
+    for x in c.issues { if x.code != "voice_missing" && x.code != "voice_old" && x.code != "template_text" && x.code != "file" { out.push(x.clone()) } }
+    out
+}
+/// Lists what would spoil an export. 1 when there is a problem, so a script can tell. `--quick` looks at project.json only.
+fn check_command(res: str, dir: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let d = load_doc(dir)?
+    let found: Vec<Issue> = []
+    let (long, scenes): (f64, u64) = (0.0, d.scenes().len())
+    if args.contains("--quick") { found = doc_issues(res, d) } else { let (x, f) = all_issues(res, dir, d)?; found = x; long = f.dur }
+    let bad: u64 = 0
+    for x in found { if x.level == "problem" { bad += 1 } }
+    if as_json() { tell_json(std.json.encode(Checked { ok: bad == 0, problems: bad, issues: found.clone() })); return if bad > 0 { 1u8 } else { 0u8 } }
+    for x in found { tell(x.line()) }
+    if bad == 0 { tell("Nothing to fix. ${if long > 0.0 { "${fixed(long, 1)} s, " } else { "" }}$scenes scenes.") }
+    if bad > 0 { 1u8 } else { 0u8 }
+}

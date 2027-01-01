@@ -11,3 +11,5 @@
 - `tools/golden.py APP` compares small fixed videos with approved ones in `tests/golden`. When a change is meant to look or sound different, run it with `--approve`, look at the new pictures, and commit them with the change.
 - Before a release, also run `tools/golden.py APP --voices` and `--shot` on a Mac that has those parts. GitHub runs the voices by itself, in `voices.yml`, but not the 3D shot.
 - A new voice goes in `speakers()` in `app/voice_menu.blood`, and its sample is made with `tools/voice-samples.sh APP`. The list of keys is in `app/keys.blood`, which FEATURES.md copies.
+- A new field of `project.json` goes into `files/template/project.schema.json` too, with its limits, or `./studio check` calls it unknown.
+- `app/check.blood` holds what `./studio check` finds; each finding has a short `code` that programs rely on, so do not rename one. `app/review.blood` holds the list of changes from outside.

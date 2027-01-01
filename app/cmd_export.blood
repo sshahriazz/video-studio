@@ -75,7 +75,7 @@ fn film_has_sound(path: str) -> bool needs { std.sys.Fs } {
 }
 /// The film of a project, or why there is none.
 fn film_of(res: str, dir: str, d: Doc) -> FilmState needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
-    if d.scenes().is_empty() { fail Trouble { why: "Add at least one scene first." } }
+    if d.scenes().is_empty() { fail Trouble { why: "Add at least one scene first.", code: "no_scenes" } }
     let f = make_film(res, dir, d)
     if !f.error.is_empty() { fail Trouble { why: f.error.clone() } }
     if f.path.is_empty() || f.dur <= 0.0 { fail Trouble { why: "The film could not be put together." } }
@@ -130,17 +130,17 @@ pub fn export_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
     let p = read_plan(args)?
     let d = load_doc(dir)?
     let left = unfilled(res, d)
-    if !left.is_empty() { fail Trouble { why: "The template's text is not finished. ${std.text.join(left, "; ")}." } }
+    if !left.is_empty() { fail Trouble { why: "The template's text is not finished. ${std.text.join(left, "; ")}.", code: "template_text", scene: left[0].split(":")[0].clone(), fix: "Replace the words in [ ]." } }
     tell_part(0.0, "Putting the film together")
     let f = film_of(res, dir, d)?
-    if !f.missing.is_empty() { fail Trouble { why: "Not ready to export. ${std.text.join(f.missing, "; ")}." } }
+    if !f.missing.is_empty() { fail Trouble { why: "Not ready to export. ${std.text.join(f.missing, "; ")}.", code: "file", fix: "Run ./studio check --json for each of them." } }
     for s in d.scenes() { match voice_state(dir, d, s) { "missing" => tell("Note: the voice line of $s is not recorded, so it is silent."), "stale" => tell("Note: the words of $s changed since they were recorded."), _ => {} } }
     let rough = l3_drafts(dir, d)
     if !rough.is_empty() { tell("Note: ${draft_words(rough)}") }
     let fps = if p.fps == 0u32 { std.num.max<u32>(f.fps, 1u32) } else { p.fps }
     let need = export_bytes(p, f.w, f.h, fps, f.dur)
     let have = free_space(dir)
-    if have > 0 && have < need + need / 2 + 300000000 { fail Trouble { why: "This export needs about ${gb(need)} and only ${gb(have)} is free. Free some space or choose a smaller size." } }
+    if have > 0 && have < need + need / 2 + 300000000 { fail Trouble { why: "This export needs about ${gb(need)} and only ${gb(have)} is free. Free some space or choose a smaller size.", code: "disk_full" } }
     let sound = film_has_sound(f.path)
     let heard = !d.text("music/file").is_empty()
     for x in f.spans { if !x.voice_file.is_empty() { heard = true } }
@@ -166,6 +166,7 @@ pub fn export_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
     try { std.sys.Fs.rename(tmp, "$dir/$out")? } catch { _ => fail Trouble { why: "The finished video could not be moved to the exports folder." } }
     tell_part(1.0, "Saved $out, ${gb(file_len("$dir/$out"))}")
     tell_file(out)
+    if as_json() { tell_json("{\"ok\":true,\"file\":${std.json.encode(out)},\"bytes\":${file_len("$dir/$out")},\"seconds\":${fixed(f.dur, 3)}}") }
 }
 /// What a person has to know about 3D shots that were only drafted.
 fn draft_words(names: Vec<str>) -> str { if names.len() == 1 { "The 3D shot ${names[0]} is only a quick draft, small and rough. Open it and press Use in the video for the full picture." } else { "These 3D shots are only quick drafts, small and rough: ${std.text.join(names, ", ")}. Open each one and press Use in the video for the full picture." } }
@@ -219,7 +220,7 @@ fn draw_prores(res: str, dir: str, f: FilmState, p: ExportPlan, fps: u32, sound:
     if !ends_well(end) { fail Trouble { why: "The video encoder stopped." } }
 }
 /// Reads the whole finished file back. A bad file is never handed over.
-fn check_export(res: str, file: str, f: FilmState, p: ExportPlan, fps: u32, sound: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn check_export(res: str, file: str, f: FilmState, p: ExportPlan, fps: u32, sound: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let args: Vec<str> = ["-hide_banner", "-xerror", "-i", file.clone(), "-map", "0:v:0", "-vf", "blackdetect=d=0.2:pix_th=0.05"]
     if sound { for x in ["-map", "0:a:0", "-af", "volumedetect"] { args.push(x.clone()) } }
     for x in ["-f", "null", "-"] { args.push(x.clone()) }
@@ -244,6 +245,6 @@ fn check_export(res: str, file: str, f: FilmState, p: ExportPlan, fps: u32, soun
         tell_check(got, size, .Some(loud))
     } else { tell_check(got, size, .None) }
 }
-fn tell_check(got: f64, size: str, loud: Option<f64>) needs { std.sys.Stdio } {
+fn tell_check(got: f64, size: str, loud: Option<f64>) needs { std.sys.Env, std.sys.Stdio } {
     tell("Checked: $size, ${fixed(got, 0)} pictures, ${if loud is .Some(x) { "sound ${fixed(x, 1)} dB on average" } else { "no sound in this film" }}.")
 }

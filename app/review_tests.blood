@@ -1,0 +1,59 @@
+/// What counts as a change from outside, and what keeping and putting back does to the document.
+namespace studio
+
+fn rt_doc(text: str) -> std.json.Value { try { std.json.Value.parse(text)? } catch { _ => std.json.Value.Null } }
+const RT_A: str = "{\"name\":\"A\",\"fps\":30,\"scenes\":[{\"id\":\"one\",\"say\":\"Hello\",\"text\":{\"title\":\"Hi\"}},{\"id\":\"two\",\"media\":\"a.jpg\"},{\"id\":\"three\"}]}"
+const RT_B: str = "{\"name\":\"A\",\"fps\":60,\"scenes\":[{\"id\":\"one\",\"say\":\"Hello you\",\"text\":{\"title\":\"Hi\"},\"place\":{\"text.title\":{\"x\":1,\"y\":2}}},{\"id\":\"new\"},{\"id\":\"three\"}]}"
+
+test "changes are listed by scene" {
+    let all = review_changes(rt_doc(RT_A), rt_doc(RT_B))
+    assert all.len() == 4
+    assert all[0].id == "" && all[0].lines[0].label == "Pictures a second" && all[0].lines[0].before == "30" && all[0].lines[0].after == "60"
+    assert all[1].id == "one" && all[1].lines.len() == 2
+    assert all[1].lines[0].label == "Voice line" && all[1].lines[0].after == "“Hello you”"
+    assert all[1].lines[1].label == "Title, place and size"
+    assert all[2].id == "new" && all[2].kind == "new"
+    assert all[3].id == "two" && all[3].kind == "gone"
+}
+test "putting everything back piece by piece gives the old video" {
+    let (a, b) = (rt_doc(RT_A), rt_doc(RT_B))
+    let now = b.clone()
+    for id in ["", "one", "two", "new"] { now = review_copy(now, a, id) }
+    assert review_changes(a, now).is_empty()
+    assert home_ids(fk_sub(now, "scenes")) == ["one", "two", "three"]
+    let kept = a.clone()
+    for id in ["new", "two", "one", ""] { kept = review_copy(kept, b, id) }
+    assert review_changes(kept, b).is_empty()
+}
+test "the person's own edits need no answer" {
+    let (a, b) = (rt_doc(RT_A), rt_doc(RT_B))
+    // After the change from outside, the person writes another title and the same voice line again.
+    let mine = with(with(b, ["scenes", "one", "text", "title"], 0, .Some(json_text("Mine"))), ["scenes", "one", "say"], 0, .Some(json_text("My words")))
+    let base = home_merge(b, mine, a)
+    for c in review_changes(base, mine) { if c.id == "one" { assert c.lines.len() == 1; assert c.lines[0].label == "Title, place and size" } }
+}
+test "mistakes in project.json are named" {
+    let rules = rt_doc("{\"type\":\"object\",\"properties\":{\"fps\":{\"type\":\"number\",\"minimum\":1,\"maximum\":120},\"format\":{\"type\":\"string\",\"enum\":[\"9:16\",\"1:1\"]},\"colour\":{\"type\":\"string\",\"format\":\"colour\"}},\"additionalProperties\":false,\"required\":[\"format\"]}")
+    let found: Vec<Issue> = []
+    schema_look(rules, rules, rt_doc("{\"fps\":500,\"fromat\":\"9:16\",\"colour\":\"red\"}"), "", mut found)
+    assert found.len() == 4
+    assert found[0].code == "out_of_range" && found[1].code == "unknown_field" && found[1].fix == "Did you mean \"format\"?"
+    assert found[2].code == "not_a_colour" && found[3].code == "missing_field"
+}
+test "silence is found between sounds" {
+    let spans: Vec<Span> = [Span { id: "a", start: 0.0, end: 5.0 }, Span { id: "b", start: 5.0, end: 12.0 }]
+    assert silence_issues([(0.2, 4.0), (3.5, 6.0), (7.0, 12.0)], spans, 12.0).is_empty()
+    let found = silence_issues([(0.2, 4.0), (8.0, 12.0)], spans, 12.0)
+    assert found.len() == 1 && found[0].scene == "a" && found[0].at == 4.0
+    assert silence_issues([], spans, 12.0)[0].code == "no_sound"
+}
+test "contrast tells words from their ground" {
+    // Ten by ten points: a grey ground with a cross of lighter grey, then of white.
+    let paint = [(110u8, true), (255u8, false)]
+    for p in paint {
+        let (a, b): (Vec<u8>, Vec<u8>) = ([], [])
+        for y in 0..10 { for x in 0..10 { for _c in 0..4 { b.push(90u8); a.push(if x == 5 || y == 5 { p.0 } else { 90u8 }) } } }
+        let apart = words_stand_out(a.view_of(), b.view_of(), 10, 10, 0, 0, 10, 10)
+        assert (apart < 2.2) == p.1
+    }
+}

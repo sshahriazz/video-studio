@@ -207,9 +207,12 @@ fn home_fill(root: str, res: str, to: str, name: str, from: str, format: str) ->
 pub fn prepare_project(res: str, dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     try {
         for d in ["assets", "assets/fonts", "voice", "clips", "exports", ".studio", ".claude/skills/bloodshot"] { std.sys.Fs.make_dir_all("$dir/$d")? }
-        for f in [("template/AGENTS.md", "AGENTS.md"), ("template/CLAUDE.md", "CLAUDE.md"), ("template/studio", "studio"), ("bloodshot-skill.md", ".claude/skills/bloodshot/SKILL.md")] { home_refresh("$dir/${f.1}", home_read("$res/${f.0}"))? }
+        for f in [("template/AGENTS.md", "AGENTS.md"), ("template/CLAUDE.md", "CLAUDE.md"), ("template/studio", "studio"), ("bloodshot-skill.md", ".claude/skills/bloodshot/SKILL.md"), ("template/project.schema.json", ".studio/project.schema.json")] { home_refresh("$dir/${f.1}", home_read("$res/${f.0}"))? }
         // `./studio` starts this very program, wherever it is now, with the files that come with it.
         home_refresh("$dir/.studio/app", "${std.sys.Process.self_path()?}\n$res\n")?
+        // The settings as older versions wrote them, which nobody has changed since.
+        let set = "$dir/.claude/settings.json"
+        if home_there(set) && home_read(set) == HOME_OLD_SET { home_refresh(set, home_read("$res/template/.claude/settings.json"))? }
         for f in [".claude/settings.json", "scenes.blood"] { if !home_there("$dir/$f") { let _ = std.sys.Fs.copy_file("$res/template/$f", "$dir/$f")? } }
         let fd = std.sys.Fs.open("$dir/studio", .Read)?
         let ok = try { std.sys.set_file_mode(fd, 493u32)?; true } catch { _ => false }
@@ -217,6 +220,7 @@ pub fn prepare_project(res: str, dir: str) -> bool needs { std.sys.Fs, std.sys.P
         ok
     } catch { _ => false }
 }
+const HOME_OLD_SET: str = "{\n  \"permissions\": {\n    \"allow\": [\"Bash(./studio:*)\"]\n  }\n}\n"
 /// Writes a file only when it says something new, so its date keeps its meaning.
 fn home_refresh(file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { if !text.is_empty() && text != home_read(file) { std.sys.Fs.write_atomic(file, std.bytes.of_str(text))? } }
 fn home_or(x: str, other: str) -> str { if x.trim().is_empty() { other.clone() } else { x.trim() } }
@@ -248,8 +252,10 @@ pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys
     if a.doc.text("name").trim().is_empty() { a.doc.root = home_put(a.doc.root, "name", json_text(try { std.path.file_name(dir)? } catch { _ => "" })) }
     a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone(), disk: text, stamp: home_stamp(file), rev: a.doc.rev }
     if !prepare_project(a.res, dir) { a.warn("Some helper files could not be written, so Claude Code may not know how to edit this video.") }
+    let good = home_read("$dir/$HOME_GOOD")
     home_keep_good(dir, a.home.disk)
     a.dir = dir.clone()
+    review_start(mut a, dir, good)
     a.key = ""; a.tab = 0; a.t = 0.0; a.playing = false; a.scene = ""
     home_pick_scene(mut a)
     a.home.files = list_assets(dir)
@@ -301,6 +307,7 @@ fn home_keep(before: Vec<(u64, str)>, now: u64, mine: std.json.Value, file: std.
     }
     out
 }
+const HOME_ODD: str = "The last change to the file has a mistake."
 const HOME_UNUSED: str = "The last change to the file was not used."
 /// Takes project.json when something else changed it. `now` skips the wait for a file that may be half written.
 fn home_from_disk(mut a: App, now: bool) needs { std.sys.Fs } {
@@ -320,7 +327,9 @@ fn home_from_disk(mut a: App, now: bool) needs { std.sys.Fs } {
         return
     }
     a.home.half = ""
-    if a.note.starts_with(HOME_UNUSED) { a.say("") }
+    if a.note.starts_with(HOME_UNUSED) || a.note.starts_with(HOME_ODD) { a.say("") }
+    review_mine(mut a)
+    let before = a.doc.root.clone()
     if a.doc.rev == a.doc.saved {
         let file = try { std.json.Value.parse(text)? } catch { _ => return }
         let kept = home_keep(a.home.before, a.now, a.doc.root, file)
@@ -340,6 +349,9 @@ fn home_from_disk(mut a: App, now: bool) needs { std.sys.Fs } {
     home_keep_good(a.dir, a.home.disk)
     a.home.stamp = stamp
     a.dirty = true
+    if a.doc.root != before { review_theirs(mut a, before) }
+    // What is odd is used as far as it goes, and said, because the picture may not show it.
+    for x in doc_issues(a.res, a.doc) { if x.level == "problem" { a.warn("$HOME_ODD ${x.line()}"); break } }
 }
 fn home_keyed(v: std.json.Value) -> bool { let all = home_items(v); if all.is_empty() { return false }; for x in all { if home_word(x, "id").is_empty() { return false } }; true }
 fn home_ids(v: std.json.Value) -> Vec<str> { let out: Vec<str> = []; for x in home_items(v) { out.push(home_word(x, "id")) }; out }
@@ -658,7 +670,7 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             if arg.is_empty() || arg.contains("/") || arg.starts_with(".") { a.warn("That video is no longer there."); return true }
             if open_project(mut a, "${a.root}/$arg") && !a.bad { a.say("") }
         }
-        "close" => { save_project(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" } }
+        "close" => { save_project(mut a); review_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" } }
         // The argument is where to start from: nothing, `template:ID` or `copy:FOLDER`.
         "new" => home_ask(mut a, "", arg)
         "copy" => home_ask(mut a, home_free_name(a.root, home_card(a.root, arg).name), "copy:$arg")

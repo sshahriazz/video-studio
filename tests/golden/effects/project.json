@@ -20,7 +20,7 @@
    "layout": "media",
    "duration": 1.5,
    "media": "assets/card.png",
-   "vignette": true,
+   "vignette": 0.5,
    "text": {
     "title": "নমস্কার नमस्ते"
    },

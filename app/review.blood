@@ -1,0 +1,345 @@
+/// What Claude Code, or any other tool, changed in project.json while the app was open or closed: scene by scene, as it
+/// was and as it is now, to keep or to put back. The person's own edits are not listed.
+///
+/// `base` is the video without the changes that still wait for an answer. The person's edits go into it as they are made.
+namespace studio
+
+pub struct ReviewLine { label: str, before: str, after: str }
+/// One scene with changes. `id` is empty for what belongs to the whole video. `kind` is `new`, `gone` or `changed`.
+pub struct Changed { id: str, kind: str, lines: Vec<ReviewLine> = [] }
+struct ReviewPic { name: str, image: ui.ImageId, w: f32, h: f32 }
+pub struct Review {
+    opened: bool = false
+    base: std.json.Value = std.json.Value.Null
+    /// The document as it was when it was last looked at, and its number.
+    last: std.json.Value = std.json.Value.Null, rev: u64 = 0
+    list: Vec<Changed> = []
+    /// `base` has to be written to `.studio/review.json`, so an answer can wait until tomorrow.
+    unsaved: bool = false
+    /// The pictures on screen, what they were drawn from and by which job, and those to give back.
+    pics: Vec<ReviewPic> = [], drawn: str = "", shown: u64 = 0, looked: u64 = 0, gone: Vec<ui.ImageId> = []
+}
+const REVIEW_FILE: str = ".studio/review.json"
+const REVIEW_PICS: str = ".studio/review"
+
+// ---------- what changed
+
+/// A list only helps when there was a finished video before. While Claude makes the first version, everything is new.
+fn review_worth(res: str, v: std.json.Value) -> bool needs { std.sys.Fs } { let d = Doc { root: v.clone() }; d.count("scenes") > 0 && unfilled(res, d).is_empty() }
+/// Takes in what the person changed since the last look. It needs no answer.
+fn review_mine(mut a: App) {
+    if a.review.rev == a.doc.rev { return }
+    a.review.rev = a.doc.rev
+    if !a.review.base.is_null() {
+        a.review.base = home_merge(a.review.last, a.doc.root, a.review.base)
+        a.review.unsaved = true
+        review_list(mut a)
+    }
+    a.review.last = a.doc.root.clone()
+}
+/// Something else changed the file: `before` is the document without that.
+fn review_theirs(mut a: App, before: std.json.Value) needs { std.sys.Fs } {
+    a.review.rev = a.doc.rev
+    a.review.last = a.doc.root.clone()
+    if a.review.base.is_null() { if !review_worth(a.res, before) { return }; a.review.base = before.clone() }
+    a.review.unsaved = true
+    review_list(mut a)
+}
+/// Starts for a video that was just opened. `good` is the file as this app last knew it.
+fn review_start(mut a: App, dir: str, good: str) needs { std.sys.Fs } {
+    a.review = Review { rev: a.doc.rev, last: a.doc.root.clone(), gone: review_all_pics(a.review) }
+    let text = home_read("$dir/$REVIEW_FILE")
+    let from = try { std.json.Value.parse(if text.is_empty() { good } else { text })? } catch { _ => return }
+    if from.is_null() || from == a.doc.root || !review_worth(a.res, from) { return }
+    a.review.base = from
+    a.review.unsaved = true
+    review_list(mut a)
+}
+fn review_all_pics(r: Review) -> Vec<ui.ImageId> { let out = r.gone.clone(); for p in r.pics { out.push(p.image) }; out }
+fn review_list(mut a: App) {
+    a.review.list = review_changes(a.review.base, a.doc.root)
+    if a.review.list.is_empty() { a.review.base = std.json.Value.Null; a.review.opened = false }
+    a.dirty = true
+}
+fn review_changes(was: std.json.Value, now: std.json.Value) -> Vec<Changed> {
+    let out: Vec<Changed> = []
+    let (b, n) = (fk_sub(was, "scenes"), fk_sub(now, "scenes"))
+    let all: Vec<ReviewLine> = []
+    review_deep(home_without(was, "scenes"), home_without(now, "scenes"), "", mut all)
+    let (had, has) = (home_ids(b), home_ids(n))
+    // Scenes that came or went move the others, which is no news.
+    let (x, y): (Vec<str>, Vec<str>) = ([], [])
+    for s in had { if home_in(has, s) { x.push(s.clone()) } }
+    for s in has { if home_in(had, s) { y.push(s.clone()) } }
+    if x != y { all.push(ReviewLine { label: "Order of the scenes", before: home_join(x, ", "), after: home_join(y, ", ") }) }
+    if !all.is_empty() { out.push(Changed { id: "", kind: "changed", lines: all }) }
+    for s in has {
+        let new = home_by_id(n, s) ?? std.json.Value.Null
+        if home_by_id(b, s) is .Some(old) {
+            if old == new { continue }
+            let lines: Vec<ReviewLine> = []
+            review_deep(old, new, "", mut lines)
+            if !lines.is_empty() { out.push(Changed { id: s.clone(), kind: "changed", lines }) }
+        } else { out.push(Changed { id: s.clone(), kind: "new" }) }
+    }
+    for s in had { if !home_in(has, s) { out.push(Changed { id: s.clone(), kind: "gone" }) } }
+    out
+}
+fn home_without(v: std.json.Value, key: str) -> std.json.Value { if v.is_object() { with(v, [key.clone()], 0, .None) } else { v.clone() } }
+fn review_deep(was: std.json.Value, now: std.json.Value, path: str, mut out: Vec<ReviewLine>) {
+    if was == now { return }
+    if (was.is_object() || was.is_null()) && (now.is_object() || now.is_null()) {
+        let names: Vec<str> = []
+        for v in [was.clone(), now.clone()] { match v { .Object { keys, .. } => { for i in 0..keys.len() { if !home_in(names, keys[i]) { names.push(keys[i].clone()) } } }, _ => {} } }
+        for k in names { review_deep(home_got(was, k) ?? std.json.Value.Null, home_got(now, k) ?? std.json.Value.Null, if path.is_empty() { k.clone() } else { "$path/$k" }, mut out) }
+        return
+    }
+    let label = review_label(path)
+    // A place has several numbers, and one line says enough.
+    for x in out { if x.label == label { return } }
+    let (b, n) = if path.starts_with("place/") || path.contains("/place/") { ("", "") } else { (review_said(was), review_said(now)) }
+    out.push(ReviewLine { label, before: b, after: n })
+}
+/// A field in plain words.
+fn review_label(path: str) -> str {
+    let p = path.split("/")
+    let at = if p[0] == "captions" && p.len() > 1 { 1u64 } else { 0u64 }
+    if p.len() > at + 2 && p[at] == "fx" { return "${side_name(p[at + 1])}, ${review_words(p[at + 2])}" }
+    if p.len() > at + 2 && p[at] == "place" { return "${side_name(p[at + 1])}, place and size" }
+    if p.len() > 1 && p[0] == "text" { return side_name("text.${p[1]}") }
+    if p[0] == "data" { return "Details of the layout" }
+    if p[0] == "looks" { return if p.len() > 1 { "3D shot ${p[1]}" } else { "3D shots" } }
+    match path {
+        "say" => "Voice line", "items" => "Points", "media" => "Picture or video", "duration" => "Length in seconds", "mediaStart" => "Video starts at", "mediaSound" => "Sound of the video"
+        "sounds" => "Sound effects", "brief" => "Brief", "captions/on" => "Captions", "brand/bodyFont" => "Font of the text", "brand/font" => "Font of the titles", "voice/name" => "Voice", "voice/engine" => "Kind of voice"
+        "transitionLen" => "Length of the transition", "music/file" => "Music", "fps" => "Pictures a second"
+        _ => if p.len() > 1 { "${side_title(p[0])}, ${review_words(p[p.len() - 1])}" } else { side_title(review_words(path)) }
+    }
+}
+/// `mediaStart` reads `media start`, and `key_edge` reads `key edge`.
+fn review_words(s: str) -> str {
+    let out = ""
+    for c in s.chars() { if c >= 65u32 && c <= 90u32 { out.push(" "); out.push(char_of(c + 32u32)) } else if c == 95u32 { out.push(" ") } else { out.push(char_of(c)) } }
+    out
+}
+fn review_said(v: std.json.Value) -> str {
+    let s = if v.is_null() { "not set" } else if v.as_str() is .Some(x) { if x.trim().is_empty() { "empty" } else if side_hex(x) is .Some(_) { x } else { "“$x”" } } else if v.as_bool() is .Some(x) { if x { "on" } else { "off" } } else if v.as_f64() is .Some(x) { schema_number(x) } else {
+        let words: Vec<str> = []
+        for x in home_items(v) { if x.as_str() is .Some(w) { words.push(w) } }
+        if words.is_empty() { if v.is_array() { "${v.len()} in the list" } else { "set" } } else { std.text.join(words, ", ") }
+    }
+    s = s.replace("\n", " ")
+    let (out, n): (str, u64) = ("", 0)
+    for c in s.chars() { if n == 120 { out.push("…"); break }; out.push(char_of(c)); n += 1 }
+    out
+}
+
+// ---------- keep or put back
+
+/// `from` with the scene, or everything but the scenes when `id` is empty, as it is in `source`.
+fn review_copy(from: std.json.Value, source: std.json.Value, id: str) -> std.json.Value {
+    let (mine, theirs) = (fk_sub(from, "scenes"), fk_sub(source, "scenes"))
+    if id.is_empty() {
+        // The order belongs to the whole video. Scenes only one side has stay where they are.
+        let order: Vec<str> = []
+        for s in home_ids(theirs) { if home_in(home_ids(mine), s) { order.push(s.clone()) } }
+        let (out, k): (Vec<std.json.Value>, u64) = ([], 0)
+        for s in home_ids(mine) { if home_in(order, s) { out.push(home_by_id(mine, order[k]) ?? std.json.Value.Null); k += 1 } else { out.push(home_by_id(mine, s) ?? std.json.Value.Null) } }
+        return with(source, ["scenes"], 0, .Some(json_list(out)))
+    }
+    let out: Vec<std.json.Value> = []
+    let new = home_by_id(theirs, id)
+    let there = home_in(home_ids(mine), id)
+    for x in home_items(mine) { if home_word(x, "id") != id { out.push(x.clone()) } else if new is .Some(y) { out.push(y.clone()) } }
+    if !there { if new is .Some(y) {
+        // Back behind the scene it stood behind.
+        let at: u64 = 0
+        for s in home_ids(theirs) { if s == id { break }; for i in 0..out.len() { if home_word(out[i], "id") == s { at = i + 1 } } }
+        let all: Vec<std.json.Value> = []
+        for i in 0..out.len() { if i == at { all.push(y.clone()) }; all.push(out[i].clone()) }
+        if at >= out.len() { all.push(y.clone()) }
+        out = all
+    } }
+    with(from, ["scenes"], 0, .Some(json_list(out)))
+}
+/// Carries out `review.*` actions. `what` comes without the prefix. False when there is no such action.
+pub fn do_review(mut a: App, what: str, arg: str) -> bool needs { std.sys.Fs } {
+    review_mine(mut a)
+    match what {
+        "open" => a.review.opened = !a.review.list.is_empty()
+        "close" => a.review.opened = false
+        "keep" => { a.review.base = review_copy(a.review.base, a.doc.root, arg); a.review.unsaved = true; review_list(mut a); if a.review.list.is_empty() { a.say("Every change is kept") } }
+        "back" => { let old = review_copy(a.doc.root, a.review.base, arg); review_put(mut a, old); a.say(if arg.is_empty() { "The settings of the whole video are back as they were" } else { "${side_title(arg)} is back as it was" }) }
+        "keepall" => { a.review.base = a.doc.root.clone(); a.review.unsaved = true; review_list(mut a); a.say("Every change is kept") }
+        "backall" => { let old = a.review.base.clone(); review_put(mut a, old); a.say("Everything is back as it was") }
+        _ => return false
+    }
+    true
+}
+/// One undo step. Undo brings the change back, and then it counts as kept.
+fn review_put(mut a: App, root: std.json.Value) { a.doc.step("", a.now); a.doc.root = root.clone(); a.doc.rev += 1; review_mine(mut a) }
+
+/// Runs on every turn of the main loop while a video is open.
+pub fn tick_review(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    review_mine(mut a)
+    // During a long drag the file would be written many times a second.
+    if a.review.unsaved && a.now > a.doc.touched + 500000000 {
+        a.review.unsaved = false
+        review_keep(a)
+    }
+    if !a.review.opened || a.doc.rev != a.doc.saved || a.review.unsaved { return }
+    let key = review_key(a)
+    if a.review.drawn != key && !a.busy("review") { a.review.drawn = key; a.start_job("review", "Pictures of the changes", ["review-pics"]) }
+}
+fn review_keep(a: App) needs { std.sys.Fs } {
+    let file = "${a.dir}/$REVIEW_FILE"
+    let _ = try { if a.review.base.is_null() { if home_there(file) { std.sys.Fs.remove(file)? } } else { home_refresh(file, a.review.base.encode())? }; true } catch { _ => false }
+}
+/// The video is being closed: what still waits for an answer is written down.
+fn review_end(mut a: App) needs { std.sys.Fs } { if a.dir.is_empty() { return }; review_mine(mut a); review_keep(a); a.review = Review { gone: review_all_pics(a.review) } }
+fn review_key(a: App) -> str { let ids = ""; for c in a.review.list { ids.push("${c.id}/") }; "${a.doc.saved} $ids" }
+
+// ---------- pictures
+
+/// `review-pics`: each changed scene before and after, for the app. Half-size pictures, as plain points.
+fn review_pics_command(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let now = load_doc(dir)?
+    let was = try { std.json.Value.parse(std.sys.Fs.read_text("$dir/$REVIEW_FILE")?)? } catch { _ => fail Trouble { why: "There are no changes to show." } }
+    let all = review_changes(was, now.root)
+    let whole = !all.is_empty() && all[0].id.is_empty()
+    let ids: Vec<str> = []
+    for c in all { if !c.id.is_empty() { ids.push(c.id.clone()) } }
+    let folder = "$dir/$REVIEW_PICS"
+    let _ = try { std.sys.Fs.remove_tree(folder)?; true } catch { _ => false }
+    let _ = try { std.sys.Fs.make_dir_all(folder)?; true } catch { _ => fail Trouble { why: "The pictures could not be saved." } }
+    review_draw(res, dir, Doc { root: was.clone() }, "before", ids, whole)?
+    review_draw(res, dir, now, "after", ids, whole)?
+}
+fn review_draw(res: str, dir: str, d: Doc, side: str, ids: Vec<str>, whole: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let path = "$dir/.studio/film-$side-${std.sys.Process.pid()}.json"
+    let f = make_film_at(res, dir, d, path)
+    if f.spans.is_empty() || !f.error.is_empty() { return }
+    let live = open_live(job_engine(res, dir), f.path, 270u32)?
+    let bad: Option<Trouble> = try {
+        for i in 0..f.spans.len() {
+            let s = f.spans[i].clone()
+            // A change to the whole video shows in its first scene.
+            let (show, first) = (home_in(ids, s.id), whole && i == 0)
+            if !show && !first { continue }
+            let (r, from) = live.ask("frame", s.start + (s.end - s.start) * 0.6)?
+            let k = 270.0 / std.num.min<u32>(f.w, f.h).to_f64()
+            let w = if r.w > 0 { r.w } else { (f.w.to_f64() * k / 2.0 + 0.5).to_u64() * 2 }
+            let h = if r.h > 0 { r.h } else { (f.h.to_f64() * k / 2.0 + 0.5).to_u64() * 2 }
+            if r.bytes != w * h * 4 { fail Trouble { why: "The film engine gave a picture of the wrong size." } }
+            // The engine gives blue first, and the window wants red first.
+            let b = live.got.view_range(from, from + r.bytes).to_vec()
+            for n in 0..w * h { let x = b[n * 4]; b[n * 4] = b[n * 4 + 2]; b[n * 4 + 2] = x; b[n * 4 + 3] = 255u8 }
+            if show { review_save("$dir/$REVIEW_PICS/${s.id}.$side.${w}x$h", b)? }
+            if first { review_save("$dir/$REVIEW_PICS/.$side.${w}x$h", b)? }
+        }
+        .None
+    } catch { e => .Some(e) }
+    live.done()
+    let _ = try { std.sys.Fs.remove(path)?; true } catch { _ => false }
+    if bad is .Some(e) { fail e }
+}
+fn review_save(path: str, b: Vec<u8>) needs { std.sys.Fs } fails { Trouble } { try { std.sys.Fs.write_atomic(path, b.view_of())? } catch { _ => fail Trouble { why: "The pictures could not be saved." } } }
+/// Puts the finished pictures into the window, and gives back the memory of old ones.
+pub fn review_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs } {
+    for p in a.review.gone { sh.release_image(p) }
+    a.review.gone = []
+    if a.dir.is_empty() || !a.review.opened {
+        if !a.review.pics.is_empty() { a.review.gone = review_all_pics(a.review); a.review.pics = []; a.review.drawn = "" }
+        return
+    }
+    if a.busy("review") || a.review.drawn.is_empty() || a.now < a.review.looked + 200000000 { return }
+    a.review.looked = a.now
+    let Some(j) = a.job("review") else { return }
+    if j.id == a.review.shown { return }
+    a.review.shown = j.id
+    a.review.gone = review_all_pics(a.review)
+    a.review.pics = []
+    let all = try { std.sys.Fs.list("${a.dir}/$REVIEW_PICS")? } catch { _ => return }
+    for e in all {
+        // Two for each scene that is listed, and a long list does not show more.
+        if a.review.pics.len() >= 60 { break }
+        let p = e.name.split(".")
+        if p.len() != 3 { continue }
+        let z = p[2].split("x")
+        if z.len() != 2 { continue }
+        let (w, h) = (std.num.parse_u64(z[0]) ?? 0, std.num.parse_u64(z[1]) ?? 0)
+        let b = try { std.sys.Fs.read("${a.dir}/$REVIEW_PICS/${e.name}")? } catch { _ => continue }
+        if w == 0 || b.len() != w * h * 4 { continue }
+        let image = sh.upload_image(b.view_of(), w, h)
+        if image.is_none() { break }
+        a.review.pics.push(ReviewPic { name: "${p[0]}.${p[1]}", image, w: w.to_f32(), h: h.to_f32() })
+    }
+    a.dirty = true
+}
+
+// ---------- on screen
+
+/// The button in the bar. It is only there when something waits for an answer.
+pub fn view_review_button(a: App, mut v: ui.View<Msg>) {
+    let n = a.review.list.len()
+    if n > 0 { push_button(a.look, mut v, "review", if n == 1 { "Review 1 change" } else { "Review $n changes" }, .Secondary, act("review.open", "")) }
+}
+/// Draws the list. Never changes the app.
+pub fn view_review(a: App, mut v: ui.View<Msg>) {
+    if !a.review.opened { return }
+    over(a.look, mut v, "review", 860.0, "What changed outside the app", false, act("review.close", "")) { mut v =>
+        wrapped(a.look, mut v, "intro", "Claude Code or another tool changed these parts of the video. Keep what you like and put the rest back. A voice line whose words go back has to be recorded again.", 818.0, false)
+        let h = std.num.max<f32>(std.num.min<f32>(a.h - 250.0, 196.0 * a.review.list.len().to_f32()), 190.0)
+        v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0 }) { mut v =>
+            for i in 0..a.review.list.len() {
+                if i > 0 { ui.kit.divider_h(mut v, "d$i", a.look.theme) }
+                review_row(a, mut v, a.review.list[i])
+            }
+        }
+        v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            push_button(a.look, mut v, "backall", "Put everything back", .Ghost, act("review.backall", ""))
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(a.look, mut v, "later", "Later", .Secondary, act("review.close", ""))
+            push_button(a.look, mut v, "keepall", "Keep everything", .Primary, act("review.keepall", ""))
+        }
+    }
+}
+fn review_row(a: App, mut v: ui.View<Msg>, c: Changed) {
+    v.row("r${c.id}", ui.Box { align: .Start, gap: 16.0, pad: ui.Insets.xy(2.0, 12.0) }) { mut v =>
+        review_pic(a, mut v, c, "before", "Before")
+        review_pic(a, mut v, c, "after", "After")
+        v.col("words", ui.Box { w: .Fixed { pt: 440.0 }, gap: 5.0 }) { mut v =>
+            head(a.look, mut v, "name", if c.id.is_empty() { "The whole video" } else { match c.kind { "new" => "${side_title(c.id)}, a new scene", "gone" => "${side_title(c.id)}, taken out", _ => side_title(c.id) } })
+            for i in 0..std.num.min<u64>(c.lines.len(), 6) {
+                let l = c.lines[i].clone()
+                wrapped(a.look, mut v, "l$i", if l.before.is_empty() && l.after.is_empty() { l.label } else { "${l.label}: ${l.before}, now ${l.after}" }, 440.0, true)
+            }
+            if c.lines.len() > 6 { small(a.look, mut v, "more", "and ${c.lines.len() - 6} more") }
+            v.row("do", ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                push_button(a.look, mut v, "keep", "Keep", .Secondary, act("review.keep", c.id))
+                push_button(a.look, mut v, "back", "Put back", .Ghost, act("review.back", c.id))
+            }
+        }
+    }
+}
+fn review_pic(a: App, mut v: ui.View<Msg>, c: Changed, side: str, label: str) {
+    v.col(side, ui.Box { w: .Fixed { pt: 160.0 }, gap: 4.0, align: .Center }) { mut v =>
+        let box = v.style(ui.Style { bg: .Some(a.look.stage), radius: 6.0 })
+        v.stack("p", ui.Box { w: .Fixed { pt: 160.0 }, h: .Fixed { pt: 150.0 }, style: box }) { mut v =>
+            v.col("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                let some = false
+                for p in a.review.pics { if p.name == "${c.id}.$side" {
+                    let k = std.num.min<f32>(160.0 / p.w, 150.0 / p.h)
+                    v.image("i", ui.Size { w: p.w * k, h: p.h * k }, p.image)
+                    some = true
+                } }
+                if !some {
+                    if (c.kind == "new" && side == "before") || (c.kind == "gone" && side == "after") { small(a.look, mut v, "none", "not there") }
+                    else if a.busy("review") || a.review.drawn.is_empty() { ui.kit.spinner(mut v, "s", 16.0, a.look.soft) }
+                    else { small(a.look, mut v, "none", "no picture") }
+                }
+            }
+        }
+        small(a.look, mut v, "l", label)
+    }
+}

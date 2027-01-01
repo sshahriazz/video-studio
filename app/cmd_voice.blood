@@ -96,17 +96,18 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
     let ids: Vec<str> = []
     if args.contains("--take") {
         let n = if args.len() == 3 && args[1] == "--take" { std.num.parse_u64(args[2]) ?? 0 } else { 0 }
-        if n == 0 || !all.contains(args[0]) { fail Trouble { why: "Write the scene and the number of the take, such as: voice ${if all.is_empty() { "hook" } else { all[0] }} --take 2" } }
+        if n == 0 || !all.contains(args[0]) { fail Trouble { why: "Write the scene and the number of the take, such as: voice ${if all.is_empty() { "hook" } else { all[0] }} --take 2", code: "bad_arguments" } }
         let have = takes_now(dir, d, args[0])
-        if n > have.len() { fail Trouble { why: if have.is_empty() { "${args[0]} has no other takes of these words in this voice." } else { "${args[0]} has takes 1 to ${have.len()}." } } }
+        if n > have.len() { fail Trouble { why: if have.is_empty() { "${args[0]} has no other takes of these words in this voice." } else { "${args[0]} has takes 1 to ${have.len()}." }, code: "no_such_take", scene: args[0].clone() } }
         if !use_take(dir, args[0], have[n - 1].n) { fail Trouble { why: "Take $n of ${args[0]} could not be put in place." } }
         tell("${args[0]} now uses take $n of ${have.len()}, ${fixed(have[n - 1].dur, 1)} s")
+        voice_json([args[0].clone()], dir, d)
         return
     }
     for a in args {
         if a == "--again" { again = true; continue }
-        if a.starts_with("-") { fail Trouble { why: "Unknown option $a. There are --again, which records a line in a new take, and --take N, which goes back to one." } }
-        if !all.contains(a) { fail Trouble { why: "There is no scene called $a. ${if all.is_empty() { "This video has no scenes yet" } else { "Scenes: ${std.text.join(all, ", ")}" }}." } }
+        if a.starts_with("-") { fail Trouble { why: "Unknown option $a. There are --again, which records a line in a new take, and --take N, which goes back to one.", code: "bad_arguments" } }
+        if !all.contains(a) { fail Trouble { why: "There is no scene called $a. ${if all.is_empty() { "This video has no scenes yet" } else { "Scenes: ${std.text.join(all, ", ")}" }}.", code: "no_such_scene", scene: a.clone() } }
         ids.push(a.clone())
     }
     let todo: Vec<str> = []
@@ -119,6 +120,7 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
         let none = true
         for id in all { if voice_state(dir, d, id) != "none" { none = false } }
         tell(if none { "No scene has a voice line to record. Write the words in the scene's `say` first." } else { "Every voice line is already recorded." })
+        voice_json([], dir, d)
         return
     }
     if !is_there(voice_home()) { install_command(res, "voice")? }
@@ -134,6 +136,7 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
     for id in todo { let n = d.text("scenes/$id/say").trim().len().to_f64(); letters.push(n); after += n }
     let all_letters = std.num.max<f64>(after, 1.0)
     let pace = read_pace(engine)
+    let on = ""
     let bad: Option<Trouble> = try {
         tell_part(0.0, "Waking up the voice${seconds_left(pace.wake + pace.letter * after)}")
         let o = std.json.object()
@@ -144,6 +147,7 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
         if took > 0.5 { pace.wake = took }
         for i in 0..todo.len() {
             tell_part(1.0 - after / all_letters, "Recording ${todo[i]}, ${i + 1} of ${todo.len()}${seconds_left(pace.letter * after)}")
+            on = todo[i].clone()
             let from = std.sys.Clock.now()
             // Each take of the Expressive voice is different, so the one that is there is kept beside the new one.
             let kept = again && engine == "expressive" && voice_state(dir, d, todo[i]) == "ok" && keep_take(dir, todo[i]) > 0
@@ -159,9 +163,24 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
     } catch { e => .Some(e) }
     let VoiceWorker { kid, got: _ } = move w
     kid.abort()
-    if bad is .Some(e) { fail Trouble { why: "${e.why} ${last_words(log)}" } }
+    if bad is .Some(e) { fail Trouble { why: "${e.why} ${last_words(log)}", code: "voice_failed", scene: on, fix: "Run ./studio voice again. When it fails again, look at the System window." } }
     let _ = try { std.sys.Fs.write_atomic(pace_file(engine), std.bytes.of_str(std.json.encode(pace)).view_of())?; std.sys.Fs.remove(log)?; true } catch { _ => false }
     tell_part(1.0, if todo.len() == 1 { "Recorded 1 voice line" } else { "Recorded ${todo.len()} voice lines" })
+    voice_json(todo, dir, d)
+}
+@derive(std.Json) struct LineNow { pub scene: str, pub seconds: f64, pub take: u64 }
+/// Which lines were recorded, for `--json`.
+fn voice_json(ids: Vec<str>, dir: str, d: Doc) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    if !as_json() { return }
+    let all: Vec<LineNow> = []
+    for s in ids {
+        let v = read_voice("$dir/voice/$s.json")
+        let have = takes_now(dir, d, s)
+        let take: u64 = 1
+        for i in 0..have.len() { if have[i].n == v.take { take = i + 1 } }
+        all.push(LineNow { scene: s.clone(), seconds: v.dur, take })
+    }
+    tell_json("{\"ok\":true,\"recorded\":${std.json.encode(all)}}")
 }
 /// One line: made beside the old recording and put in its place only when it is complete.
 fn record_line(mut w: VoiceWorker, d: Doc, dir: str, id: str, engine: str, seed: u64) -> f64 needs { std.sys.Fs } fails { Trouble } {

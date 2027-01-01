@@ -2,7 +2,8 @@
 namespace studio
 
 /// Why a command stopped, in words for the person.
-pub struct Trouble { why: str }
+/// `code`, `scene` and `fix` are for programs that read the answer as JSON: what went wrong, where, and what helps.
+pub struct Trouble { why: str, code: str = "failed", scene: str = "", fix: str = "" }
 
 /// Everything the app installs for itself is below this folder. The name is the old app's, so nothing is downloaded twice.
 pub fn data_dir() -> str needs { std.sys.Env } { "${std.sys.home_dir() ?? "/tmp"}/Library/Application Support/studio.video.desktop" }
@@ -46,7 +47,16 @@ pub fn tool_env(res: str, extra: [str]) -> Vec<str> needs { std.sys.Env } {
 }
 
 /// One plain line for the person, and one with how far the work is.
-pub fn tell(text: str) needs { std.sys.Stdio } { let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("$text\n").view_of())?; true } catch { _ => false } }
+pub fn tell(text: str) needs { std.sys.Stdio, std.sys.Env } {
+    // With `--json` the output is one JSON object and nothing else, so words for people go beside it.
+    if as_json() { std.sys.Stdio.eprintln(text); return }
+    tell_raw(text)
+}
+/// Whether the command was asked for an answer that programs can read.
+fn as_json() -> bool needs { std.sys.Env } { let all = std.os.args(); all.len() > 1 && all.contains("--json") }
+/// The answer of a command as JSON. The app finds it behind `%%data`.
+fn tell_json(text: str) needs { std.sys.Stdio, std.sys.Env } { tell_raw(if in_job() { "%%data $text" } else { text }) }
+fn tell_raw(text: str) needs { std.sys.Stdio } { let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("$text\n").view_of())?; true } catch { _ => false } }
 /// The app reads progress from `%%` lines; someone at a terminal gets words.
 pub fn tell_part(part: f64, text: str) needs { std.sys.Stdio, std.sys.Env } { if in_job() { tell("%% ${fixed(part, 3)} $text") } else { tell("${fixed(part * 100.0, 0)}% $text") } }
 pub fn tell_file(path: str) needs { std.sys.Stdio, std.sys.Env } { if in_job() { tell("%%file $path") } }
@@ -231,9 +241,9 @@ fn open_eye() -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } 
 pub fn job_engine(res: str, dir: str) -> str needs { std.sys.Fs } { if own_engine(res, dir) { "$dir/.studio/film/film" } else { "$res/bin/film" } }
 /// The project as saved on disk.
 pub fn load_doc(dir: str) -> Doc needs { std.sys.Fs } fails { Trouble } {
-    let text = try { std.sys.Fs.read_text("$dir/project.json")? } catch { _ => fail Trouble { why: "project.json could not be read in $dir." } }
+    let text = try { std.sys.Fs.read_text("$dir/project.json")? } catch { _ => fail Trouble { why: "project.json could not be read in $dir.", code: "no_project" } }
     let d = Doc {}
-    if !d.take(text, 1) { fail Trouble { why: "project.json is not valid JSON. Undo the last change to it." } }
+    if !d.take(text, 1) { let why = project_problem(text); fail Trouble { why: if why.is_empty() { "project.json is not valid JSON." } else { why }, code: "bad_project", fix: "Undo the last change to it." } }
     d
 }
 

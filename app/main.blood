@@ -30,6 +30,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
                 push_button(a.look, mut v, "back", "Videos", .Ghost, act("home.close", ""))
                 head(a.look, mut v, "name", short_name(a.doc.text("name")))
                 v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                view_review_button(a, mut v)
                 push_button(a.look, mut v, "undo", "Undo", .Ghost, act("doc.undo", ""))
                 push_button(a.look, mut v, "redo", "Redo", .Ghost, act("doc.redo", ""))
                 push_button(a.look, mut v, "keys", "Shortcuts", .Ghost, act("app.keys", ""))
@@ -63,6 +64,7 @@ fn draw(a: App, mut v: ui.View<Msg>) {
         }
         view_health(a, mut v)
         view_keys(a, mut v)
+        view_review(a, mut v)
     }
 }
 /// One line in the bar, however long the video's name is.
@@ -107,7 +109,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             _ => false
         }
         "home" => do_home(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg)
-        "sound" => do_sound(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg)
+        "sound" => do_sound(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg)
         _ => false
     }
     if !done { a.warn("Nothing answers to $what") }
@@ -124,7 +126,7 @@ fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Cloc
     tick_sound(mut a)
     if a.dir.is_empty() { return }
     if a.film.rev != a.doc.rev { let _ = build_film(mut a) }
-    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_takes(mut a); tick_look3(mut a)
+    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_takes(mut a); tick_review(mut a); tick_look3(mut a)
 }
 /// Opens the app without a window, does what it is told, and saves a picture: how the interface is checked.
 /// `studio --shot OUT.png RES ROOT SECONDS [WxH] what|arg …`
@@ -168,6 +170,7 @@ fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
         if a.look_new { a.look_new = false; let _ = sh.set_theme(a.look.theme) }
         home_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
+        review_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
         if a.dirty { scene.invalidate(); a.dirty = false }
         let kind = scene.step_host_with(a, mut sh, draw)
@@ -248,7 +251,7 @@ fn Term.event(mut t: Term, mut a: App, mut sh: ui.Window, ev: ui.engine.HostEven
     !resize
 }
 /// Something lies over the whole window, so a click there is not for the terminal.
-fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.opened || a.keys }
+fn App.covered(a: App) -> bool { a.health.opened || a.home.opened || a.jobs.opened || a.keys || a.review.opened }
 
 /// Closes the app when it takes far more memory than it ever needs (about 300 MB), before that can slow the whole Mac.
 /// It is a program of its own, because an app that hangs cannot stop itself. It ends when the app ends.
@@ -283,6 +286,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
         if a.look_new { a.look_new = false; let _ = sh.set_theme(a.look.theme) }
         home_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
+        review_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
         // What the person asked Claude for in a panel goes to the terminal as if it was typed.
         for text in [a.stage.ask.clone(), a.side.ask.clone(), a.health.ask.clone()] { if !text.is_empty() { term.type_in("\u{1b}[200~$text\u{1b}[201~\r"); a.in_term = true } }

@@ -1,5 +1,20 @@
 {
   "permissions": {
-    "allow": ["Bash(./studio:*)"]
+    "allow": [
+      "Bash(./studio:*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "said=$(\"$CLAUDE_PROJECT_DIR\"/studio check --quick 2>&1); case \"$said\" in \"Nothing to fix.\"*) ;; *) echo \"$said\" >&2; exit 2;; esac"
+          }
+        ]
+      }
+    ]
   }
 }
