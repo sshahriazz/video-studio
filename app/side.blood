@@ -45,6 +45,8 @@ pub struct Side {
     word: u64 = 0, word_n: u64 = 0, word_of: str = ""
     /// The picked point of a movement, and the movement it belongs to.
     point: u64 = 0, point_of: str = ""
+    /// The brands kept for every video, and the name being written for a new one.
+    brands: Vec<SavedBrand> = [], brand_name: str = ""
 }
 
 // ---------- small helpers
@@ -858,6 +860,7 @@ fn side_brand(a: App, mut v: ui.View<Msg>) {
         }
         side_files(a, mut v, "picture", logo, "side.logo")
     }
+    view_brands(a, mut v)
 }
 
 // ---------- fonts from their files
@@ -958,6 +961,7 @@ const SIDE_FONTS: [(str, str); 4] = [("Bricolage Grotesque", "BricolageGrotesque
 fn side_look_for(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let fresh = a.side.seen_dir != a.dir
     if fresh { side_forget(mut a) }
+    if fresh || a.tab == 3 { a.side.brands = saved_brands() }
     a.side.seen_dir = a.dir.clone()
     a.side.seen_at = a.now
     a.side.stale = false
@@ -1175,6 +1179,7 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             a.doc.set(path, std.json.Value.from_f64(std.f64.floor(at * 100.0) / 100.0), a.now)
             true
         }
+        "brand" => { do_brand(mut a, ps[0], arg[ps[0].len() + 1..arg.len()]); true }
         "move" => { do_movement(mut a, arg); true }
         "word" => {
             if arg == "more" { a.side.word_n += 1 } else {

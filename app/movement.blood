@@ -119,7 +119,7 @@ fn view_movement(a: App, mut v: ui.View<Msg>) {
         }
         v.row("more", ui.Box { gap: 8.0 }) { mut v =>
             if !many { push_button(a.look, mut v, "here", "Add a point here", .Ghost, act("side.move", "here")) }
-            if !all.is_empty() { push_button(a.look, mut v, "fold", if side_has(a.side.folds, "move-add") { "Less" } else { "More" }, .Ghost, act("side.fold", "move-add")); push_button(a.look, mut v, "none", "Stand still", .Ghost, act("side.move", "none")) }
+            if !all.is_empty() { push_button(a.look, mut v, "fold", if side_has(a.side.folds, "move-add") { "Less" } else { "More movements" }, .Ghost, act("side.fold", "move-add")); push_button(a.look, mut v, "none", "Stand still", .Ghost, act("side.move", "none")) }
         }
         if all.is_empty() { return }
         if many { small(a.look, mut v, "one", "Pick one element to change its points."); return }
@@ -131,10 +131,13 @@ fn view_movement(a: App, mut v: ui.View<Msg>) {
                 v.describe(if i == on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "Point ${i + 1}, at ${fixed(all[i].at, 1)} seconds")
             }
         } }
-        let at = "${a.of_move()}/$on"
+        // Written by hand, the points may be in another order than they are shown in.
+        let nth = on
+        for i in 0..a.doc.count(a.of_move()) { if a.doc.num("${a.of_move()}/$i/at", 0.0) == all[on].at { nth = i } }
+        let at = "${a.of_move()}/$nth"
         let (low, high) = (if on > 0 { all[on - 1].at + 0.05 } else { 0.0 }, if on + 1 < all.len() { all[on + 1].at - 0.05 } else { std.num.max<f64>(long, all[on].at) })
         v.col("point", ui.Box { gap: 12.0 }) { mut v =>
-            num_row(a, mut v, "$at/at", "Time", low, std.num.max<f64>(high, low + 0.05), 0.05, 0.0, " s")
+            num_row(a, mut v, "$at/at", "Time", low, std.num.max<f64>(high, low + 0.05), 0.05, all[on].at, " s")
             num_row(a, mut v, "$at/x", "Left or right", if full { -25.0 } else { -120.0 }, if full { 25.0 } else { 120.0 }, 1.0, 0.0, "%")
             num_row(a, mut v, "$at/y", "Up or down", if full { -25.0 } else { -120.0 }, if full { 25.0 } else { 120.0 }, 1.0, 0.0, "%")
             num_row(a, mut v, "$at/s", "Size", if full { 1.0 } else { 0.1 }, 3.0, 0.05, 1.0, "×")

@@ -615,7 +615,7 @@ fn stage_follow(mut a: App) {
 }
 /// Takes a message that cannot wait for the main loop: letters typed faster than it turns would be lost. `what` is the
 /// whole name. False when it is any other message.
-pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
+pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what == "side.brandname" { a.side.brand_name = arg.clone(); return true }; if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
 /// Carries out `stage.*` actions. `what` comes without the prefix. False when there is no such action.
 pub fn do_stage(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let n = sg_nums(arg)

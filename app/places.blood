@@ -1,0 +1,160 @@
+/// Where things are kept: the folder for new videos, videos opened from elsewhere, and where a video's exports go.
+///
+/// The first two are the person's, in `places.json` in the app's own data. The last is the video's own, in
+/// `.studio/exports-to`. Nothing here ever moves or deletes a video.
+namespace studio
+
+pub struct Places {
+    /// The folder for new videos when it is not the usual one, and the folders of videos that are somewhere else.
+    videos: str = "", opened: Vec<str> = []
+    /// Where the open video's exports go. Empty for its own `exports` folder.
+    exports: str = "" }
+
+fn places_file() -> str needs { std.sys.Env } { "${data_dir()}/places.json" }
+fn usual_place() -> str needs { std.sys.Env } { "${std.sys.home_dir() ?? "/tmp"}/Movies/Video Studio" }
+fn read_places() -> Places needs { std.sys.Fs, std.sys.Env } {
+    let d = Doc {}
+    let p = Places {}
+    if !d.take(home_read(places_file()), 1) { return p }
+    p.videos = d.text("videos")
+    for i in 0..d.count("opened") { let x = d.text("opened/$i"); if x.starts_with("/") { p.opened.push(x) } }
+    p
+}
+fn keep_places(mut a: App) needs { std.sys.Fs, std.sys.Env } {
+    let all: Vec<std.json.Value> = []
+    for x in a.places.opened { all.push(json_text(x)) }
+    let v = line_with(std.json.object().finish(), "videos", .Some(json_text(a.places.videos)))
+    v = line_with(v, "opened", .Some(json_list(all)))
+    let ok = try { std.sys.Fs.make_dir_all(data_dir())?; true } catch { _ => false }
+    if !ok || !home_write(places_file(), v) { a.warn("The choice could not be saved. It holds until the app closes.") }
+}
+/// The folder of a video in the list: a name in the person's folder, or a whole path for one that is elsewhere.
+fn place_of(root: str, name: str) -> str { if name.starts_with("/") { name.clone() } else { "$root/$name" } }
+/// The folder a path is in.
+fn place_above(path: str) -> str { let i = path.len(); while i > 0 && path.byte(i - 1) != 47u8 { i -= 1 }; if i <= 1 { "/" } else { path[0..i - 1].clone() } }
+fn place_long(s: str) -> u64 { let n: u64 = 0; for _c in std.text.chars(s) { n += 1 }; n }
+/// A path as people read it: the home folder is `~`, and a long one keeps its end.
+fn place_said(path: str, home: str, most: u64) -> str {
+    let s = if !home.is_empty() && path == home { "~" } else if !home.is_empty() && path.starts_with("$home/") { "~${path[home.len()..path.len()]}" } else { path.clone() }
+    if place_long(s) <= most { return s }
+    // Whole folders go from the front, so what is left is still a path.
+    for i in 1..s.len() { if s.byte(i) == 47u8 && i + 1 < s.len() { let rest = s[i..s.len()].clone(); if place_long(rest) + 1 <= most { return "…$rest" } } }
+    side_short(side_leaf(s), most)
+}
+fn is_folder(path: str) -> bool needs { std.sys.Fs } { try { let _ = std.sys.Fs.list(path)?; true } catch { _ => false } }
+/// True when files can be made there. Finding out may make macOS ask the person for leave.
+fn can_write(dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let at = "$dir/.video-studio-${std.sys.Process.pid()}"
+    let ok = try { std.sys.Fs.write_atomic(at, std.bytes.of_str(""))?; true } catch { _ => false }
+    let _ = try { std.sys.Fs.remove_tree(at)?; true } catch { _ => false }
+    ok
+}
+/// Why a folder cannot be used for keeping things in, or nothing.
+fn place_problem(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !is_there(dir) { return "That folder is not there. If it is on another disk, connect the disk or choose another folder." }
+    if !is_folder(dir) { return "That folder cannot be opened. If macOS asked, allow Video Studio in System Settings, Privacy & Security, Files and Folders." }
+    if !can_write(dir) { return "Video Studio may not save in that folder. Choose another one." }
+    ""
+}
+fn is_video(dir: str) -> bool needs { std.sys.Fs } { is_there("$dir/project.json") }
+/// Where a video's exports go: a whole path, or nothing for its own `exports` folder.
+pub fn exports_place(dir: str) -> str needs { std.sys.Fs } { let s = home_read("$dir/.studio/exports-to").trim().clone(); if s.starts_with("/") { s } else { "" } }
+
+fn folder_window(title: str, prompt: str, from: Option<str>) -> ui.desktop.OpenFileOptions { ui.desktop.OpenFileOptions { title: .Some(title.clone()), prompt: .Some(prompt.clone()), directory: from.clone(), can_choose_files: false, can_choose_directories: true } }
+/// The Mac's own window for choosing a folder. Nothing when the person changed their mind.
+fn ask_folder(mut a: App, title: str, prompt: str, from: str) -> str needs { ui.desktop.Host, std.sys.Fs } {
+    let got = try { ui.desktop.open_files(folder_window(title, prompt, if is_folder(from) { .Some(from.clone()) } else { .None }))? } catch { _ => { a.warn("The folder window could not be opened."); return "" } }
+    if got is .Some(all) { if all.len() > 0 { let p = all[0].clone(); while p.len() > 1 && p.ends_with("/") { p = p[0..p.len() - 1].clone() }; return p } }
+    ""
+}
+/// Remembers a video that is not in the person's folder.
+fn place_add(mut a: App, dir: str) needs { std.sys.Fs, std.sys.Env } {
+    if place_above(dir) == a.root || home_in(a.places.opened, dir) { return }
+    a.places.opened.push(dir.clone())
+    keep_places(mut a)
+}
+/// Other videos from now on go in `to`. Those made before stay where they are, and stay in the list.
+fn place_videos(mut a: App, to: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if to == a.root { return }
+    let usual = usual_place()
+    if to == usual { let _ = try { std.sys.Fs.make_dir_all(to)?; true } catch { _ => false } }
+    if is_video(to) { a.warn("That folder is one video. Choose the folder that your videos should go in, or press Open a video."); return }
+    let why = place_problem(to)
+    if !why.is_empty() { a.warn(why); return }
+    for c in home_cards(a.root, []) { let at = place_of(a.root, c.dir); if place_above(at) != to && !home_in(a.places.opened, at) { a.places.opened.push(at) } }
+    a.root = to.clone()
+    a.places.videos = if to == usual { "" } else { to.clone() }
+    a.home.listed = false
+    a.home.pics_old = true
+    a.say("New videos go in this folder. The ones you have stay where they are.")
+    keep_places(mut a)
+}
+/// Carries out `place.*`. Each takes a folder, and asks for one when none is given.
+pub fn do_place(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    match what {
+        "videos" => {
+            if !a.dir.is_empty() { return true }
+            let to = if arg.is_empty() { ask_folder(mut a, "Choose the folder for your videos", "Choose", a.root) } else { arg.clone() }
+            if !to.is_empty() { place_videos(mut a, to) }
+        }
+        "usual" => if a.dir.is_empty() { place_videos(mut a, usual_place()) }
+        "open" => {
+            if !a.dir.is_empty() { return true }
+            let dir = if arg.is_empty() { ask_folder(mut a, "Choose the folder of a video", "Open", a.root) } else { arg.clone() }
+            if dir.is_empty() { return true }
+            if !is_video(dir) { a.warn("There is no video in that folder. Choose the folder of one video, the one with project.json in it."); return true }
+            if open_project(mut a, dir) { place_add(mut a, dir); if !a.bad { a.say("") } }
+        }
+        // Only off the list. The video stays on the disk.
+        "forget" => {
+            let rest: Vec<str> = []
+            for x in a.places.opened { if x != arg { rest.push(x.clone()) } }
+            a.places.opened = rest
+            a.home.listed = false
+            a.say("Taken off the list. The video is still in its folder.")
+            keep_places(mut a)
+        }
+        // For the one video that is about to be made.
+        "new" => {
+            if !a.dir.is_empty() || !a.home.opened { return true }
+            let now = a.doc.text("new/where")
+            let to = if arg.is_empty() { ask_folder(mut a, "Choose where to keep this video", "Choose", if now.is_empty() { a.root } else { now }) } else { arg.clone() }
+            if to.is_empty() { return true }
+            a.home.error = if is_video(to) { "That folder is a video itself. Choose the folder around it." } else { place_problem(to) }
+            if a.home.error.is_empty() { a.doc.set("new/where", json_text(to), a.now) }
+        }
+        "exports" => {
+            if a.dir.is_empty() { return true }
+            let to = if arg.is_empty() { ask_folder(mut a, "Choose where to save the exports", "Choose", if a.places.exports.is_empty() { "${a.dir}/exports" } else { a.places.exports }) } else { arg.clone() }
+            if to.is_empty() { return true }
+            a.jobs.where_bad = place_problem(to)
+            if a.jobs.where_bad.is_empty() { place_exports(mut a, if to == "${a.dir}/exports" { "" } else { to }) }
+        }
+        "own" => if !a.dir.is_empty() { a.jobs.where_bad = ""; place_exports(mut a, "") }
+        _ => return false
+    }
+    true
+}
+fn place_exports(mut a: App, to: str) needs { std.sys.Fs, std.sys.Process } {
+    let file = "${a.dir}/.studio/exports-to"
+    let ok = try { if to.is_empty() { if is_there(file) { std.sys.Fs.remove_tree(file)? } } else { std.sys.Fs.write_atomic(file, std.bytes.of_str("$to\n"))? }; true } catch { _ => false }
+    if !ok { a.warn("The choice could not be saved. It holds until this video is closed.") }
+    a.places.exports = to.clone()
+    a.jobs.free = free_space(if to.is_empty() { a.dir } else { to })
+}
+
+test "places: paths are short and say where they are" {
+    assert place_said("/Users/me/Movies/Video Studio", "/Users/me", 40) == "~/Movies/Video Studio"
+    assert place_said("/Volumes/Disk/Work", "/Users/me", 40) == "/Volumes/Disk/Work"
+    assert place_said("/Users/me2/Work", "/Users/me", 40) == "/Users/me2/Work"
+    let long = place_said("/Volumes/Big Disk/Clients/Corner Coffee/Videos/2027", "/Users/me", 30)
+    assert long == "…/Corner Coffee/Videos/2027"
+    assert place_above("/a/b/c") == "/a/b"
+    assert place_above("/a") == "/"
+    assert place_of("/r", "x") == "/r/x"
+    assert place_of("/r", "/v/x") == "/v/x"
+}
+test "places: the window for folders is one the Mac accepts" {
+    ui.desktop.validate_open_options(folder_window("Choose the folder for your videos", "Choose", .Some("/tmp")))?
+    ui.desktop.validate_open_options(folder_window("Choose the folder of a video", "Open", .None))?
+}

@@ -9,6 +9,8 @@ pub struct ExportPlan {
     codec: str = "h264", quality: str = "high"
     /// Blends what moves within a frame, as a camera does.
     blur: bool = false
+    /// A folder to save in, instead of the one the video uses.
+    to: str = ""
     name: str = ""
 }
 pub fn size_name(short: u32) -> str { if short == 2160u32 { "4K" } else { "${short}p" } }
@@ -24,10 +26,11 @@ fn read_plan(args: Vec<str>) -> ExportPlan fails { Trouble } {
         else if a == "--codec" { p.codec = match next { "h264" | "hevc" | "prores" => next.clone(), _ => fail Trouble { why: "Formats are h264, hevc and prores." } } }
         else if a == "--quality" { p.quality = match next { "small" | "high" | "best" => next.clone(), _ => fail Trouble { why: "Qualities are small, high and best." } } }
         else if a == "--name" { p.name = next.clone() }
+        else if a == "--to" { if next.is_empty() { fail Trouble { why: "Name a folder after --to.", code: "bad_argument" } }; p.to = next.clone() }
         else {
             two = false
             if a == "--4k" { p.short = 2160u32 } else if a == "--prores" { p.codec = "prores" } else if a == "--hevc" { p.codec = "hevc" } else if a == "--blur" { p.blur = true }
-            else { fail Trouble { why: "Unknown option $a. Use --size, --fps, --codec, --quality, --name or --blur." } }
+            else { fail Trouble { why: "Unknown option $a. Use --size, --fps, --codec, --quality, --name, --to or --blur." } }
         }
         i += if two { 2 } else { 1 }
     }
@@ -49,15 +52,17 @@ pub fn export_bytes(p: ExportPlan, w: u32, h: u32, fps: u32, dur: f64) -> u64 {
 }
 /// A name that is safe as a file name, without its ending.
 pub fn clean_name(s: str) -> str { let t = s.replace("/", "-").replace(":", "-").replace("\n", " ").trim(); if t.starts_with(".") { "Video" } else { t } }
-/// `exports/NAME 4K.mp4`, with a number when that is taken. A finished video is never written over.
-pub fn free_name(dir: str, name: str, p: ExportPlan) -> str needs { std.sys.Fs } {
+/// A file in a project, or anywhere when it is a whole path.
+pub fn file_at(dir: str, file: str) -> str { if file.starts_with("/") { file.clone() } else { "$dir/$file" } }
+/// `INTO/NAME 4K.mp4`, with a number when that is taken. A finished video is never written over.
+pub fn free_name(dir: str, into: str, name: str, p: ExportPlan) -> str needs { std.sys.Fs } {
     let base = clean_name(if p.name.is_empty() { name } else { p.name })
     if base.is_empty() { base = "Video" }
     if p.name.is_empty() && p.short != 1080u32 { base.push(" ${size_name(p.short)}") }
     let end = if p.codec == "prores" { "mov" } else { "mp4" }
-    let out = "exports/$base.$end"
+    let out = "$into/$base.$end"
     let k = 2u64
-    while is_there("$dir/$out") { out = "exports/$base $k.$end"; k += 1 }
+    while is_there(file_at(dir, out)) { out = "$into/$base $k.$end"; k += 1 }
     out
 }
 /// Bytes free on the disk of a folder; 0 when unknown.
@@ -125,7 +130,7 @@ pub fn stills_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
     for i in 0..at.len() { tell("  ${i + 1}. ${scene_at(f, at[i])} at ${fixed(at[i], 2)} s") }
 }
 
-/// `export [--size 1080] [--fps 30] [--codec h264] [--quality high] [--name NAME] [--blur]`
+/// `export [--size 1080] [--fps 30] [--codec h264] [--quality high] [--name NAME] [--to FOLDER] [--blur]`
 pub fn export_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let p = read_plan(args)?
     let d = load_doc(dir)?
@@ -138,9 +143,17 @@ pub fn export_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
     let rough = l3_drafts(dir, d)
     if !rough.is_empty() { tell("Note: ${draft_words(rough)}") }
     let fps = if p.fps == 0u32 { std.num.max<u32>(f.fps, 1u32) } else { p.fps }
+    // Known before the long work starts: a disk may have been taken out since the folder was chosen.
+    let into = if p.to == "exports" { "exports" } else if !p.to.is_empty() { file_at(dir, p.to) } else if exports_place(dir).is_empty() { "exports" } else { exports_place(dir) }
+    let away = into != "exports"
+    if away {
+        let why = place_problem(into)
+        if !why.is_empty() { fail Trouble { why: "$into: $why", code: "export_folder", fix: "Choose a folder that is there, or --to exports for the video's own." } }
+    }
     let need = export_bytes(p, f.w, f.h, fps, f.dur)
     let have = free_space(dir)
     if have > 0 && have < need + need / 2 + 300000000 { fail Trouble { why: "This export needs about ${gb(need)} and only ${gb(have)} is free. Free some space or choose a smaller size.", code: "disk_full" } }
+    if away { let there = free_space(into); if there > 0 && there < need + need / 4 + 50000000 { fail Trouble { why: "This export needs about ${gb(need)} and only ${gb(there)} is free in $into. Choose another folder or a smaller size.", code: "disk_full" } } }
     let sound = film_has_sound(f.path)
     let heard = !d.text("music/file").is_empty()
     for x in f.spans { if !x.voice_file.is_empty() { heard = true } }
@@ -162,11 +175,25 @@ pub fn export_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
         .None
     } catch { e => .Some(e) }
     if made is .Some(e) { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }; fail e }
-    let out = free_name(dir, d.text("name"), p)
-    try { std.sys.Fs.rename(tmp, "$dir/$out")? } catch { _ => fail Trouble { why: "The finished video could not be moved to the exports folder." } }
-    tell_part(1.0, "Saved $out, ${gb(file_len("$dir/$out"))}")
+    let out = free_name(dir, into, d.text("name"), p)
+    if !put_there(tmp, file_at(dir, out)) {
+        // An hour of drawing is not thrown away because a disk was taken out.
+        let own = free_name(dir, "exports", d.text("name"), p)
+        if !away || !put_there(tmp, "$dir/$own") { fail Trouble { why: "The finished video could not be moved to ${if away { into } else { "the exports folder" }}." } }
+        tell("Note: $into could not be written to, so the video is in its own exports folder.")
+        out = own
+    }
+    tell_part(1.0, "Saved $out, ${gb(file_len(file_at(dir, out)))}")
     tell_file(out)
-    if as_json() { tell_json("{\"ok\":true,\"file\":${std.json.encode(out)},\"bytes\":${file_len("$dir/$out")},\"seconds\":${fixed(f.dur, 3)}}") }
+    if as_json() { tell_json("{\"ok\":true,\"file\":${std.json.encode(out)},\"bytes\":${file_len(file_at(dir, out))},\"seconds\":${fixed(f.dur, 3)}}") }
+}
+/// Moves a finished file. To another disk it is copied under a hidden name first, so a half-copied video is never seen.
+fn put_there(tmp: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if try { std.sys.Fs.rename(tmp, to)?; true } catch { _ => false } { return true }
+    let part = "${place_above(to)}/.${side_leaf(to)}.part"
+    let ok = home_copy(tmp, part) && file_len(part) == file_len(tmp) && try { std.sys.Fs.rename(part, to)?; true } catch { _ => false }
+    let _ = try { std.sys.Fs.remove_tree(if ok { tmp } else { part })?; true } catch { _ => false }
+    ok
 }
 /// What a person has to know about 3D shots that were only drafted.
 fn draft_words(names: Vec<str>) -> str { if names.len() == 1 { "The 3D shot ${names[0]} is only a quick draft, small and rough. Open it and press Use in the video for the full picture." } else { "These 3D shots are only quick drafts, small and rough: ${std.text.join(names, ", ")}. Open each one and press Use in the video for the full picture." } }

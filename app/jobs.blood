@@ -16,7 +16,7 @@ pub struct Job { id: u64, kind: str, title: str, args: Vec<str> = []
     quiet: bool = false }
 pub struct Jobs { all: Vec<Job> = [], opened: bool = false, picked: u64 = 0, last_id: u64 = 0, polled: u64 = 0
     /// The export dialog and what is chosen in it. Kept while the app is open.
-    asking: bool = false, plan: ExportPlan = ExportPlan {}, reveal: bool = true, free: u64 = 0, todo: Vec<str> = [], rough: Vec<str> = []
+    asking: bool = false, plan: ExportPlan = ExportPlan {}, reveal: bool = true, where_bad: str = "", free: u64 = 0, todo: Vec<str> = [], rough: Vec<str> = []
     /// What `check` found when the dialog was opened.
     found: Vec<Issue> = []
     /// The project's layouts: when they were last looked at, and the files as they were seen and as they were dealt with.
@@ -194,7 +194,7 @@ fn job_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.Env,
     if j.kind == "export" {
         a.jobs.opened = true
         a.jobs.picked = j.id
-        if a.jobs.reveal && !j.file.is_empty() { let _ = try { ui.desktop.reveal_file("${j.dir}/${j.file}")?; true } catch { _ => false } }
+        if a.jobs.reveal && !j.file.is_empty() { let _ = try { ui.desktop.reveal_file(file_at(j.dir, j.file))?; true } catch { _ => false } }
     }
 }
 
@@ -343,20 +343,33 @@ fn view_export(a: App, mut v: ui.View<Msg>) {
             let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
             v.field("f", "File name", p.name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Do { what: "jobs.set", arg: "name|$s" } })
         }
+        v.col("where", ui.Box { gap: 2.0 }) { mut v =>
+            small(a.look, mut v, "l", "Save in")
+            v.row("r", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                let own = a.places.exports.is_empty()
+                plain(a.look, mut v, "p", if own { "This video's exports folder" } else { place_said(a.places.exports, a.home.me, 32) })
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                if !own { push_button(a.look, mut v, "own", "Use its own", .Ghost, act("place.own", "")) }
+                push_button(a.look, mut v, "b", "Choose folder", .Secondary, act("place.exports", ""))
+            }
+            if !a.jobs.where_bad.is_empty() { warn_line(a.look, mut v, "bad", a.jobs.where_bad) }
+        }
         choice(a.look, mut v, "size", "Size", ["720p", "1080p", "1440p", "4K"], ["720", "1080", "1440", "2160"], "${p.short}", "")
         choice(a.look, mut v, "fps", "Frames a second", ["24", "30", "60"], ["24", "30", "60"], "$fps", "")
         choice(a.look, mut v, "codec", "Format", ["H.264", "HEVC", "ProRes 422 HQ"], ["h264", "hevc", "prores"], p.codec, match p.codec { "prores" => "For more editing in Final Cut or Premiere. Very large files.", "hevc" => "Smaller files at the same quality. Plays on newer phones and computers.", _ => "Plays everywhere. The safe choice for social media." })
         if p.codec != "prores" {
             choice(a.look, mut v, "quality", "Quality", ["Small file", "High", "Best"], ["small", "high", "best"], p.quality, "")
-            ui.kit.checkbox(mut v, "blur", "Motion blur on moving parts, takes longer", if p.blur { .Checked } else { .Unchecked }, act("jobs.set", "blur|"), a.look.theme)
         }
-        ui.kit.checkbox(mut v, "reveal", "Show in Finder when done", if a.jobs.reveal { .Checked } else { .Unchecked }, act("jobs.set", "reveal|"), a.look.theme)
+        v.row("ticks", ui.Box { align: .Center, gap: 24.0 }) { mut v =>
+            ui.kit.checkbox(mut v, "reveal", "Show in Finder when done", if a.jobs.reveal { .Checked } else { .Unchecked }, act("jobs.set", "reveal|"), a.look.theme)
+            if p.codec != "prores" { ui.kit.checkbox(mut v, "blur", "Motion blur, takes longer", if p.blur { .Checked } else { .Unchecked }, act("jobs.set", "blur|"), a.look.theme) }
+        }
         let bytes = export_bytes(p, a.film.w, a.film.h, fps, a.film.dur)
         let k = p.short.to_f64() / std.num.max<u32>(std.num.min<u32>(a.film.w, a.film.h), 1u32).to_f64()
         let (_ok, todo) = a.voice_count()
         v.col("sum", ui.Box { gap: 4.0 }) { mut v =>
             plain(a.look, mut v, "a", "${fixed(a.film.w.to_f64() * k, 0)} by ${fixed(a.film.h.to_f64() * k, 0)}, ${fixed(a.film.dur, 1)} seconds, about ${gb(bytes)}")
-            if a.jobs.free > 0 { small(a.look, mut v, "b", "${gb(a.jobs.free)} free on this Mac. Saved in the exports folder of this video.") }
+            if a.jobs.free > 0 { small(a.look, mut v, "b", "${gb(a.jobs.free)} free there.") }
             if a.jobs.free > 0 && a.jobs.free < bytes + bytes / 2 + 300000000 { warn_line(a.look, mut v, "c", "There is not enough free space for this. Choose a smaller size.") }
             if todo > 0 { warn_line(a.look, mut v, "d", if todo == 1 { "1 voice line is not recorded or has changed since." } else { "$todo voice lines are not recorded or have changed since." }) }
             if !a.film.missing.is_empty() { warn_line(a.look, mut v, "e", "Fix this first. ${std.text.join(a.film.missing, "; ")}") }
@@ -368,7 +381,7 @@ fn view_export(a: App, mut v: ui.View<Msg>) {
             if todo > 0 && !a.busy("voice") { push_button(a.look, mut v, "voice", "Record voice first", .Secondary, act("jobs.voice", "")) }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             push_button(a.look, mut v, "no", "Cancel", .Secondary, act("jobs.close", ""))
-            let wait = a.busy("export") || a.busy("voice") || a.film.dur <= 0.0 || !a.film.missing.is_empty() || !a.jobs.todo.is_empty()
+            let wait = a.busy("export") || a.busy("voice") || a.film.dur <= 0.0 || (!a.jobs.where_bad.is_empty() && !a.places.exports.is_empty()) || !a.film.missing.is_empty() || !a.jobs.todo.is_empty()
             ui.kit.button(mut v, "go", if a.busy("export") { "Exporting" } else if a.busy("voice") { "Recording voice" } else { "Export" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm, disabled: wait }, a.look.theme, act("jobs.go", ""))
         }
     }
@@ -411,7 +424,8 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             if a.dir.is_empty() { a.warn("Open a video first."); return true }
             a.jobs.opened = false
             a.jobs.asking = true
-            a.jobs.free = free_space(a.dir)
+            a.jobs.where_bad = if a.places.exports.is_empty() { "" } else { place_problem(a.places.exports) }
+            a.jobs.free = free_space(if a.places.exports.is_empty() || !a.jobs.where_bad.is_empty() { a.dir } else { a.places.exports })
             a.jobs.todo = unfilled(a.res, a.doc)
             a.jobs.rough = l3_drafts(a.dir, a.doc)
             a.jobs.plan.name = clean_name(a.doc.text("name"))
@@ -447,6 +461,7 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             let args: Vec<str> = ["export", "--size", "${p.short}", "--fps", "${if p.fps == 0u32 { a.film.fps } else { p.fps }}", "--codec", p.codec.clone(), "--quality", p.quality.clone()]
             if !clean_name(p.name).is_empty() { args.push("--name"); args.push(clean_name(p.name)) }
             if p.blur { args.push("--blur") }
+            args.push("--to"); args.push(if a.places.exports.is_empty() { "exports" } else { a.places.exports.clone() })
             a.jobs.asking = false
             a.start_job("export", "Exporting the video", args)
         }
@@ -467,8 +482,8 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             a.stage.ask = "scenes.blood does not build. Fix the mistakes, keep the look, and run ./studio layouts until it says the layouts are ready.\n\n${said.trim()}"
             a.say("Sent to Claude Code. Watch it work on the right.")
         }
-        "show" => if at is .Some(i) { let _ = try { ui.desktop.reveal_file("${a.jobs.all[i].dir}/${a.jobs.all[i].file}")?; true } catch { _ => { a.warn("That file is no longer there."); false } } }
-        "see" => if at is .Some(i) { if !ask_tool("/usr/bin/open", ["${a.jobs.all[i].dir}/${a.jobs.all[i].file}"], "", [], 5).ok { a.warn("That file could not be opened.") } }
+        "show" => if at is .Some(i) { let _ = try { ui.desktop.reveal_file(file_at(a.jobs.all[i].dir, a.jobs.all[i].file))?; true } catch { _ => { a.warn("That file is no longer there."); false } } }
+        "see" => if at is .Some(i) { if !ask_tool("/usr/bin/open", [file_at(a.jobs.all[i].dir, a.jobs.all[i].file)], "", [], 5).ok { a.warn("That file could not be opened.") } }
         _ => return false
     }
     true
@@ -485,13 +500,15 @@ const HELP: str = "Commands, all run in this folder:
   ./studio stills [SECONDS ...]       pictures side by side in .studio/sheet.jpg
   ./studio layouts                    build the scene layouts in scenes.blood
   ./studio import FILE ...            copy files into assets/
+  ./studio brand [save|use|remove NAME]  brands kept for every video
   ./studio clip NAME                  build a 3D shot from clips/NAME.blood
   ./studio clip-check NAME FRAMES     look at frames of a 3D shot
   ./studio catalog [WORDS]            find things for 3D shots
   ./studio bloodshot ARGS             run Bloodshot itself
   ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
                   [--quality small|high|best] [--name NAME] [--blur]
-status, check, voice and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+                  [--to FOLDER]           save there and not in the chosen folder
+status, check, voice, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
 What project.json may hold is in .studio/project.schema.json."
 
 /// `studio DIR COMMAND …`, run from a terminal or by a job. Returns the exit code.
@@ -515,13 +532,14 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
     // A job started without an open project has no folder.
     let dir = if place == "-" { "" } else { place.clone() }
     let bad: Option<Trouble> = try {
-        if as_json() && cmd != "status" && cmd != "check" && cmd != "voice" && cmd != "export" { fail Trouble { why: "--json works with status, check, voice and export.", code: "no_json" } }
+        if as_json() && cmd != "status" && cmd != "check" && cmd != "voice" && cmd != "brand" && cmd != "export" { fail Trouble { why: "--json works with status, check, voice, brand and export.", code: "no_json" } }
         match cmd {
             "" | "help" | "--help" => tell(HELP)
             "status" => status_command(res, dir)?
             "check" => code = check_command(res, dir, args)?
             "voice" => voice_command(res, dir, args)?
             "music" => code = music_command(res, dir, args)
+            "brand" => brand_command(dir, args)?
             "stills" => { fresh_layouts(res, dir)?; stills_command(res, dir, args)? }
             "export" => { fresh_layouts(res, dir)?; export_command(res, dir, args)? }
             "import" => code = import_command(res, dir, args)

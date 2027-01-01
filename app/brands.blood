@@ -1,0 +1,160 @@
+/// Brands kept for every video: colours, fonts, logo and the look of captions.
+///
+/// Each is a folder in the app's own data, `brands/NAME`, with `brand.json` and its files in `files/`. Using one copies
+/// its files into the video, so a video never depends on a brand that is changed or taken away later.
+namespace studio
+
+pub struct SavedBrand { slug: str, name: str, background: str, text: str, accent: str }
+fn brands_dir() -> str needs { std.sys.Env } { "${data_dir()}/brands" }
+fn saved_brands() -> Vec<SavedBrand> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<SavedBrand> = []
+    for e in try { std.sys.Fs.list(brands_dir())? } catch { _ => [] } {
+        if e.name.starts_with(".") { continue }
+        let d = Doc {}
+        if !d.take(home_read("${brands_dir()}/${e.name}/brand.json"), 1) { continue }
+        out.push(SavedBrand { slug: e.name.clone(), name: d.text("name"), background: d.text("brand/background"), text: d.text("brand/text"), accent: d.text("brand/accent") })
+    }
+    out.sort_by { a: SavedBrand, b: SavedBrand => std.text.lower(a.name).cmp(std.text.lower(b.name)) }
+    out
+}
+/// The places in a video that can name a file of its own.
+const BRAND_FILES: [str; 4] = ["brand/font", "brand/bodyFont", "brand/logo", "captions/fx/captions/font"]
+/// What of the captions belongs to the brand.
+const BRAND_CAPTIONS: [str; 6] = ["captions/style", "captions/lit", "captions/upper", "captions/fx/captions/font", "captions/fx/captions/color", "captions/fx/captions/fill"]
+/// Keeps the brand of a video under a name. One with the same name is replaced. Returns what went wrong, or nothing.
+fn save_brand(dir: str, d: Doc, name: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let slug = home_slug(name)
+    if slug.is_empty() { return "Give the brand a name with at least one letter or number." }
+    let (to, tmp) = ("${brands_dir()}/$slug", "${brands_dir()}/.new-$slug")
+    let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
+    if !(try { std.sys.Fs.make_dir_all("$tmp/files")?; true } catch { _ => false }) { return "The brand could not be saved. Check that the disk has room." }
+    let out = Doc { root: std.json.object().finish() }
+    out.root = line_with(out.root, "name", .Some(json_text(name.trim())))
+    out.root = line_with(out.root, "brand", .Some(d.get("brand")))
+    for p in BRAND_CAPTIONS.to_vec() { if d.has(p) { out.root = line_with(out.root, p, .Some(d.get(p))) } }
+    for p in BRAND_FILES.to_vec() {
+        let f = d.text(p)
+        if !f.starts_with("assets/") || f.contains("..") { continue }
+        if !home_copy("$dir/$f", "$tmp/files/${side_leaf(f)}") { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }; return "${side_leaf(f)} is not in the video's files any more, so the brand was not saved." }
+        out.root = line_with(out.root, p, .Some(json_text("files/${side_leaf(f)}")))
+    }
+    let ok = home_write("$tmp/brand.json", out.root) && try { if is_there(to) { std.sys.Fs.remove_tree(to)? }; std.sys.Fs.rename(tmp, to)?; true } catch { _ => false }
+    if ok { "" } else { "The brand could not be saved. Check that the disk has room." }
+}
+fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.read(a)? == std.sys.Fs.read(b)? } catch { _ => false } }
+/// The video's document with a brand on, after its files were copied in. An empty `why` means it worked.
+struct Branded { root: std.json.Value, why: str }
+fn use_brand(dir: str, root: std.json.Value, name: str) -> Branded needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let from = "${brands_dir()}/${home_slug(name)}"
+    let b = Doc {}
+    if home_slug(name).is_empty() || !b.take(home_read("$from/brand.json"), 1) { return Branded { root: root.clone(), why: "There is no brand called $name." } }
+    let next = Doc { root: root.clone() }
+    // Fields that the brand does not name keep their value.
+    for k in b.keys("brand") { next.root = line_with(next.root, "brand/$k", .Some(b.get("brand/$k"))) }
+    for p in BRAND_CAPTIONS.to_vec() { if b.has(p) || next.has(p) { next.root = line_with(next.root, p, if b.has(p) { .Some(b.get(p)) } else { .None }) } }
+    for p in BRAND_FILES.to_vec() {
+        let f = b.text(p)
+        if !f.starts_with("files/") || f.contains("..") { continue }
+        let leaf = side_leaf(f)
+        let into = if side_kind_of(leaf) == "font" { "assets/fonts" } else { "assets" }
+        // A file of another brand may have the same name.
+        let (to, n): (str, u64) = ("$into/$leaf", 2)
+        while is_there("$dir/$to") && !same_file("$dir/$to", "$from/$f") { to = "$into/$n-$leaf"; n += 1 }
+        let _ = try { std.sys.Fs.make_dir_all("$dir/$into")?; true } catch { _ => false }
+        if !is_there("$dir/$to") && !home_copy("$from/$f", "$dir/$to") { return Branded { root: root.clone(), why: "$leaf could not be copied. Check that the disk has room." } }
+        next.root = line_with(next.root, p, .Some(json_text(to)))
+    }
+    Branded { root: next.root.clone(), why: "" }
+}
+/// Into the Trash, so it can be brought back.
+fn remove_brand(name: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let slug = home_slug(name)
+    if slug.is_empty() || !is_there("${brands_dir()}/$slug/brand.json") { return "There is no brand called $name." }
+    let c = std.sys.command("/usr/bin/trash")
+    c.args = ["${brands_dir()}/$slug"]
+    if try { std.sys.Process.run_status(c)?.status == std.sys.Exit.Code { code: 0u8 } } catch { _ => false } { "" } else { "The brand could not be moved to the Trash." }
+}
+
+// ---------- in the app
+
+fn view_brands(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    side_section(a, mut v, "saved", "Saved brands", true) { mut v =>
+        if a.side.brands.is_empty() { small(a.look, mut v, "why", "Keep these colours, fonts, logo and caption style, and use them in any other video.") }
+        for i in 0..a.side.brands.len() {
+            let b = a.side.brands[i].clone()
+            v.row_ix(i, ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                brand_dots(k, mut v, b)
+                plain(a.look, mut v, "n", side_short(b.name, 18))
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                push_button(a.look, mut v, "use", "Use", .Secondary, act("side.brand", "use|${b.slug}"))
+                side_small_button(a.look, mut v, "x", "Move ${b.name} to the Trash", "trash", act("side.brand", "remove|${b.slug}"))
+            }
+        }
+        let name = if a.side.brand_name.is_empty() { a.doc.text("name") } else { a.side.brand_name.clone() }
+        let there = false
+        for b in a.side.brands { if b.slug == home_slug(name) { there = true } }
+        v.row("save", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+            v.field("f", "Name of the brand", name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("side.brandname", s) })
+            push_button(a.look, mut v, "b", if there { "Replace" } else { "Save" }, .Secondary, act("side.brand", "save|$name"))
+        }
+    }
+}
+/// Ground, text and accent, as they are in the video.
+fn brand_dots(k: Look, mut v: ui.View<Msg>, b: SavedBrand) {
+    v.row("dots", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+        v.decorative()
+        let n: u64 = 0
+        for c in [b.background.clone(), b.text.clone(), b.accent.clone()] {
+            let st = v.style(ui.Style { bg: .Some(sg_hex(c) ?? k.field), border: .Some(k.line), border_w: 1.0, radius: 7.0 })
+            v.col_at("d", n, ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: st }) { mut v => let _ = v }
+            n += 1
+        }
+    }
+}
+/// `side.brand|save|NAME`, `use|NAME` and `remove|NAME`.
+fn do_brand(mut a: App, what: str, name: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let why = ""
+    match what {
+        "save" => { why = save_brand(a.dir, a.doc, name); if why.is_empty() { a.side.brand_name = ""; a.say("Saved. You can use it in any video.") } }
+        "remove" => { why = remove_brand(name); if why.is_empty() { a.say("The brand is in the Trash. Videos that use it stay as they are.") } }
+        _ => {
+            let done = use_brand(a.dir, a.doc.root, name)
+            why = done.why.clone()
+            if why.is_empty() { a.doc.step("", a.now); a.doc.root = done.root.clone(); a.doc.rev += 1; a.side.stale = true; a.say("The video has its new brand. Undo brings the old one back.") }
+        }
+    }
+    if !why.is_empty() { a.warn(why) }
+    a.side.brands = saved_brands()
+}
+
+// ---------- the command
+
+@derive(std.Json) struct BrandNow { pub name: str, pub background: str, pub text: str, pub accent: str }
+@derive(std.Json) struct BrandsNow { pub ok: bool, pub brands: Vec<BrandNow> }
+/// `brand`, `brand save NAME`, `brand use NAME`, `brand remove NAME`.
+fn brand_command(dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let what = if args.is_empty() { "" } else { args[0].clone() }
+    let name = if args.len() > 1 { std.text.join(args.view_of()[1..args.len()].to_vec(), " ") } else { "" }
+    if !what.is_empty() {
+        if what != "save" && what != "use" && what != "remove" { fail Trouble { why: "brand takes save, use or remove, and a name.", code: "bad_argument" } }
+        if name.trim().is_empty() { fail Trouble { why: "Name the brand: ./studio brand $what \"My company\"", code: "bad_argument" } }
+        let why = ""
+        if what == "save" { why = save_brand(dir, load_doc(dir)?, name) }
+        else if what == "remove" { why = remove_brand(name) }
+        else {
+            let done = use_brand(dir, load_doc(dir)?.root, name)
+            why = done.why.clone()
+            if why.is_empty() && !home_write("$dir/project.json", done.root) { why = "project.json could not be written." }
+        }
+        if !why.is_empty() { fail Trouble { why, code: "brand" } }
+        tell(match what { "save" => "Saved the brand $name.", "use" => "The video now has the brand $name.", _ => "Moved the brand $name to the Trash." })
+    }
+    let all: Vec<BrandNow> = []
+    for b in saved_brands() { all.push(BrandNow { name: b.name.clone(), background: b.background.clone(), text: b.text.clone(), accent: b.accent.clone() }) }
+    if as_json() { tell_json(std.json.encode(BrandsNow { ok: true, brands: all })); return }
+    if !what.is_empty() { return }
+    if all.is_empty() { tell("No saved brands. Save this video's: ./studio brand save \"My company\"") }
+    for b in all { tell("${b.name}: background ${b.background}, text ${b.text}, accent ${b.accent}") }
+}

@@ -23,6 +23,10 @@ pub struct Home {
     /// The name of the video being copied, when the dialog was opened to copy one.
     of: str = ""
     cards: Vec<Card> = [], starts: Vec<Start> = [], listed: bool = false
+    /// The videos folder is another one, so the pictures may belong to others of the same name.
+    pics_old: bool = false
+    /// The person's home folder, for short paths.
+    me: str = ""
     files: Vec<Asset> = []
     /// Small pictures of the videos, the one to look at next, and the ones being made.
     pics: Vec<HomePic> = [], pic_next: u64 = 0, pic_at: u64 = 0, pic_asked: Vec<str> = []
@@ -105,9 +109,10 @@ fn home_length(dir: str, v: std.json.Value) -> f64 needs { std.sys.Fs } {
     sum
 }
 fn home_card(root: str, name: str) -> Card needs { std.sys.Fs } {
-    let dir = "$root/$name"
+    let dir = place_of(root, name)
     let text = home_read("$dir/project.json")
     let c = Card { dir: name.clone(), name: name.clone(), changed: home_stamp("$dir/project.json"), problem: project_problem(text), good: home_there("$dir/$HOME_GOOD") }
+    if name.starts_with("/") { c.name = side_leaf(name) }
     let v = try { std.json.Value.parse(text)? } catch { _ => return c }
     let brand = home_field(v, "brand")
     let scenes = home_items(home_field(v, "scenes"))
@@ -122,13 +127,15 @@ fn home_card(root: str, name: str) -> Card needs { std.sys.Fs } {
     if home_word(brand, "accent").len() == 7 { c.accent = home_word(brand, "accent") }
     c
 }
-/// The videos in the person's folder, last changed first.
-fn home_cards(root: str) -> Vec<Card> needs { std.sys.Fs } {
+/// The videos in the person's folder and those opened from elsewhere, last changed first.
+fn home_cards(root: str, more: Vec<str>) -> Vec<Card> needs { std.sys.Fs } {
     let out: Vec<Card> = []
     for e in try { std.sys.Fs.list(root)? } catch { _ => [] } {
         if e.name.starts_with(".") || !(e.kind is .Dir) || !home_there("$root/${e.name}/project.json") { continue }
         out.push(home_card(root, e.name))
     }
+    // One on a disk that is not connected is left out until it is back.
+    for x in more { if place_above(x) != root && is_video(x) { out.push(home_card(root, x)) } }
     out.sort_by_key { c: Card => -c.changed }
     out
 }
@@ -162,21 +169,26 @@ fn home_pretty(v: std.json.Value) -> str { let raw = v.encode(); let s = try { s
 fn home_put(v: std.json.Value, key: str, x: std.json.Value) -> std.json.Value { let d = Doc { root: v.clone() }; d.set(key, x, 0); d.root.clone() }
 /// Makes a video. `from` is empty for a blank one, `template:ID`, or `copy:FOLDER`. Returns what went wrong, or nothing;
 /// the new folder is `ROOT/home_slug(name)`.
-fn home_make(root: str, res: str, name: str, from: str, format: str) -> str needs { std.sys.Fs, std.sys.Process } {
+/// `to` is the folder it goes in; `root` is where the videos to copy are.
+fn home_make(to: str, root: str, res: str, name: str, from: str, format: str, brand: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let slug = home_slug(name)
     if slug.is_empty() { return "Give the video a name with at least one letter or number." }
-    if home_there("$root/$slug") { return "You already have a video called \"$slug\". Pick another name." }
+    if home_there("$to/$slug") { return "That folder already has \"$slug\" in it. Pick another name." }
     // Built out of sight, so a copy that fails never leaves half a project behind.
-    let tmp = "$root/.new-$slug"
+    let tmp = "$to/.new-$slug"
     let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false }
     let bad = home_fill(root, res, tmp, name.trim(), from, format)
-    let moved = bad.is_empty() && try { std.sys.Fs.rename(tmp, "$root/$slug")?; true } catch { _ => false }
+    if bad.is_empty() && !brand.is_empty() {
+        let done = use_brand(tmp, try { std.json.Value.parse(home_read("$tmp/project.json"))? } catch { _ => std.json.Value.Null }, brand)
+        bad = if !done.why.is_empty() { done.why.clone() } else if home_write("$tmp/project.json", done.root) { "" } else { "The video could not be saved. Check that the disk has room." }
+    }
+    let moved = bad.is_empty() && try { std.sys.Fs.rename(tmp, "$to/$slug")?; true } catch { _ => false }
     if !moved { let _ = try { std.sys.Fs.remove_tree(tmp)?; true } catch { _ => false } }
-    if bad.is_empty() && !moved { return "The video could not be made in $root. Check that the disk has room." }
+    if bad.is_empty() && !moved { return "The video could not be made in $to. Check that the disk has room." }
     bad
 }
 fn home_fill(root: str, res: str, to: str, name: str, from: str, format: str) -> str needs { std.sys.Fs, std.sys.Process } {
-    if !(try { std.sys.Fs.make_dir_all(to)?; true } catch { _ => false }) { return "The folder $root cannot be written to." }
+    if !(try { std.sys.Fs.make_dir_all(to)?; true } catch { _ => false }) { return "The folder ${place_above(to)} cannot be written to." }
     let p = try { std.json.Value.parse(home_read("$res/template/project.json"))? } catch { _ => return "A file that comes with the app is missing. Install Video Studio again." }
     if from.starts_with("template:") {
         let id: str = from[9..from.len()].clone()
@@ -190,8 +202,8 @@ fn home_fill(root: str, res: str, to: str, name: str, from: str, format: str) ->
         p = home_put(p, "template", json_text(id))
     } else if from.starts_with("copy:") {
         let old: str = from[5..from.len()].clone()
-        let src = "$root/$old"
-        if old.contains("/") || old.starts_with(".") || !home_there("$src/project.json") { return "That video is no longer there." }
+        let src = place_of(root, old)
+        if old.contains("..") || old.starts_with(".") || !home_there("$src/project.json") { return "That video is no longer there." }
         p = try { std.json.Value.parse(home_read("$src/project.json"))? } catch { _ => return "\"$old\" cannot be copied: its project.json has a mistake." }
         for e in try { std.sys.Fs.list(src)? } catch { _ => [] } {
             // Finished videos and the app's own working files stay behind.
@@ -256,6 +268,9 @@ pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys
     home_keep_good(dir, a.home.disk)
     a.dir = dir.clone()
     review_start(mut a, dir, good)
+    a.places.exports = exports_place(dir)
+    a.home.me = std.sys.home_dir() ?? ""
+    a.jobs.where_bad = ""
     a.key = ""; a.tab = 0; a.t = 0.0; a.playing = false; a.scene = ""
     home_pick_scene(mut a)
     a.home.files = list_assets(dir)
@@ -392,8 +407,9 @@ pub fn tick_home(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
     if a.dir.is_empty() {
         if a.home.listed && a.now < a.home.looked + 3000000000 { return }
         a.home.looked = a.now
+        a.home.me = std.sys.home_dir() ?? ""
         a.home.wall = std.time.wall_ns()
-        let all = home_cards(a.root)
+        let all = home_cards(a.root, a.places.opened)
         if all != a.home.cards || !a.home.listed { a.home.cards = move all; a.dirty = true }
         a.home.listed = true
         return
@@ -667,8 +683,8 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
     if !a.dir.is_empty() && (what == "new" || what == "copy" || what == "from" || what == "create") { return true }
     match what {
         "open" => {
-            if arg.is_empty() || arg.contains("/") || arg.starts_with(".") { a.warn("That video is no longer there."); return true }
-            if open_project(mut a, "${a.root}/$arg") && !a.bad { a.say("") }
+            if arg.is_empty() || arg.starts_with(".") || (arg.contains("/") && !home_in(a.places.opened, arg)) { a.warn("That video is no longer there."); return true }
+            if open_project(mut a, place_of(a.root, arg)) && !a.bad { a.say("") }
         }
         "close" => { save_project(mut a); review_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" } }
         // The argument is where to start from: nothing, `template:ID` or `copy:FOLDER`.
@@ -681,15 +697,16 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
         }
         "restore" => home_restore(mut a, arg)
         "cancel" => { a.home.opened = false; a.home.error = "" }
-        // With an argument, `NAME|FORMAT|START`, it needs no dialog.
+        // With an argument, `NAME|FORMAT|START|BRAND`, it needs no dialog.
         "create" => {
-            if !arg.is_empty() { let p = arg.split("|"); home_ask(mut a, p[0], if p.len() > 2 { p[2] } else { "" }); if p.len() > 1 { a.doc.set("new/format", json_text(p[1]), a.now) } }
+            if !arg.is_empty() { let p = arg.split("|"); home_ask(mut a, p[0], if p.len() > 2 { p[2] } else { "" }); if p.len() > 1 { a.doc.set("new/format", json_text(p[1]), a.now) }; if p.len() > 3 { a.doc.set("new/brand", json_text(p[3]), a.now) } }
             let name = a.doc.text("new/name")
-            let bad = home_make(a.root, a.res, name, a.doc.text("new/from"), a.doc.text("new/format"))
-            if bad.is_empty() { let _ = open_project(mut a, "${a.root}/${home_slug(name)}") } else { a.home.error = bad }
+            let to = if a.doc.text("new/where").is_empty() { a.root.clone() } else { a.doc.text("new/where") }
+            let bad = home_make(to, a.root, a.res, name, a.doc.text("new/from"), a.doc.text("new/format"), a.doc.text("new/brand"))
+            if bad.is_empty() { let made = "$to/${home_slug(name)}"; if open_project(mut a, made) { place_add(mut a, made) } } else { a.home.error = bad }
         }
         "reveal" => {
-            let path = if arg.is_empty() { a.dir.clone() } else if arg.starts_with("/") { arg.clone() } else if a.dir.is_empty() { "${a.root}/$arg" } else { "${a.dir}/$arg" }
+            let path = if arg.is_empty() { a.dir.clone() } else if arg.starts_with("/") || a.dir.is_empty() { place_of(a.root, arg) } else { "${a.dir}/$arg" }
             if !(try { ui.desktop.reveal_file(path)?; true } catch { _ => false }) { a.warn("Finder could not show it. It may have been moved.") }
         }
         "import" => {
@@ -729,23 +746,24 @@ fn home_free_name(root: str, name: str) -> str needs { std.sys.Fs } {
 }
 /// Puts the last version that worked back in place of a damaged project.json, which is kept beside it.
 fn home_restore(mut a: App, name: str) needs { std.sys.Fs } {
-    let dir = "${a.root}/$name"
+    let dir = place_of(a.root, name)
     let good = home_read("$dir/$HOME_GOOD")
-    if name.is_empty() || name.contains("/") || !project_problem(good).is_empty() { a.warn("There is no earlier version of this video to go back to."); return }
+    if name.is_empty() || name.contains("..") || !project_problem(good).is_empty() { a.warn("There is no earlier version of this video to go back to."); return }
     let ok = try { std.sys.Fs.rename("$dir/project.json", "$dir/project-damaged.json")?; std.sys.Fs.write_atomic("$dir/project.json", std.bytes.of_str(good))?; true } catch { _ => false }
     if ok { a.say("Restored the last version that worked. The damaged file is kept as project-damaged.json.") } else { a.warn("The video could not be restored. Check that the disk has room.") }
     a.home.listed = false
 }
 /// The name box of the New video dialog, for the main loop to give the keyboard to when it opens.
 pub fn home_focus() -> ui.Id { ui.key("root").child("new").child("center").child("middle").child("panel").child("name").child("f") }
-fn home_ask(mut a: App, name: str, from: str) needs { std.sys.Fs } {
+fn home_ask(mut a: App, name: str, from: str) needs { std.sys.Fs, std.sys.Env } {
     a.home.starts = []
     for t in home_templates(a.res) { a.home.starts.push(Start { id: home_word(t, "id"), title: home_word(t, "title"), about: home_word(t, "about") }) }
     let format = "9:16"
     a.home.of = ""
     if from.starts_with("copy:") { let old: str = from[5..from.len()].clone(); let c = home_card(a.root, old); format = c.format.clone(); a.home.of = c.name.clone() }
     a.doc = Doc { rev: a.doc.rev }
-    a.doc.set_all([("new/name", json_text(name)), ("new/format", json_text(format)), ("new/from", json_text(from))], "", a.now)
+    a.doc.set_all([("new/name", json_text(name)), ("new/format", json_text(format)), ("new/from", json_text(from)), ("new/brand", json_text("")), ("new/where", json_text(""))], "", a.now)
+    a.side.brands = saved_brands()
     a.home.opened = true
     a.home.error = ""
     a.stage.focus = true
@@ -806,11 +824,11 @@ fn home_scenes(n: u64) -> str { if n == 1 { "1 scene" } else { "$n scenes" } }
 /// What a video looks like: its newest export, or else the first picture or video in it.
 fn home_look(root: str, c: Card) -> (str, i64) needs { std.sys.Fs } {
     let (path, stamp): (str, i64) = ("", 0)
-    for e in try { std.sys.Fs.list("$root/${c.dir}/exports")? } catch { _ => [] } {
-        let at = if e.name.ends_with(".mp4") && !e.name.starts_with(".") { home_stamp("$root/${c.dir}/exports/${e.name}") } else { 0 }
-        if at > stamp { path = "$root/${c.dir}/exports/${e.name}"; stamp = at }
+    for e in try { std.sys.Fs.list("${place_of(root, c.dir)}/exports")? } catch { _ => [] } {
+        let at = if e.name.ends_with(".mp4") && !e.name.starts_with(".") { home_stamp("${place_of(root, c.dir)}/exports/${e.name}") } else { 0 }
+        if at > stamp { path = "${place_of(root, c.dir)}/exports/${e.name}"; stamp = at }
     }
-    if path.is_empty() && !c.media.is_empty() && !c.media.contains("..") { path = "$root/${c.dir}/${c.media}"; stamp = home_stamp(path) }
+    if path.is_empty() && !c.media.is_empty() && !c.media.contains("..") { path = "${place_of(root, c.dir)}/${c.media}"; stamp = home_stamp(path) }
     (path, stamp)
 }
 /// Puts small pictures of the videos in the window, one at a time. ffmpeg makes them in the background, and they are kept
@@ -818,6 +836,7 @@ fn home_look(root: str, c: Card) -> (str, i64) needs { std.sys.Fs } {
 pub fn home_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs, std.sys.Process } {
     if !a.dir.is_empty() || !a.home.listed || a.now < a.home.pic_at + 60000000 { return }
     a.home.pic_at = a.now
+    if a.home.pics_old { a.home.pics_old = false; for p in a.home.pics { sh.release_image(p.image) }; a.home.pics = [] }
     // Pictures of videos that are gone give their memory back.
     let kept: Vec<HomePic> = []
     for p in a.home.pics { let here = false; for c in a.home.cards { if c.dir == p.dir { here = true } }; if here { kept.push(p.clone()) } else { sh.release_image(p.image) } }
@@ -835,7 +854,7 @@ pub fn home_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.s
     if fw == 0u32 { return }
     let h: u64 = 408
     let w: u64 = h * fw.to_u64() / fh.to_u64()
-    let file = "${a.root}/${c.dir}/.studio/card-$w.rgba"
+    let file = "${place_of(a.root, c.dir)}/.studio/card-$w.rgba"
     if home_size(file) == w * h * 4 && home_stamp(file) >= stamp {
         let pixels = try { std.sys.Fs.read(file)? } catch { _ => return }
         let image = if old.is_none() { sh.upload_image(pixels, w, h) } else { sh.replace_image(old, pixels, w, h) }
@@ -850,7 +869,7 @@ pub fn home_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.s
     let key = "$from $stamp $w"
     if home_in(a.home.pic_asked, key) { return }
     a.home.pic_asked.push(key)
-    let _ = try { std.sys.Fs.make_dir_all("${a.root}/${c.dir}/.studio")?; true } catch { _ => return }
+    let _ = try { std.sys.Fs.make_dir_all("${place_of(a.root, c.dir)}/.studio")?; true } catch { _ => return }
     // Made here, so it is there for the next look even when the shell is slow to start.
     a.home.pic_part = "$file.part"
     a.home.pic_since = a.now
@@ -892,13 +911,14 @@ fn home_draw_card(k: Look, mut v: ui.View<Msg>, i: u64, c: Card, now: i64, pics:
         }
         v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 4.0 } }) { mut v =>
             head(k, mut v, "name", c.name)
-            if c.problem.is_empty() { small(k, mut v, "facts", if c.scenes == 0 { "${c.format}, no scenes yet" } else { "${c.format}, ${home_span(c.len)}, ${home_ago(now, c.changed)}" }) }
+            if c.problem.is_empty() { small(k, mut v, "facts", if c.scenes == 0 { "${c.format}, no scenes yet" } else { "${c.format}, ${home_span(c.len)}, ${if c.dir.starts_with("/") { "in ${side_short(side_leaf(place_above(c.dir)), 20)}" } else { home_ago(now, c.changed) }}" }) }
             else { let red = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("facts", "${c.problem} ${if c.good { "Restore brings back the last version that worked." } else { "Show it in Finder to fix that file." }}", .Fill, .Hug, red) }
         }
         v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 8.0 } }) { mut v =>
             if c.problem.is_empty() { push_button(k, mut v, "open", "Open", .Ghost, act("home.open", c.dir)); push_button(k, mut v, "copy", "Copy", .Ghost, act("home.copy", c.dir)) }
             else if c.good { push_button(k, mut v, "back", "Restore", .Ghost, act("home.restore", c.dir)) }
-            push_button(k, mut v, "show", "Show in Finder", .Ghost, act("home.reveal", c.dir))
+            push_button(k, mut v, "show", if c.dir.starts_with("/") { "Finder" } else { "Show in Finder" }, .Ghost, act("home.reveal", c.dir))
+            if c.dir.starts_with("/") { v.spacer("s", .Fill, .Fixed { pt: 1.0 }); push_button(k, mut v, "off", "Off list", .Ghost, act("place.forget", c.dir)) }
         }
     }
 }
@@ -919,7 +939,16 @@ pub fn view_home(a: App, mut v: ui.View<Msg>) {
                     v.text("title", "Your videos", big)
                     v.describe_heading()
                     v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                    push_button(a.look, mut v, "other", "Open a video", .Secondary, act("place.open", ""))
+                    v.spacer("gap", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
                     ui.kit.button(mut v, "new", "New video", ui.kit.ButtonStyle { kind: .Primary, size: .Md }, a.look.theme, act("home.new", ""))
+                }
+                v.row("place", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+                    small(a.look, mut v, "at", "New videos go in ${place_said(a.root, a.home.me, 60)}")
+                    v.spacer("s", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+                    push_button(a.look, mut v, "where", "Change folder", .Ghost, act("place.videos", ""))
+                    push_button(a.look, mut v, "show", "Show in Finder", .Ghost, act("home.reveal", a.root))
+                    if !a.places.videos.is_empty() { push_button(a.look, mut v, "usual", "Use the usual folder", .Ghost, act("place.usual", "")) }
                 }
                 if a.home.listed && a.home.cards.is_empty() { ui.kit.empty_state(mut v, "none", "", "No videos yet", "Make one, then tell Claude Code what it should say.", "", a.look.theme, .None) }
                 let n = std.num.max<u64>(((a.w - 64.0 + 18.0) / (CARD_W + 18.0)).to_u64(), 1)
@@ -933,7 +962,7 @@ pub fn view_home(a: App, mut v: ui.View<Msg>) {
         }
         v.row("foot", ui.Box { h: .Fixed { pt: FOOT }, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
             let s = v.style(ui.Style { color: .Some(if a.bad { k.bad } else { k.soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-            v.text("note", if a.note.is_empty() { "Kept in ${a.root}" } else { a.note.clone() }, s)
+            v.text("note", if a.note.is_empty() { "" } else { a.note.clone() }, s)
         }
     }
     ui.kit.dialog(mut v, "new", a.home.opened, if a.home.of.is_empty() { "New video" } else { "Copy ${a.home.of}" }, a.look.theme, act("home.cancel", "")) { mut v => home_new(a, mut v) }
@@ -955,11 +984,32 @@ fn home_new(a: App, mut v: ui.View<Msg>) {
         ui.kit.segments(mut v, "s", HOME_FORMATS, at, 378.0, a.look.theme, |i: u64| -> Msg { Msg.Text { path: "new/format", v: HOME_FORMATS[i].clone() } })
         small(a.look, mut v, "about", match at { 0 => "Reels, TikTok and Shorts", 1 => "Instagram and Facebook feed", 2 => "Square posts", _ => "YouTube and websites" })
     }
+    if !a.side.brands.is_empty() { v.col("brand", ui.Box { gap: 4.0 }) { mut v =>
+        small(a.look, mut v, "l", "Brand")
+        let all: Vec<SavedBrand> = [SavedBrand { slug: "", name: if a.home.of.is_empty() { "None" } else { "As it is" }, background: "", text: "", accent: "" }]
+        for b in a.side.brands { all.push(b.clone()) }
+        let (now, lines, from, used): (str, Vec<(u64, u64)>, u64, f32) = (a.doc.text("new/brand"), [], 0, 0.0)
+        for x in 0..all.len() {
+            let wide = v.measure_text(side_short(all[x].name, 20), ui.Font.sized(12.0, ui.FACE_MEDIUM)) + 22.0
+            if x > from && used + wide > 378.0 { lines.push((from, x)); from = x; used = 0.0 }
+            used += wide + 6.0
+        }
+        lines.push((from, all.len()))
+        // Three lines are as many as fit in the smallest window.
+        for l in 0..std.num.min<u64>(lines.len(), 3) { v.row_at("b", l, ui.Box { gap: 6.0 }) { mut v =>
+            for i in lines[l].0..lines[l].1 {
+                let on = all[i].slug == now
+                let st = v.style(ui.Style { bg: .Some(if on { a.look.tint } else { a.look.field }), border: .Some(if on { a.look.accent } else { a.look.line }), border_w: 1.0, color: .Some(if on { a.look.accent } else { a.look.ink }), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 13.0, pad: ui.Insets.xy(10.0, 0.0) })
+                v.button_box("b-${all[i].slug}", side_short(all[i].name, 20), .Hug, .Fixed { pt: 26.0 }, st, Msg.Text { path: "new/brand", v: all[i].slug.clone() })
+                v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            }
+        } }
+    } }
     if !a.home.of.is_empty() { small(a.look, mut v, "same", "The copy gets the scenes, files and voice. Finished videos stay with the original.") }
     else { v.col("from", ui.Box { gap: 4.0 }) { mut v =>
         small(a.look, mut v, "l", "Start from")
         let edge = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0 })
-        v.scroll("all", ui.Box { w: .Fill, h: .Fixed { pt: 236.0 }, style: edge }) { mut v =>
+        v.scroll("all", ui.Box { w: .Fill, h: .Fixed { pt: if a.h > 800.0 { 236.0 } else if a.side.brands.is_empty() { 180.0 } else { 120.0 } }, style: edge }) { mut v =>
             v.col("in", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(4.0) }) { mut v =>
                 let from = a.doc.text("new/from")
                 home_start(a.look, mut v, "blank", "Blank", "Start with no scenes", "", from)
@@ -968,6 +1018,15 @@ fn home_new(a: App, mut v: ui.View<Msg>) {
             }
         }
     } }
+    v.col("where", ui.Box { gap: 2.0 }) { mut v =>
+        small(a.look, mut v, "l", "Keep it in")
+        v.row("r", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            let to = a.doc.text("new/where")
+            plain(a.look, mut v, "p", place_said(if to.is_empty() { a.root } else { to }, a.home.me, 40))
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(a.look, mut v, "b", "Choose folder", .Secondary, act("place.new", ""))
+        }
+    }
     if !a.home.error.is_empty() { let red = v.style(ui.Style { color: .Some(a.look.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.home.error, .Fill, .Hug, red) }
     v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })

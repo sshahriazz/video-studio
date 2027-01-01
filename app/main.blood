@@ -108,7 +108,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             "pick" => { let b: Vec<str> = []; for x in arg.split("|") { b.push(x.clone()) }; a.also = []; a.scene = b[0].clone(); a.key = if b.len() > 1 { b[1].clone() } else { "" }; a.tab = if a.key.is_empty() { 1 } else { 2 }; true }
             _ => false
         }
-        "home" => do_home(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg)
+        "home" => do_home(mut a, rest, arg), "place" => do_place(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg)
         "sound" => do_sound(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg)
         _ => false
     }
@@ -136,7 +136,7 @@ fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
     let sh = ui.Window.open(w, h, "Video Studio", .Light, ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x })
     if !sh.is_open() { return 2u8 }
     if std.sys.Env.var("VS_GUARD") is .Some(x) { start_guard((std.num.parse_f64(x) ?? 1500000.0).to_u64()) }
-    let a = App { w, h, res: g[2].clone(), root: g[3].clone(), pane: ui.terminal.PaneState.new(40, 60, .Dark) }
+    let a = App { w, h, res: g[2].clone(), root: g[3].clone(), pane: ui.terminal.PaneState.new(40, 60, .Dark), places: read_places() }
     start_look(mut a)
     let r = a.pane_rect()
     let cell = ui.terminal.CellMetrics.default_mono()
@@ -270,7 +270,8 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
     let cell = ui.terminal.CellMetrics.default_mono()
     let mw = sh.measure_text("MMMMMMMMMM", 12.5, ui.FACE_MONO, "")
     let metrics = ui.terminal.CellMetrics { cell_w: if mw > 20.0 { mw / 10.0 } else { cell.cell_w }, scale_factor: 2.0, ..cell }
-    let a = App { w, h, res: res.clone(), root: root.clone(), pane: ui.terminal.PaneState.new(24, 80, .Dark), now: std.sys.Clock.now() }
+    let a = App { w, h, res: res.clone(), root: root.clone(), pane: ui.terminal.PaneState.new(24, 80, .Dark), now: std.sys.Clock.now(), places: read_places() }
+    if !a.places.videos.is_empty() && a.places.videos != root { a.warn("The folder for your videos is not there: ${a.places.videos}. Connect its disk and open the app again, or choose another folder.") }
     start_look(mut a)
     if !first.is_empty() { a.send("home.open", first) }
     let shell = try { shell_in(a, root, metrics)? } catch { _ => { sh.close(); return 3u8 } }
@@ -333,8 +334,11 @@ pub fn main() -> u8 {
             let res = resources()
             if g.len() > 1 { let rest: Vec<str> = []; for i in 2..g.len() { rest.push(g[i].clone()) }; return command(res, g[0], g[1], rest) }
             let home = std.sys.Env.var("HOME") ?? ""
-            let root = "$home/Movies/Video Studio"
-            let _ = try { std.sys.Fs.make_dir_all(root)?; true } catch { _ => false }
+            let usual = "$home/Movies/Video Studio"
+            let _ = try { std.sys.Fs.make_dir_all(usual)?; true } catch { _ => false }
+            // The chosen folder may be on a disk that is not connected now. The choice is kept for when it is.
+            let kept = read_places().videos
+            let root = if !kept.is_empty() && is_folder(kept) { kept } else { usual }
             run(res, root, "")
         }
     }

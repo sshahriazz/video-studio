@@ -159,7 +159,7 @@ pub struct App {
     look_seen: i64 = -1, look_due: u64 = 0
     pane: ui.terminal.PaneState, in_term: bool = false
     home: Home = Home {}, film: FilmState = FilmState {}, stage: Stage = Stage {}, line: Line = Line {}, side: Side = Side {}
-    sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}, review: Review = Review {}
+    sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}, review: Review = Review {}, places: Places = Places {}
 }
 pub fn App.say(mut a: App, text: str) { a.note = text.clone(); a.bad = false; a.dirty = true }
 pub fn App.warn(mut a: App, text: str) { a.note = text.clone(); a.bad = true; a.dirty = true }
