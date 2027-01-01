@@ -202,7 +202,9 @@ jobs:
           {
             echo "For Macs with Apple silicon and **macOS 26 or later**. Download the \`.zip\` file below, open it, and move **Video Studio** to your Applications folder."
             echo
-            echo "The app is not signed with an Apple developer account, so macOS blocks it the first time. To allow it, open Terminal and run:"
+            echo "The app is not signed with an Apple developer account, so macOS blocks it the first time. Open it once and close the message. Then go to **System Settings**, **Privacy & Security**, scroll down and press **Open Anyway**."
+            echo
+            echo "Or open Terminal and run this. If it says \"Operation not permitted\", use **Open Anyway**:"
             echo
             echo '```sh'
             echo 'xattr -dr com.apple.quarantine "/Applications/Video Studio.app"'

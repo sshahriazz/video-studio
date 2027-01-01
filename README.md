@@ -38,17 +38,24 @@ The app downloads the rest when you ask for it in its **System** window: the voi
 
 1. Download the `.zip` file from [Releases](https://github.com/sshahriazz/video-studio/releases) and open it.
 2. Move **Video Studio** to your **Applications** folder.
-3. Allow it to open. The app is not signed with an Apple developer account, so macOS says it cannot check it. Open Terminal and run:
+3. Open it once. The app is not signed with an Apple developer account, so macOS says it cannot check it. Close that message, and do not move the app to the Trash.
+4. Go to **System Settings**, **Privacy & Security**, scroll down to **Security** and press **Open Anyway** next to Video Studio. macOS may ask for your login password. The button is there for about an hour after you tried to open the app.
 
-   ```sh
-   xattr -dr com.apple.quarantine "/Applications/Video Studio.app"
-   ```
+macOS asks again after each update. Allow only a copy that you downloaded from this page.
 
-4. Open the app.
+#### With Terminal instead
 
-The command removes the mark macOS puts on downloads, for this app only. Use it only for a copy you downloaded from this page. You have to run it again after each update.
+This removes the mark macOS puts on downloads, for this app only:
 
-To do it without Terminal: try to open the app once, then go to **System Settings**, **Privacy & Security**, scroll down and press **Open Anyway**.
+```sh
+xattr -dr com.apple.quarantine "/Applications/Video Studio.app"
+```
+
+If it says **Operation not permitted**, macOS probably does not let your terminal change apps. `sudo` usually does not help. Use **Open Anyway** as above, or go to **System Settings**, **Privacy & Security**, **App Management**, turn on the terminal you use, quit it, open it again and repeat the command.
+
+If it says **No such file**, the app is not in your Applications folder yet.
+
+#### Check the download
 
 To check that a download is complete and unchanged, compare it with `SHA256SUMS.txt` from the same page:
 
@@ -127,7 +134,7 @@ export BLOOD=$(echo "$PWD"/../bloodshot/.toolchain/blood*/bin/blood)
 python3 tools/golden.py "build/Video Studio.app"   # compares small videos with the approved ones in tests/golden
 ```
 
-The result is `build/Video Studio.app`. An app you build yourself opens without the `xattr` command.
+The result is `build/Video Studio.app`. An app you build yourself opens without these steps.
 
 Do not use just any ffmpeg. Many ready-made ones are built with `--enable-nonfree`, and an app with such a copy may not be given to anyone. `smoke.sh` refuses them.
 
@@ -175,7 +182,7 @@ A release stops when the tag and the version differ, or when FEATURES.md leaves 
 
 ### Signing
 
-Builds are signed for no one in particular, which is why users need the `xattr` command. With a paid Apple developer account the app can be signed and notarised, and then it opens like any other app.
+Builds are signed for no one in particular, which is why users have to press **Open Anyway**. With a paid Apple developer account the app can be signed and notarised, and then it opens like any other app.
 
 ## Licence
 
