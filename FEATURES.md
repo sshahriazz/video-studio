@@ -7,11 +7,11 @@ Each build on GitHub updates this file. The parts between `auto` marks are writt
 ## This build
 
 <!-- auto:build -->
-**Version 0.8.2, build 45** (2027-01-01, commit `aa513af`), for macOS 26 or later on Apple silicon.
+**Version 0.10.0, build 52** (2027-01-02, commit `632a4df`), for macOS 26 or later on Apple silicon.
 
-Changes since v0.8.2:
+Changes since v0.10.0:
 
-- Website: the screens in the opening shot play videos made in the app (aa513af)
+- No changes.
 <!-- /auto -->
 
 ## Contents
