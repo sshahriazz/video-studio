@@ -151,7 +151,7 @@ fn motion_stills(res: str, dir: str, whole: std.json.Value, d: Doc, f: FilmState
     for a in args {
         if a == "--motion" { continue }
         // A time stands for the scene that is on then.
-        if (try { .Some(std.num.parse_f64(a)?) } catch { _ => .None }) is .Some(t) { let s = scene_at(f, t); if !d.scenes().contains(a) { if !want.contains(s) { want.push(s) }; continue } }
+        if (try { Option<f64>.Some(std.num.parse_f64(a)?) } catch { _ => Option<f64>.None }) is .Some(t) { let s = scene_at(f, t); if !d.scenes().contains(a) { if !want.contains(s) { want.push(s) }; continue } }
         if !d.scenes().contains(a) { fail Trouble { why: "There is no scene called $a. Scenes: ${std.text.join(d.scenes(), ", ")}.", code: "no_such_scene", scene: a.clone() } }
         want.push(a.clone())
     }
