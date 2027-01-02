@@ -8,6 +8,7 @@ t=$(mktemp -d); trap 'rm -rf $t' EXIT
 export HOME=$t; dir="$t/Movies/Inhouse/Smoke"; mkdir -p "$dir/assets"
 
 python3 ${0:a:h}/reading.py  # how Bangla and Hindi are read
+python3 ${0:a:h}/swap.py     # how an update takes the place of the app
 codesign --verify --deep --strict $app
 plist() { /usr/libexec/PlistBuddy -c "Print $1" $app/Contents/Info.plist }
 print "Inhouse $(plist CFBundleShortVersionString), build $(plist CFBundleVersion), for macOS $(plist LSMinimumSystemVersion) or later"
@@ -39,9 +40,17 @@ mkdir "$dir/words"
 print -r -- '{"file":"assets/hdr.mp4","size":'$(stat -f %z "$dir/assets/hdr.mp4")',"lang":"en-US","dur":2.0,"words":[{"w":"It","s":0.1,"e":0.3},{"w":"um","s":0.4,"e":0.8},{"w":"works.","s":1.0,"e":1.6}]}' > "$dir/words/hdr.mp4.json"
 step words one --fillers
 grep -q mediaCuts "$dir/project.json"
+# Claude, the window and the person save at the same time. Nothing may get lost, and the file stays whole.
+for i in {1..12}; do $run "$dir" object add two text id=many-$i "text=Number $i" > /dev/null & done; wait
+[[ $(grep -o '"many-[0-9]*"' "$dir/project.json" | sort -u | wc -l) -eq 12 ]] || { print "ERROR Changes made at the same time were lost."; exit 1 }
+for i in {1..12}; do $run "$dir" object remove two many-$i > /dev/null & done; wait
+! grep -q '"many-' "$dir/project.json"
+print "12 changes at the same time: none lost"
 step check
 step stills
 [[ -s "$dir/.studio/sheet.jpg" ]]
+$run --shot $t/window.png $res "$t/Movies/Inhouse" 3 'home.open|Smoke' 'app.tab|1' > /dev/null
+[[ $(stat -f %z $t/window.png) -gt 50000 ]] && print "The window draws itself"
 step export --size 720 --name h264
 step export --size 720 --codec prores --name prores
 mkdir "$t/else where"
