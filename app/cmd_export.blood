@@ -212,7 +212,7 @@ pub fn export_command(res: str, dir: str, said: Vec<str>) needs { ui.WindowHost,
     let pace = Pace { since: std.sys.Clock.now(), n: list.done(), of: films.len() }
     // What is there already is not work, so the time left does not count it.
     let there: f64 = 0.0
-    for i in 0..films.len() { if list.items[i].file.is_empty() { there += drawn_before(dir, films[i], p) } }
+    for i in 0..films.len() { if list.items[i].file.is_empty() { there += drawn_before(films[i]) } }
     pace.began_at = there / std.num.max<f64>(long, 0.001)
     for i in 0..films.len() {
         if !list.items[i].file.is_empty() { continue }
@@ -228,7 +228,11 @@ pub fn export_command(res: str, dir: str, said: Vec<str>) needs { ui.WindowHost,
         tell_file(out)
         if films.len() > 1 { tell("Saved $out, ${gb(list.items[i].bytes)}") }
     }
-    forget_export(dir)
+    let used: Vec<str> = []
+    for x in films { for f in x.parts { used.push(f.clone()) } }
+    keep_parts(dir, used)
+    forget_others(dir, [])
+    let _ = try { std.sys.Fs.remove(exports_file(dir))?; true } catch { _ => false }
     let first = list.items[0].clone()
     tell_part(1.0, if films.len() == 1 { "Saved ${first.file}, ${gb(first.bytes)}" } else { "Saved ${films.len()} videos in ${if away { into } else { "exports" }}" })
     if as_json() { tell_json("{\"ok\":true,\"file\":${std.json.encode(first.file)},\"bytes\":${first.bytes},\"seconds\":${fixed(first.seconds, 3)},\"videos\":${std.json.encode(list.items)}}") }
@@ -244,22 +248,24 @@ fn export_film(res: str, dir: str, d: Doc, c: Cut, p: ExportPlan) -> ExportFilm 
     let own = "${parts_home(dir)}/$key/film.json"
     try { std.sys.Fs.make_dir_all("${parts_home(dir)}/$key")?; std.sys.Fs.rename(f.path, own)? } catch { _ => fail Trouble { why: "The film could not be put together. Check that the disk has room." } }
     f.path = own.clone()
-    ExportFilm { cut: c.clone(), key, fps, bytes: export_bytes(p, f.w, f.h, fps, f.dur), sound: film_has_sound(own), film: move f }
+    let x = ExportFilm { cut: c.clone(), key, fps, bytes: export_bytes(p, f.w, f.h, fps, f.dur), sound: film_has_sound(own), film: move f }
+    x.parts = part_files(dir, job_engine(res, dir), x, p, own_engine(res, dir))
+    x
 }
 /// How many seconds of a video a stopped export has drawn already.
-fn drawn_before(dir: str, x: ExportFilm, p: ExportPlan) -> f64 needs { std.sys.Fs } {
-    let starts = part_starts(std.num.max<u64>((x.film.dur * x.fps.to_f64() + 0.5).to_u64(), 1), x.fps)
+fn drawn_before(x: ExportFilm) -> f64 needs { std.sys.Fs } {
+    let starts = part_bounds(x)
     let n: u64 = 0
-    for i in 0..starts.len() - 1 { if file_len("${parts_home(dir)}/${x.key}/part-$i.${part_ending(p)}") > 0 { n += starts[i + 1] - starts[i] } }
+    for i in 0..starts.len() - 1 { if file_len(x.parts[i]) > 0 { n += starts[i + 1] - starts[i] } }
     n.to_f64() / x.fps.to_f64()
 }
 /// Draws a video, reads it back and puts it in its folder. Returns its name.
 fn one_video(res: str, dir: str, d: Doc, x: ExportFilm, p: ExportPlan, into: str, pace: Pace) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let home = "${parts_home(dir)}/${x.key}"
-    let tmp = draw_video(res, dir, x, p, pace)?
+    let tmp = draw_video(res, dir, x, p, x.parts, pace)?
     let bad: Option<Trouble> = try { check_export(res, tmp, x.film, p, x.fps, x.sound)?; .None } catch { e => .Some(e) }
     // A part that cannot be read must not spoil the next try as well.
-    if bad is .Some(e) { let _ = try { std.sys.Fs.remove_tree(home)?; true } catch { _ => false }; fail e }
+    if bad is .Some(e) { for f in x.parts { let _ = try { std.sys.Fs.remove(f)?; true } catch { _ => false } }; let _ = try { std.sys.Fs.remove_tree(home)?; true } catch { _ => false }; fail e }
     let more = cut_ending(d, x.cut)
     let out = free_name(dir, into, d.text("name"), more, p)
     if !put_there(tmp, file_at(dir, out)) {

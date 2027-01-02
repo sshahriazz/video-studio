@@ -132,7 +132,7 @@ pub fn run_long(program: str, args: Vec<str>, cwd: str, env: Vec<str>, pass: Pas
                 .Echo => tell(s)
                 // `part 0.4 words`, as our own programs say it. It is not what went wrong, so it is not kept.
                 .Parts => if s.starts_with("part ") && s.len() > 11 { tell_part(std.num.parse_f64(s[5..10]) ?? 0.0, s[11..s.len()].clone()); continue }
-                .Film { pace } => film_line(s, pace)
+                .Film { pace } => { film_line(s, pace); if s.starts_with("render: ") { continue } }
             }
             tail.push(s.clone())
             if tail.len() > keep { let _ = try { let _ = tail.remove(0)?; true } catch { _ => false } }
@@ -222,15 +222,17 @@ const MOST_MB: str = "4096"
 /// Watches the program with the number $1 and all it started, by the figure that Activity Monitor calls Memory, and ends
 /// them all when they pass $2 MB.
 const EYE: str = "me=$$1; while kill -0 $$me 2>/dev/null; do
-  found=$$(/usr/bin/top -l 1 -stats pid,ppid,mem 2>/dev/null | /usr/bin/awk -v me=$$me -v eye=$$$$ '$$1 ~ /^[0-9]+$$/ { up[$$1]=$$2; m=$$3+0; if ($$3 ~ /G/) m*=1024; else if ($$3 ~ /K/) m/=1024; else if ($$3 !~ /M/) m=0; mb[$$1]=m }
-    END { for (p in up) { q=p; n=0; while (q!=me && q!=eye && q>1 && n++<40) q=up[q]; if (q==me) { sum+=mb[p]; if (p!=me) all=all \" \" p } } printf \"%d%s\", sum, all }')
-  sum=$${found%% *}
+  all=$$(/bin/ps -axo pid=,ppid= | /usr/bin/awk -v me=$$me -v eye=$$$$ '{ up[$$1]=$$2 }
+    END { for (p in up) { q=p; n=0; while (q!=me && q!=eye && q>1 && n++<40) q=up[q]; if (q==me && p!=me) printf \" %d\", p } }')
+  sum=$$(/usr/bin/footprint --noCategories -f bytes $$me $$all 2>/dev/null | /usr/bin/awk '/phys_footprint:/ { s += $$2 } END { printf \"%d\", s / 1048576 }')
   if [ \"$${sum:-0}\" -gt $$2 ]; then
     echo \"Stopped because it needed more than 4 GB of memory, which would slow down the whole Mac. Choose a smaller size, or ask Claude Code to make this scene lighter.\"
-    kill -KILL $$me $${found#$$sum}; exit
+    kill -KILL $$me $$all; exit
   fi
   sleep 1
 done"
+/// Keeps the Mac awake until this program ends. Work that takes long is often left alone.
+fn stay_awake() needs { std.sys.Process } { let _ = ask_tool("/bin/sh", ["-c", "/usr/bin/caffeinate -i -w \"$$1\" >/dev/null 2>&1 </dev/null &", "sh", "${std.sys.Process.pid()}"], "", [], 5) }
 /// Starts the watcher for this program. It ends when `abort` is called, or by itself when this program is gone.
 fn open_eye() -> Option<std.sys.IoChild> needs { std.sys.Process, std.sys.Env } {
     let cmd = std.sys.command("/bin/sh")

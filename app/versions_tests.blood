@@ -114,10 +114,17 @@ test "an export asks for each format with each version" {
     assert try { let _ = ExportPlan { withs: ["end"] }.cuts(d)?; false } catch { _ => true }
 }
 test "a video is drawn in parts that leave no picture out" {
-    assert std.text.join(part_said(336, 30u32), " ") == "0 336"
-    assert std.text.join(part_said(1080, 30u32), " ") == "0 300 600 900 1080"
-    assert std.text.join(part_said(1040, 30u32), " ") == "0 300 600 1040"
+    assert std.text.join(part_said(130, 30u32), " ") == "0 130"
+    assert std.text.join(part_said(540, 30u32), " ") == "0 90 180 270 360 450 540"
+    assert std.text.join(part_said(5700, 30u32), " ").ends_with("5100 5400 5700")
     assert std.text.join(part_said(1, 24u32), " ") == "0 1"
+}
+test "a part of an export belongs to the scenes that can be seen in it" {
+    let film = try { std.json.Value.parse("{\"scenes\":[{\"start\":0,\"end\":4},{\"start\":4,\"end\":9.8,\"transition_len\":0.5},{\"start\":9.8,\"end\":20,\"transition_len\":1}]}")? } catch { _ => std.json.Value.Null }
+    let said = ""
+    let at: Vec<(f64, f64)> = [(0.0, 3.9), (0.0, 5.0), (4.4, 5.0), (5.0, 9.0), (5.0, 10.0), (10.0, 15.0), (11.0, 15.0)]
+    for x in at { said.push("|"); for k in scenes_seen(film, x.0, x.1) { said.push("$k") } }
+    assert said == "|0|01|01|1|12|12|2"
 }
 fn part_said(n: u64, fps: u32) -> Vec<str> { let out: Vec<str> = []; for x in part_starts(n, fps) { out.push("$x") }; out }
 test "changes for one format are said as such" {

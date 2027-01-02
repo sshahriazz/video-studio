@@ -1,9 +1,11 @@
-/// The videos of one export. Each is drawn in parts of ten seconds that are kept until it is finished, so an export that
-/// was stopped, by a person, a crash or an empty battery, goes on where it was.
+/// The videos of one export. Each is drawn in short parts, two or three at the same time, and the parts are kept. So an
+/// export that was stopped, by a person, a crash or an empty battery, goes on where it was, and the next export of a video
+/// draws only what has changed since.
 ///
-/// `.studio/exports.json` lists the videos and what is done. `.studio/export/KEY` holds the parts of one of them. The key
-/// is made from everything that is drawn: the film, its files, the layouts, the size and the quality. After a change the
-/// key is another one, so an old part never ends up in a new video.
+/// `.studio/exports.json` lists the videos and what is done. `.studio/export/KEY` is the workplace of one of them: its key
+/// is made from the whole film, so a change while it is drawn is noticed. `.studio/export/parts` holds the parts. The key of
+/// a part is made from what can be seen in it: the scenes it shows, their files, the brand, the layouts, the size and the
+/// quality. Sound is not in it. After a change the key is another one, so an old part never ends up in a new video.
 namespace studio
 
 /// One video of an export.
@@ -32,16 +34,20 @@ pub fn forget_export(dir: str) needs { std.sys.Fs } {
 /// Keeps the parts of these videos only.
 fn forget_others(dir: str, keys: Vec<str>) needs { std.sys.Fs } {
     let all = try { std.sys.Fs.list(parts_home(dir))? } catch { _ => return }
-    for e in all { if !keys.contains(e.name) { let _ = try { std.sys.Fs.remove_tree("${parts_home(dir)}/${e.name}")?; true } catch { _ => false } } }
+    for e in all { if e.name != "parts" && !keys.contains(e.name) { let _ = try { std.sys.Fs.remove_tree("${parts_home(dir)}/${e.name}")?; true } catch { _ => false } } }
 }
 
 /// A film of an export, ready to be drawn. Its film file is its own, so what the open app writes meanwhile does not matter.
-struct ExportFilm { cut: Cut, film: FilmState, key: str, fps: u32, bytes: u64, sound: bool }
-/// What all that is drawn comes down to. `film` is the film file; the files it names count with the time they were changed.
+struct ExportFilm { cut: Cut, film: FilmState, key: str, fps: u32, bytes: u64, sound: bool, parts: Vec<str> = [] }
+/// What all that is drawn and heard comes down to. `film` is the film file; the files it names count with the time they were changed.
 fn export_key(engine: str, film: str, p: ExportPlan, fps: u32) -> str needs { std.sys.Fs } {
     let text = try { std.sys.Fs.read_text(film)? } catch { _ => return "" }
     let all = "${p.short}|$fps|${p.codec}|${p.quality}|${p.blur}|${home_stamp(engine)}|$text"
     for x in text.split("\"") { if x.starts_with("/") { all.push("|${home_stamp(x)}") } }
+    key_of(all)
+}
+/// A short name for a long text: 128 bits of it.
+fn key_of(all: str) -> str {
     let (a, b) = (0xcbf29ce484222325u64, 0x9e3779b97f4a7c15u64)
     for i in 0..all.len() { let c = all.byte(i).to_u64(); a = (a ^ c).wrapping_mul(0x100000001b3u64); b = (b ^ a).wrapping_mul(0xff51afd7ed558ccdu64) }
     let hex = "0123456789abcdef"
@@ -50,19 +56,69 @@ fn export_key(engine: str, film: str, p: ExportPlan, fps: u32) -> str needs { st
     out
 }
 
-/// How long a part is, in seconds of the video. A stop costs at most the work on one of them.
-const PART: u64 = 10
+/// How long a part is, in seconds of the video: short, so that a small change costs little and the engines have even work.
+/// Longer videos take longer ones, because each part starts an engine, which takes half a second.
+fn part_long(seconds: u64) -> u64 { if seconds <= 60 { 3 } else if seconds <= 180 { 5 } else { 10 } }
 /// The first picture of each part, and the end.
 fn part_starts(pictures: u64, fps: u32) -> Vec<u64> {
-    let long = PART * fps.to_u64()
+    let long = part_long(pictures / fps.to_u64()) * fps.to_u64()
     let n = std.num.max<u64>((pictures + long / 2) / long, 1)
     let out: Vec<u64> = []
     for i in 0..n { out.push(i * long) }
     out.push(pictures)
     out
 }
+fn part_bounds(x: ExportFilm) -> Vec<u64> { part_starts(std.num.max<u64>((x.film.dur * x.fps.to_f64() + 0.5).to_u64(), 1), x.fps) }
 /// The engine goes by the ending of a file.
 fn part_ending(p: ExportPlan) -> str { match p.codec { "prores" => "mov", "hevc" => "hevc.mp4", _ => "mp4" } }
+/// Which scenes can be seen from second `a` to `b`. A scene stays under the next one until that has come in.
+fn scenes_seen(film: std.json.Value, a: f64, b: f64) -> Vec<u64> {
+    let all = home_items(fk_sub(film, "scenes"))
+    let out: Vec<u64> = []
+    for i in 0..all.len() {
+        let tail = if i + 1 < all.len() { fk_num(all[i + 1], "transition_len", 0.45) } else { 9.0 }
+        if fk_num(all[i], "start", 0.0) < b + 0.05 && fk_num(all[i], "end", 0.0) + tail > a - 0.05 { out.push(i) }
+    }
+    // The end of a film that plays round and round is under its beginning, which comes in over it.
+    if film.get_view("loops") is .Some(l) { if l.as_bool() == .Some(true) && !all.is_empty() { for i in [0u64, all.len() - 1] { if !out.contains(i) { out.push(i) } } } }
+    out
+}
+/// The path of each part. `own` is for a project with layouts of its own: what those look at is not known, so each part
+/// belongs to all the scenes.
+fn part_files(dir: str, engine: str, x: ExportFilm, p: ExportPlan, own: bool) -> Vec<str> needs { std.sys.Fs } {
+    let film = json_read(x.film.path)
+    let base = "${p.short}|${x.fps}|${p.codec}|${p.quality}|${p.blur}|${home_stamp(engine)}"
+    match film { .Object { keys, values } => { for i in 0..keys.len() { if !["title", "scenes", "files", "sound", "loudness", "fps"].to_vec().contains(keys[i]) { base.push("|${keys[i]}=${values[i].encode()}") } } }, _ => {} }
+    let scenes: Vec<str> = []
+    for s in home_items(fk_sub(film, "scenes")) { scenes.push(s.encode()) }
+    let files: Vec<(str, str)> = []
+    for f in home_items(fk_sub(film, "files")) { files.push((fk_str(f, "name"), "${f.encode()}${home_stamp(fk_str(f, "path"))}")) }
+    for w in base.clone().split("\"") { if w.starts_with("/") { base.push("|${home_stamp(w)}") } }
+    let starts = part_bounds(x)
+    let out: Vec<str> = []
+    for i in 0..starts.len() - 1 {
+        let (a, b) = (starts[i].to_f64() / x.fps.to_f64(), starts[i + 1].to_f64() / x.fps.to_f64())
+        let text = "$base|${starts[i]}-${starts[i + 1]}"
+        for k in (if own { scenes_seen(film, 0.0, 1000000.0) } else { scenes_seen(film, a, b) }) { text.push("|$k:${scenes[k]}") }
+        // The pictures and videos that are named in those scenes, or by the brand.
+        for f in files { if text.contains(f.0) { text.push("|${f.1}") } }
+        out.push("${parts_home(dir)}/parts/${key_of(text)}.${part_ending(p)}")
+    }
+    out
+}
+/// The most room that parts take for the next export.
+const PARTS_KEPT: u64 = 400000000
+/// After an export: keeps its parts for the next one, when they are not too large, and throws away all others.
+fn keep_parts(dir: str, used: Vec<str>) needs { std.sys.Fs, std.sys.Process } {
+    let sum: u64 = 0
+    for f in used { sum += file_len(f) }
+    let free = free_space(dir)
+    let keep = sum < PARTS_KEPT && (free == 0 || free > 4000000000)
+    for e in try { std.sys.Fs.list("${parts_home(dir)}/parts")? } catch { _ => return } {
+        let f = "${parts_home(dir)}/parts/${e.name}"
+        if !keep || !used.contains(f) { let _ = try { std.sys.Fs.remove(f)?; true } catch { _ => false } }
+    }
+}
 /// How far all the videos are, so that one bar can show it. `at` is where this part begins, `share` what it adds.
 @derive(Copy) pub struct Pace { at: f64 = 0.0, share: f64 = 1.0, began_at: f64 = 0.0, since: u64 = 0, n: u64 = 1, of: u64 = 1 }
 /// `done` is 0 to 1 within the part.
@@ -72,8 +128,52 @@ fn Pace.tell(p: Pace, done: f64) needs { std.sys.Stdio, std.sys.Env, std.sys.Clo
     tell_part(now * 0.98, "${if p.of > 1 { "Drawing video ${p.n} of ${p.of}" } else { "Drawing pictures" }}$left")
 }
 
+/// How many film engines draw at the same time. One engine mostly waits for the graphics chip, so two or three are about
+/// twice as fast. A small Mac has less memory for them.
+fn engines_at_once(short: u32) -> u64 needs { std.sys.Process } {
+    let small = (std.num.parse_u64(ask_tool("/usr/sbin/sysctl", ["-n", "hw.memsize"], "", [], 5).text.trim()) ?? 0) < 12000000000
+    if short > 1440u32 { if small { 1 } else { 2 } } else if short > 1080u32 || small { 2 } else { 3 }
+}
+/// What all engines together may hold, in MB, before one of them has to stop.
+const ENGINES_MB: u64 = 2800
+/// A film engine at work on one part. `i` is the number of the part, or -1 for the sound.
+struct Worker { kid: std.sys.IoChild, i: i64, file: str, line: std.bytes.Bytes, tail: Vec<str> = [], done: f64 = 0.0, over: bool = false }
+/// Takes in what the engine says. Its progress is not kept, because it is not what went wrong.
+fn Worker.hear(mut w: Worker, got: std.bytes.Bytes) {
+    for i in 0..got.len() {
+        let b = got.byte(i)
+        if b != 10u8 && b != 13u8 { w.line.push_byte(b); continue }
+        let s = std.text.from_utf8_lossy(w.line.view_of()).trim()
+        w.line.clear()
+        if s.is_empty() { continue }
+        if s.starts_with("render: ") {
+            let (done, all) = (std.num.parse_f64(between(s, "frame ", "/")) ?? 0.0, std.num.parse_f64(between(s, "/", " (")) ?? 0.0)
+            if all >= 1.0 { w.done = std.num.min<f64>(done / all, 1.0) }
+            continue
+        }
+        w.tail.push(s.clone())
+        if w.tail.len() > 14 { let _ = try { let _ = w.tail.remove(0)?; true } catch { _ => false } }
+    }
+}
+fn start_worker(res: str, dir: str, engine: str, args: Vec<str>, i: i64, file: str) -> Worker needs { std.sys.Process, std.sys.Env } fails { Trouble } {
+    let cmd = std.sys.command(engine)
+    cmd.args = args.clone()
+    cmd.cwd = dir.clone()
+    cmd.env = .Some(tool_env(res, []))
+    let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "The film engine could not be started. Open System to see whether every part of the app works." } }
+    Worker { kid: move kid, i, file: file.clone(), line: std.bytes.Bytes.new() }
+}
+/// The memory of some programs together, in MB.
+fn held_mb(pids: Vec<u32>) -> u64 needs { std.sys.Process } {
+    let a: Vec<str> = ["--noCategories", "-f", "bytes"]
+    for p in pids { a.push("$p") }
+    let sum: u64 = 0
+    for l in ask_tool("/usr/bin/footprint", a, "", [], 5).text.split("\n") { if l.contains("phys_footprint:") { sum += std.num.parse_u64(between("$l ", "phys_footprint: ", " ").trim()) ?? 0 } }
+    sum / 1000000
+}
+
 /// Draws one video part by part and puts it together at the path it returns. Parts that are there already are kept.
-fn draw_video(res: str, dir: str, x: ExportFilm, p: ExportPlan, move pace: Pace) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn draw_video(res: str, dir: str, x: ExportFilm, p: ExportPlan, files: Vec<str>, move pace: Pace) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let engine = job_engine(res, dir)
     let home = "${parts_home(dir)}/${x.key}"
     let end = part_ending(p)
@@ -81,29 +181,93 @@ fn draw_video(res: str, dir: str, x: ExportFilm, p: ExportPlan, move pace: Pace)
     // Everything is made under a name of this run and gets its own name when it is complete. After a crash the engine of the
     // run before can go on for a while, and it must not write in the same file.
     let mine = "$home/new-${std.sys.Process.pid()}"
-    if x.sound && !is_there(wav) { run_tool(engine, [x.film.path.clone(), "--audio-out", "$mine.wav"], dir, tool_env(res, []), .Quiet)?; part_done("$mine.wav", wav)? }
-    let starts = part_starts(std.num.max<u64>((x.film.dur * x.fps.to_f64() + 0.5).to_u64(), 1), x.fps)
-    let last = starts.len() - 2
+    let starts = part_bounds(x)
+    let n = starts.len() - 1
+    let all = starts[n].to_f64()
+    let _ = try { std.sys.Fs.make_dir_all("${parts_home(dir)}/parts")?; true } catch { _ => false }
+    let todo: Vec<i64> = []
+    if x.sound && !is_there(wav) { todo.push(-1) }
+    let ready: f64 = 0.0
+    for i in 0..n { if file_len(files[i]) > 0 { ready += (starts[i + 1] - starts[i]).to_f64() / all } else if p.codec != "prores" { todo.push(i.to_i64()) } }
+    let most = engines_at_once(p.short)
+    let busy: Vec<Worker> = []
+    let again: Vec<i64> = []
+    let (told, weighed) = (std.sys.Clock.now(), std.sys.Clock.now())
+    let got = std.bytes.Bytes.new()
+    let bad: Option<Trouble> = try {
+        while !todo.is_empty() || !busy.is_empty() {
+            while !todo.is_empty() && busy.len() < most {
+                let i = try { todo.remove(0)? } catch { _ => break }
+                if i < 0 { busy.push(start_worker(res, dir, engine, [x.film.path.clone(), "--audio-out", "$mine.wav"], i, "$mine.wav")?); continue }
+                let k = i.to_u64()
+                let file = "$mine-$k.$end"
+                let a: Vec<str> = [x.film.path.clone(), "--short", "${p.short}", "--render", file.clone(), "--no-verify", "--no-audio", "--fps", "${x.fps}", "--crf", match p.quality { "best" => "12", "small" => "24", _ => "17" }]
+                if k > 0 { a.push("--from"); a.push("f${starts[k]}") }
+                if k + 1 < n { a.push("--to"); a.push("f${starts[k + 1]}") }
+                // How many moments go into each picture. Without the option the engine takes one.
+                a.push("--shutter-samples"); a.push(if p.blur { "8" } else { "1" })
+                busy.push(start_worker(res, dir, engine, a, i, file)?)
+            }
+            for w in mut busy {
+                got.clear()
+                let more = try { w.kid.read_stdout_within(mut got, 30000000 / std.num.max<u64>(most, 1))? } catch { _ => 1 }
+                w.hear(got)
+                if more == 0 { w.over = true }
+            }
+            let k: u64 = 0
+            while k < busy.len() {
+                if !busy[k].over { k += 1; continue }
+                let w = try { busy.remove(k)? } catch { _ => break }
+                let Worker { kid, i, file, line: _, tail, done: _, over: _ } = move w
+                if ends_well(try { kid.wait()? } catch { _ => std.sys.Exit.Unknown }) && file_len(file) > 0 {
+                    part_done(file, if i < 0 { wav } else { files[i.to_u64()] })?
+                    if i >= 0 { ready += (starts[i.to_u64() + 1] - starts[i.to_u64()]).to_f64() / all }
+                    continue
+                }
+                // An engine that stopped gets one more try, alone: it may have been the memory.
+                if again.contains(i) { fail Trouble { why: "${if tail.is_empty() { "The film engine stopped while it drew the video." } else { std.text.join(tail, "\n") }} What is drawn is kept: ./studio export --continue, or Continue in the app, goes on from there.", code: "engine_stopped" } }
+                again.push(i)
+                most = 1
+                todo.push(i)
+            }
+            let now = std.sys.Clock.now()
+            if now > told + 200000000 {
+                told = now
+                let part = ready
+                for w in busy { if w.i >= 0 { part += w.done * (starts[w.i.to_u64() + 1] - starts[w.i.to_u64()]).to_f64() / all } }
+                pace.tell(part)
+            }
+            if busy.len() > 1 && now > weighed + 1500000000 {
+                weighed = now
+                let pids: Vec<u32> = []
+                for w in busy { pids.push(w.kid.pid()) }
+                if held_mb(pids) > ENGINES_MB {
+                    // The last one that started has done the least.
+                    let w = try { busy.pop()? } catch { _ => continue }
+                    let Worker { kid, i, .. } = move w
+                    kid.abort()
+                    todo.push(i)
+                    most = std.num.max<u64>(busy.len(), 1)
+                }
+            }
+        }
+        .None
+    } catch { e => .Some(e) }
+    for w in move busy { let Worker { kid, .. } = move w; kid.abort() }
+    if bad is .Some(e) { fail e }
     let list = ""
-    let (from_all, whole) = (pace.at, pace.share)
-    for i in 0..last + 1 {
-        let file = "$home/part-$i.$end"
-        list.push("file 'part-$i.$end'\n")
-        let all = starts[last + 1].to_f64()
-        pace.at = from_all + whole * starts[i].to_f64() / all
-        pace.share = whole * (starts[i + 1] - starts[i]).to_f64() / all
-        if file_len(file) > 0 { continue }
-        if p.codec == "prores" { draw_prores(res, engine, x, p, starts[i], starts[i + 1], "$mine.$end", pace)?; part_done("$mine.$end", file)?; continue }
-        let a: Vec<str> = [x.film.path.clone(), "--short", "${p.short}", "--render", "$mine.$end", "--no-verify", "--no-audio", "--fps", "${x.fps}", "--crf", match p.quality { "best" => "12", "small" => "24", _ => "17" }]
-        if i > 0 { a.push("--from"); a.push("f${starts[i]}") }
-        if i < last { a.push("--to"); a.push("f${starts[i + 1]}") }
-        // How many moments go into each picture. Without the option the engine takes one.
-        a.push("--shutter-samples"); a.push(if p.blur { "8" } else { "1" })
-        run_tool(engine, a, dir, tool_env(res, []), .Film { pace })?
-        part_done("$mine.$end", file)?
+    for i in 0..n {
+        list.push("file '${files[i].replace("'", "'\\''")}'\n")
+        if p.codec != "prores" || file_len(files[i]) > 0 { continue }
+        let (from, share) = (pace.at, pace.share)
+        pace.at = from + share * starts[i].to_f64() / all
+        pace.share = share * (starts[i + 1] - starts[i]).to_f64() / all
+        draw_prores(res, engine, x, p, starts[i], starts[i + 1], "$mine.$end", pace)?
+        part_done("$mine.$end", files[i])?
+        pace.at = from; pace.share = share
     }
     // A picture that was replaced while the video was drawn would be in one half of it only.
-    if export_key(engine, x.film.path, p, x.fps) != x.key { fail Trouble { why: "Something this video uses changed while it was drawn. Export it again.", code: "changed" } }
+    if export_key(engine, x.film.path, p, x.fps) != x.key { for f in files { let _ = try { std.sys.Fs.remove(f)?; true } catch { _ => false } }; fail Trouble { why: "Something this video uses changed while it was drawn. Export it again.", code: "changed" } }
     let (names, out) = ("$home/parts.txt", "$home/video.$end")
     try { std.sys.Fs.write_atomic(names, std.bytes.of_str(list).view_of())? } catch { _ => fail Trouble { why: "The parts of the video could not be put together. Check that the disk has room." } }
     let a: Vec<str> = ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", names]

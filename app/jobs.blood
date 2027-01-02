@@ -655,6 +655,7 @@ pub fn command(res: str, place: str, cmd: str, all: Vec<str>) -> u8 needs { ui.W
     let kind: str = if cmd == "voice" && (try { load_doc(place)?.text("voice/engine") == "expressive" } catch { _ => false }) { "voice-expressive" } else if cmd == "install" && args.len() > 0 && args[0] == "bloodshot" { "setup-3d" } else { cmd.clone() }
     let turn: Option<std.sys.Fs.Lock> = if is_heavy(kind) { heavy_turn(res, kind) } else { .None }
     let eye = open_eye()
+    if is_heavy(kind) { stay_awake() }
     let code = command_now(res, place, cmd, args)
     match move eye { .Some(e) => e.abort(), .None => {} }
     match move turn { .Some(t) => t.release(), .None => {} }
