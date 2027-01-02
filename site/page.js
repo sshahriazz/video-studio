@@ -175,6 +175,8 @@ $('.bars').innerHTML = Array.from({ length: 34 }, (_, i) => `<i style="--h:${(22
 $('#duck .mini').onclick = e => { const on = $('#duck').classList.toggle('ducked'); $('span', e.currentTarget).textContent = on ? 'Nobody speaks' : 'Someone speaks' }
 $('#guides .mini').onclick = e => { const on = $('.phone').classList.toggle('on'); $('span', e.currentTarget).textContent = on ? 'Hide guides' : 'Show guides' }
 $$('#ways button').forEach(b => b.onclick = () => { const c = $('#cuts'); c.className = 'cuts'; void c.offsetWidth; c.classList.add(b.textContent.toLowerCase()); $$('#ways button').forEach(x => x.classList.toggle('on', x === b)) })
+const see = $$('#see button'), seeing = $$('#see img')
+see.forEach((b, i) => b.onclick = () => see.forEach((x, n) => { x.setAttribute('aria-pressed', n === i); seeing[n].classList.toggle('on', n === i) }))
 const SAY = { ' ': 'Play or pause', z: 'Undo', b: 'Split at the playhead', d: 'Duplicate', e: 'Export' }, ks = $('#keysay'), ks0 = ks.textContent
 $$('#keys kbd').forEach(k => { const a = () => { k.classList.add('on'); ks.textContent = SAY[k.dataset.k] }, z = () => { k.classList.remove('on'); ks.textContent = ks0 }; k.addEventListener('pointerenter', a); k.addEventListener('pointerleave', z) })
 

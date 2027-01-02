@@ -12,6 +12,8 @@ Inhouse is a Mac app for small marketing teams, agencies and shop owners who nee
 - **20 scene layouts**, from big words and price stickers to phones, charts, maps and steps.
 - **Text, shapes, icons, lines, pictures and confetti** on top of every scene, with gradients, patterns, outlines, depth, glow, curved lettering and 17 font families.
 - **18 ready looks**, such as neon, chrome and comic, and your own.
+- **People and things cut out without a green screen**, words that stand behind them, faces that stay in view, and one colour look for all pictures.
+- **Voices in seven languages**, English, Bangla, Hindi, Spanish, French, Italian and Portuguese, that can speak calmly, naturally, lively or dramatically.
 - **Talking videos cut by their words.** Film yourself, or record your voice in the app. It writes down what you say, and when you delete a word, picture, sound and captions leave it out.
 - **Music and sound effects composed on your Mac** from a mood or your own words, as long as the video, in three takes to choose from.
 - **One video in four formats**, and several openings to try, exported together.
