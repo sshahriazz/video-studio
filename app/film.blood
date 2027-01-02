@@ -8,7 +8,9 @@ pub struct Span { id: str, start: f64, end: f64, min: f64 = 0.5
 /// An element on screen at the moment shown, in film pixels: what a click can pick.
 @derive(std.Json) pub struct Seen { pub scene: str, pub key: str, pub kind: str, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub full: bool, pub turn: f64 = 0.0 }
 /// What is known about one file. Good until its size or date changes, and kept in `.studio/media.json`.
-@derive(std.Json) pub struct MediaInfo { pub path: str, pub len: u64, pub date: i64, pub ok: bool = false, pub video: bool = false, pub audio: bool = false, pub w: f64 = 0.0, pub h: f64 = 0.0, pub dur: f64 = 0.0 }
+@derive(std.Json) pub struct MediaInfo { pub path: str, pub len: u64, pub date: i64, pub ok: bool = false, pub video: bool = false, pub audio: bool = false, pub w: f64 = 0.0, pub h: f64 = 0.0, pub dur: f64 = 0.0
+    /// The engine cannot open it: cut off, or broken on the way here.
+    pub damaged: bool = false }
 pub struct FilmState {
     spans: Vec<Span> = [], dur: f64 = 0.0, w: u32 = 1080u32, h: u32 = 1920u32, fps: u32 = 30u32
     /// The film file as written, and the document revision it was made from.
@@ -215,6 +217,7 @@ fn fk_read_probe(mut m: MediaInfo, said: str) {
             let p = x.replace("Duration: ", "").replace(",", ":").split(":")
             if p.len() >= 3 { m.dur = (std.num.parse_f64(p[0]) ?? 0.0) * 3600.0 + (std.num.parse_f64(p[1]) ?? 0.0) * 60.0 + (std.num.parse_f64(p[2]) ?? 0.0) }
         }
+        if x.starts_with("probe: bad") { m.ok = false; m.damaged = true; return }
         if x.starts_with("Stream #") && x.contains("Audio:") { m.audio = true; m.ok = true }
         if x.starts_with("Stream #") && x.contains("Video:") && m.w == 0.0 {
             for q in x.split(" ") {
@@ -230,14 +233,23 @@ fn fk_read_probe(mut m: MediaInfo, said: str) {
     if turned { let w = m.w; m.w = m.h; m.h = w }
 }
 fn fk_probe_start(res: str, path: str) -> Option<std.sys.IoChild> needs { std.sys.Process } {
-    let cmd = std.sys.command("$res/bin/ffmpeg")
-    cmd.args = ["-hide_banner", "-nostdin", "-i", path.clone()]
+    let cmd = std.sys.command("/bin/sh")
+    // ffmpeg says what it is. The engine says whether it can open it, which it cannot when the end is missing.
+    cmd.args = ["-c", "\"$$1/bin/ffmpeg\" -hide_banner -nostdin -i \"$$2\"; case \"$$3\" in audio) ;; *) \"$$1/bin/film\" --probe \"$$2\";; esac; exit 0", "probe", res.clone(), path.clone(), file_kind(path)]
     try { Option.Some(std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .MergeStdout, own_group: true, reset_sigpipe: true })?) } catch { _ => Option.None }
 }
 fn fk_note(mut s: FilmState, move m: MediaInfo) {
     s.media_new = true
     for i in 0..s.media.len() { if s.media[i].path == m.path { s.swaps += 1; s.media[i] = move m; return } }
     s.media.push(move m)
+}
+/// Whether a PNG or JPEG goes on to its end. One that seems not to is given to the engine to try.
+fn fk_has_end(b: [u8]) -> bool {
+    let n = b.len
+    if n < 16 { return false }
+    if b[0] == 0x89u8 { return b[n - 8] == 73u8 && b[n - 7] == 69u8 && b[n - 6] == 78u8 && b[n - 5] == 68u8 }
+    if b[0] == 0xffu8 { return b[n - 2] == 0xffu8 && b[n - 1] == 0xd9u8 }
+    true
 }
 /// What is known about a file, or nothing when it is not there. A video ffmpeg has not seen yet goes on the `unknown`
 /// list, unless `wait` is set: then this waits for the answer.
@@ -252,7 +264,7 @@ fn fk_media(mut s: FilmState, res: str, path: str, wait: bool) -> Option<MediaIn
         let _ = try { std.sys.Fs.read_into(path, mut b)?; true } catch { _ => false }
         if kind == "font" { m.ok = fk_font_whole(b.view_of()); fk_note(mut s, m.clone()); return .Some(move m) }
         if fk_ext(path) == "svg" { m.ok = b.len() > 0 && b.len() < 4000000; m.w = 100.0; m.h = 100.0; fk_note(mut s, m.clone()); return .Some(move m) }
-        if fk_picture_size(b.view_of()) is .Some(d) { m.ok = d.0 > 0 && d.1 > 0; m.w = d.0.to_f64(); m.h = d.1.to_f64(); fk_note(mut s, m.clone()); return .Some(move m) }
+        if fk_picture_size(b.view_of()) is .Some(d) { if fk_has_end(b.view_of()) { m.ok = d.0 > 0 && d.1 > 0; m.w = d.0.to_f64(); m.h = d.1.to_f64(); fk_note(mut s, m.clone()); return .Some(move m) } }
     }
     if !wait { if !s.unknown.contains(path) { s.unknown.push(path.clone()) }; return .Some(move m) }
     let said = std.bytes.Bytes.new()
@@ -410,6 +422,7 @@ fn fk_file(mut s: FilmState, res: str, dir: str, place: str, rel: str, wait: boo
     let Some(path) = inside(dir, rel) else { s.missing.push("$place: \"$rel\" is not in this project"); return }
     let Some(m) = fk_media(mut s, res, path, wait) else { s.missing.push("$place: \"$rel\" not found"); return }
     if m.ok && fk_ext(rel) != "webm" { files.push(FkFile { name: rel.clone(), path, video: m.video, w: m.w, h: m.h, dur: m.dur }) }
+    else if m.damaged { s.missing.push("$place: \"$rel\" is damaged, perhaps because it was not copied to its end. Add it again") }
     else if !s.unknown.contains(path) { s.missing.push("$place: \"$rel\" can not be shown. Use a PNG, JPG, WebP, MP4 or MOV file.") }
 }
 /// Music and effects do not go in the film's files, but one that is gone has to be told, and seen when it changes.

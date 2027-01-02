@@ -100,9 +100,23 @@ fn open(path: str, short: u32, own: fn(Film, SceneFile, Now, mut Pen) -> bool, m
         audio: move audio, images: move images
     }
 }
+/// Opens each file as a film would, so that a damaged one is found before it spoils a whole video.
+fn probe(paths: Vec<str>) -> u8 needs { std.sys.Stdio, bloodshot.Host } {
+    for p in paths {
+        let low = std.text.lower(p)
+        let video = low.ends_with(".mp4") || low.ends_with(".mov") || low.ends_with(".m4v")
+        let said = try {
+            if video { let kept: Vec<bloodshot.KeptVideo> = []; let _ = bloodshot.keep_video(mut kept, p)?; bloodshot.drop_videos(mut kept, []) } else { let _ = bloodshot.decode_image_rgba(p)? }
+            "probe: ok"
+        } catch { e => "probe: bad ${e.detail}" }
+        let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("$said\n").view_of())?; true } catch { _ => false }
+    }
+    0u8
+}
 pub fn run(own: fn(Film, SceneFile, Now, mut Pen) -> bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock, ui.WindowHost, bloodshot.Host, bloodshot.TextHost, EmojiHost } {
         let a = std.os.args()
         if a.len() == 0 { std.sys.Stdio.eprintln("usage: film FILM.json [--short PIXELS] [--live | Bloodshot film options]"); return 2u8 }
+        if a[0] == "--probe" { return probe(a[1..a.len()].to_vec()) }
         let path = a[0].clone()
         let (short, live): (u32, bool) = (1080, false)
         let rest: Vec<str> = []
