@@ -589,7 +589,8 @@ fn side_short(s: str, most: u64) -> str {
 
 // ---------- scene
 
-const SIDE_MOVES: [str; 6] = ["cut", "fade", "slide", "rise", "zoom", "wipe"]
+/// The ways a scene can come in, as choices.
+fn side_ways() -> Vec<SideChoice> { let out: Vec<SideChoice> = []; for w in line_ways() { out.push(SideChoice { value: w.0.clone(), name: w.1.clone() }) }; out }
 /// What each built-in layout has room for.
 fn side_fields(layout: str) -> Vec<str> { if layout_info(layout) is .Some(x) { x.fields.clone() } else { [] } }
 fn side_scene(a: App, mut v: ui.View<Msg>) {
@@ -648,7 +649,7 @@ fn side_scene(a: App, mut v: ui.View<Msg>) {
         if !a.doc.text(a.of_scene("say")).is_empty() { small(a.look, mut v, "why", "A scene is never shorter than its voice.") }
         let base = if a.doc.has("transition") { a.doc.text("transition") } else { "fade" }
         let moves: Vec<SideChoice> = [SideChoice { value: "", name: "Same as the video (${std.text.lower(side_title(base))})" }]
-        for m in SIDE_MOVES { moves.push(SideChoice { value: m.clone(), name: side_title(m) }) }
+        for m in side_ways() { moves.push(m.clone()) }
         side_pick(a, mut v, a.of_scene("transition"), "How it comes in", a.doc.text(a.of_scene("transition")), moves)
         let own = a.doc.text(a.of_scene("transition"))
         if (if own.is_empty() { base.clone() } else { own.clone() }) != "cut" { num_row(a, mut v, a.of_scene("transitionLen"), "Takes", 0.1, 1.5, 0.05, 0.45, " s") }

@@ -362,7 +362,13 @@
     "slide",
     "rise",
     "zoom",
-    "wipe"
+    "wipe",
+    "push",
+    "lift",
+    "whip",
+    "through",
+    "blur",
+    "circle"
    ]
   },
   "place": {
@@ -1044,6 +1050,10 @@
      "even": {
       "type": "boolean",
       "description": "Come to this point at an even speed instead of a soft one"
+     },
+     "rest": {
+      "type": "boolean",
+      "description": "Stop at this point for a moment instead of going through it"
      }
     },
     "required": [

@@ -58,7 +58,7 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 @derive(std.Json) struct FkPair { pub k: str, pub v: str }
 @derive(std.Json) struct FkPlace { pub k: str, pub x: f64, pub y: f64, pub s: f64, pub px: f64, pub py: f64, pub aim: bool }
 /// One point of a movement, `at` seconds into the scene, and a movement with its points in order.
-@derive(std.Json) struct FkPoint { pub at: f64, pub x: f64, pub y: f64, pub s: f64, pub turn: f64, pub opacity: f64, pub even: bool }
+@derive(std.Json) struct FkPoint { pub at: f64, pub x: f64, pub y: f64, pub s: f64, pub turn: f64, pub opacity: f64, pub even: bool, pub rest: bool }
 @derive(std.Json) struct FkMove { pub k: str, pub points: Vec<FkPoint> }
 @derive(std.Json) struct FkFx {
     pub opacity: f64, pub turn: f64, pub blur: f64, pub glow: f64, pub shadow: f64, pub round: f64
@@ -336,7 +336,7 @@ fn fk_moves(v: std.json.Value) -> Vec<FkMove> {
     match v {
         .Object { keys, values } => for i in 0..keys.len() {
             let points: Vec<FkPoint> = []
-            for p in move_read(values[i]) { points.push(FkPoint { at: p.at, x: p.x, y: p.y, s: p.s, turn: p.turn, opacity: p.opacity, even: p.even }) }
+            for p in move_read(values[i]) { points.push(FkPoint { at: p.at, x: p.x, y: p.y, s: p.s, turn: p.turn, opacity: p.opacity, even: p.even, rest: p.rest }) }
             if !points.is_empty() { out.push(FkMove { k: keys[i].clone(), points }) }
         }
         _ => {}

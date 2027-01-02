@@ -172,6 +172,42 @@ fn held_mb(pids: Vec<u32>) -> u64 needs { std.sys.Process } {
     sum / 1000000
 }
 
+/// Ways to change the scene that move the whole picture.
+const MOVING: [str; 7] = ["slide", "rise", "zoom", "push", "lift", "whip", "through"]
+/// How fast an element has to go for its blur to be seen, in parts of the picture's width or height a second.
+const FAST: f64 = 0.9
+/// The pictures from `first` to `end` in which something moves fast, as the engine takes them: `12..25:12,80..96:12`.
+fn fast_ranges(film: std.json.Value, fps: u32, first: u64, end: u64) -> str {
+    let all: Vec<(f64, f64)> = []
+    let scenes = home_items(fk_sub(film, "scenes"))
+    let dur = fk_num(film, "dur", 0.0)
+    for i in 0..scenes.len() {
+        let (s, start) = (scenes[i].clone(), fk_num(scenes[i], "start", 0.0))
+        let long = fk_num(s, "transition_len", 0.45)
+        if MOVING.to_vec().contains(fk_str(s, "transition")) { if i > 0 { all.push((start, start + long)) } else if film.get_view("loops") is .Some(l) { if l.as_bool() == .Some(true) { all.push((dur - long, dur)) } } }
+        for m in home_items(fk_sub(s, "moves")) {
+            let points = home_items(fk_sub(m, "points"))
+            for k in 1..std.num.max<u64>(points.len(), 1) {
+                let (a, b) = (points[k - 1].clone(), points[k].clone())
+                let (t0, t1) = (fk_num(a, "at", 0.0), fk_num(b, "at", 0.0))
+                let far = (sg_abs(fk_num(b, "x", 0.0) - fk_num(a, "x", 0.0)) + sg_abs(fk_num(b, "y", 0.0) - fk_num(a, "y", 0.0))) / 100.0
+                if t1 > t0 && far / (t1 - t0) > FAST { all.push((start + t0, start + t1)) }
+            }
+        }
+    }
+    // The engine wants them in order and apart.
+    let on: Vec<bool> = []
+    for f in first..end { let t = f.to_f64() / fps.to_f64(); let hit = false; for r in all { if t >= r.0 - 0.001 && t < r.1 { hit = true } }; on.push(hit) }
+    let out: Vec<str> = []
+    let from: i64 = -1
+    for i in 0..on.len() + 1 {
+        let now = i < on.len() && on[i]
+        if now && from < 0 { from = i.to_i64() }
+        if !now && from >= 0 { out.push("${first + from.to_u64()}..${first + i}:12"); from = -1 }
+    }
+    std.text.join(out, ",")
+}
+
 /// Draws one video part by part and puts it together at the path it returns. Parts that are there already are kept.
 fn draw_video(res: str, dir: str, x: ExportFilm, p: ExportPlan, files: Vec<str>, move pace: Pace) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let engine = job_engine(res, dir)
@@ -190,6 +226,7 @@ fn draw_video(res: str, dir: str, x: ExportFilm, p: ExportPlan, files: Vec<str>,
     let ready: f64 = 0.0
     for i in 0..n { if file_len(files[i]) > 0 { ready += (starts[i + 1] - starts[i]).to_f64() / all } else if p.codec != "prores" { todo.push(i.to_i64()) } }
     let most = engines_at_once(p.short)
+    let film = json_read(x.film.path)
     let busy: Vec<Worker> = []
     let again: Vec<i64> = []
     let (told, weighed) = (std.sys.Clock.now(), std.sys.Clock.now())
@@ -205,7 +242,9 @@ fn draw_video(res: str, dir: str, x: ExportFilm, p: ExportPlan, files: Vec<str>,
                 if k > 0 { a.push("--from"); a.push("f${starts[k]}") }
                 if k + 1 < n { a.push("--to"); a.push("f${starts[k + 1]}") }
                 // How many moments go into each picture. Without the option the engine takes one.
-                a.push("--shutter-samples"); a.push(if p.blur { "8" } else { "1" })
+                a.push("--shutter-samples"); a.push(if p.blur == "all" { "8" } else { "1" })
+                let quick = if p.blur == "fast" { fast_ranges(film, x.fps, starts[k], starts[k + 1]) } else { "" }
+                if !quick.is_empty() { a.push("--shutter-range"); a.push(quick) }
                 busy.push(start_worker(res, dir, engine, a, i, file)?)
             }
             for w in mut busy {

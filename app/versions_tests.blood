@@ -126,6 +126,12 @@ test "a part of an export belongs to the scenes that can be seen in it" {
     for x in at { said.push("|"); for k in scenes_seen(film, x.0, x.1) { said.push("$k") } }
     assert said == "|0|01|01|1|12|12|2"
 }
+test "motion blur is kept for the pictures that move fast" {
+    let film = read_json("{\"dur\":6,\"scenes\":[{\"start\":0,\"end\":2,\"transition\":\"whip\"},{\"start\":2,\"end\":4,\"transition\":\"push\",\"transition_len\":0.5,\"moves\":[{\"k\":\"a\",\"points\":[{\"at\":1,\"x\":0},{\"at\":1.2,\"x\":90},{\"at\":2,\"x\":92}]}]},{\"start\":4,\"end\":6,\"transition\":\"fade\"}]}")
+    assert fast_ranges(film, 10u32, 0, 60) == "20..25:12,30..32:12"
+    assert fast_ranges(film, 10u32, 22, 30) == "22..25:12"
+    assert fast_ranges(film, 10u32, 40, 60).is_empty()
+}
 fn part_said(n: u64, fps: u32) -> Vec<str> { let out: Vec<str> = []; for x in part_starts(n, fps) { out.push("$x") }; out }
 test "changes for one format are said as such" {
     assert review_label("in/16:9/place/text.title/x") == "In 16:9: ${review_label("place/text.title/x")}"

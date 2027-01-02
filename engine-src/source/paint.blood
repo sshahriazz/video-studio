@@ -39,6 +39,18 @@ fn SceneFile.styled(s: SceneFile, key: str) -> Option<u64> { for i in 0..s.style
 fn SceneFile.rich(s: SceneFile, key: str) -> Rich { if s.styled(key) is .Some(i) { if s.style[i].rich is .Some(r) { return r.clone() } }; Rich {} }
 fn SceneFile.fx(s: SceneFile, key: str) -> Option<Style> { for x in s.style { if x.k == key { return .Some(x.clone()) } }; .None }
 fn SceneFile.placed(s: SceneFile, key: str) -> Option<Place> { for x in s.place { if x.k == key { return .Some(x.clone()) } }; .None }
+/// How fast a value goes through a point of a movement. It rests at the first and the last one, where it turns back, and
+/// where it is told to. So two points make the soft movement of always, and more make one that flows.
+fn through(at: [f64; 3], v: [f64; 3], rest: bool) -> f64 {
+    let (a, b) = ((v[1] - v[0]) / std.num.max<f64>(at[1] - at[0], 0.001), (v[2] - v[1]) / std.num.max<f64>(at[2] - at[1], 0.001))
+    if rest || a * b <= 0.0 { 0.0 } else { 2.0 * a * b / (a + b) }
+}
+/// From `p` to `q` in `long` seconds, leaving and arriving with these speeds. `k` is the share of the time.
+fn curve(p: f64, q: f64, a: f64, b: f64, long: f64, k: f64) -> f64 {
+    let (k2, k3) = (k * k, k * k * k)
+    (2.0 * k3 - 3.0 * k2 + 1.0) * p + (k3 - 2.0 * k2 + k) * long * a + (3.0 * k2 - 2.0 * k3) * q + (k3 - k2) * long * b
+}
+fn Point.all(p: Point) -> [f64; 5] { [p.x, p.y, p.s, p.turn, p.opacity] }
 /// What an element's movement adds `t` seconds into the scene.
 fn SceneFile.moved(s: SceneFile, key: str, t: f64) -> Option<Point> {
     for m in s.moves {
@@ -48,15 +60,52 @@ fn SceneFile.moved(s: SceneFile, key: str, t: f64) -> Option<Point> {
             if t >= m.points[i].at { continue }
             let (p, q) = (m.points[i - 1], m.points[i])
             let k = (t - p.at) / std.num.max<f64>(q.at - p.at, 0.001)
-            if !q.even { k = k * k * (3.0 - 2.0 * k) }
-            return .Some(Point { at: t, x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, s: p.s + (q.s - p.s) * k, turn: p.turn + (q.turn - p.turn) * k, opacity: p.opacity + (q.opacity - p.opacity) * k })
+            let (a, b) = (p.all(), q.all())
+            let o: [f64; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+            for n in 0..5u64 {
+                let out = if i < 2 { 0.0 } else { let z = m.points[i - 2]; through([z.at, p.at, q.at], [z.all()[n], a[n], b[n]], p.rest) }
+                let into = if i + 1 >= m.points.len() { 0.0 } else { let z = m.points[i + 1]; through([p.at, q.at, z.at], [a[n], b[n], z.all()[n]], q.rest) }
+                o[n] = if q.even { a[n] + (b[n] - a[n]) * k } else { curve(a[n], b[n], out, into, q.at - p.at, k) }
+            }
+            return .Some(Point { at: t, x: o[0], y: o[1], s: o[2], turn: o[3], opacity: o[4] })
         }
         return .Some(m.points[m.points.len() - 1])
     }
     .None
 }
 /// The scene and its change, worked out once and used by the picture and by the editor.
-struct Shot { scene: u64, now: Now, pose: Pose, wipe: f32 }
+/// With a change between two scenes both are drawn as whole pictures, `whole`, which are then moved, blurred and blended.
+struct Shot { scene: u64, now: Now, pose: Pose, wipe: f32, whole: bool = false, blur: f32 = 0.0
+    /// The share of a circle that has opened, when the scene comes in through one. `top` lies over the scene that comes.
+    circle: f32 = 0.0, top: bool = false }
+/// Slow, very fast, slow.
+fn rush(k: f32) -> f32 { let x = clamp01(k); if x < 0.5 { 16.0 * x * x * x * x * x } else { let y = 2.0 - 2.0 * x; 1.0 - y * y * y * y * y * 0.5 } }
+fn swift(k: f32) -> f32 { let x = clamp01(k); if x < 0.5 { 4.0 * x * x * x } else { let y = 2.0 - 2.0 * x; 1.0 - y * y * y * 0.5 } }
+/// How a change looks a share `x` of its time in: the scene that comes, and the one that goes.
+fn Film.change(f: Film, way: str, x: f32, come: Shot, go: Shot) -> (Shot, Shot) {
+    let (e, hill) = (smooth(x), std.f32.sin(clamp01(x) * 3.1415927))
+    let (mx, my) = (f.w * 0.5, f.h * 0.5)
+    let (c, g) = (come.clone(), go.clone())
+    c.whole = true; g.whole = true
+    match way {
+        "slide" => { c.pose = Pose { x: (1.0 - e) * f.w }; g.pose = Pose { x: 0.0 - e * f.w * 0.28, a: 1.0 - e * 0.45 } }
+        "rise" => { c.pose = Pose { y: (1.0 - e) * f.h }; g.pose = Pose { y: 0.0 - e * f.h * 0.16, a: 1.0 - e * 0.45 } }
+        "push" => { let q = swift(x); c.pose = Pose { x: (1.0 - q) * f.w }; g.pose = Pose { x: 0.0 - q * f.w } }
+        "lift" => { let q = swift(x); c.pose = Pose { y: (1.0 - q) * f.h }; g.pose = Pose { y: 0.0 - q * f.h } }
+        "whip" => { let q = rush(x); c.pose = Pose { x: (1.0 - q) * f.w }; g.pose = Pose { x: 0.0 - q * f.w }; c.blur = hill * hill * 2.6 * f.u; g.blur = c.blur }
+        "zoom" => { c.pose = about(mx, my, mix(1.35, 1.0, e), 0.0, 0.0, 0.0, clamp01(e * 2.0)); g.blur = clamp01(x * 2.0) * 2.0 * f.u }
+        "through" => {
+            g.top = true
+            g.pose = about(mx, my, 1.0 + 1.4 * x * x, 0.0, 0.0, 0.0, 1.0 - smooth((x - 0.25) / 0.5)); g.blur = x * 3.0 * f.u
+            c.pose = about(mx, my, mix(0.92, 1.0, smooth(x / 0.7)), 0.0, 0.0, 0.0, 1.0)
+        }
+        "blur" => { c.pose = Pose { a: smooth((x - 0.25) / 0.5) }; g.blur = clamp01(x * 2.0) * 5.0 * f.u; c.blur = clamp01(2.0 - x * 2.0) * 5.0 * f.u }
+        "wipe" => { c.wipe = e; c.whole = false; g.whole = false }
+        "circle" => { c.circle = std.num.max<f32>(e, 0.002); c.whole = false; g.whole = false }
+        _ => { c.pose = Pose { a: e }; g.whole = false }
+    }
+    (c, g)
+}
 fn Film.shots(f: Film, t: f32) -> Vec<Shot> {
     let out: Vec<Shot> = []
     let n = f.file.scenes.len()
@@ -69,17 +118,13 @@ fn Film.shots(f: Film, t: f32) -> Vec<Shot> {
         let (start, end) = if k < n { (if i == 0 { 0.0 - lead } else { s.start.to_f32() }, s.end.to_f32()) } else { (long - lead, long + s.end.to_f32()) }
         let tail: f32 = if i + 1 < n { f.file.scenes[i + 1].transition_len.to_f32() } else { 9.0 }
         if t < start || t >= end + tail { continue }
-        let e = if k == 0 || s.transition == "cut" { 1.0 } else { smooth((t - start) / std.num.max<f32>(s.transition_len.to_f32(), 0.01)) }
+        let e = if k == 0 || s.transition == "cut" { 1.0 } else { clamp01((t - start) / std.num.max<f32>(s.transition_len.to_f32(), 0.01)) }
         // Nothing under a picture that has fully arrived can be seen.
         if e >= 1.0 { out.clear() }
-        let (pose, wipe): (Pose, f32) = if e >= 1.0 { (Pose {}, 1.0) }
-            else if s.transition == "slide" { (Pose { x: (1.0 - e) * f.w }, 1.0) }
-            else if s.transition == "rise" { (Pose { y: (1.0 - e) * f.h }, 1.0) }
-            else if s.transition == "zoom" { (about(f.w * 0.5, f.h * 0.5, mix(1.35, 1.0, e), 0.0, 0.0, 0.0, clamp01(e * 2.0)), 1.0) }
-            else if s.transition == "wipe" { (Pose {}, e) }
-            else { (Pose { a: e }, 1.0) }
         let dur = end - start
-        out.push(Shot { scene: i, now: Now { t: t - start, dur, p: clamp01((t - start) / dur), first: i == 0 && !f.file.loops, film: t, lead: if i == 0 { lead } else { 0.0 } }, pose, wipe })
+        out.push(Shot { scene: i, now: Now { t: t - start, dur, p: clamp01((t - start) / dur), first: i == 0 && !f.file.loops, film: t, lead: if i == 0 { lead } else { 0.0 } }, pose: Pose {}, wipe: 1.0 })
+        let n_ = out.len()
+        if e < 1.0 && n_ > 1 { let both = f.change(s.transition, e, out[n_ - 1], out[n_ - 2]); out[n_ - 1] = both.0; out[n_ - 2] = both.1 }
     }
     out
 }
@@ -284,7 +329,7 @@ fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, s
     let fancy = has || st_of.color.contains("(") || st_of.color == "none"
     let own_blur = if has { f.live(s, shot.now, rich, std.num.min<f32>(e.rect.h, 24.0 * f.u), e.what is What.Words { .. } && rich.by != "all").blur } else { 0.0 }
     let x = e.look.with(st_of.fx)
-    let mask = if shot.wipe < 1.0 { (1i32 << 2) } else { 0i32 }
+    let mask = if shot.masked() { (1i32 << 2) } else { 0i32 }
     let white = ui.Color.from_rgb(0xffffffu32, 1.0)
     // The strokes of a drawing lie over each other, so a colour that lets light through is laid on the whole drawing.
     let thin: f32 = if e.what is What.Mesh { .. } && rich.lines.len() == 0 && !st_of.color.contains("(") && !st_of.color.contains(",") { if f.shade(st_of.color) is .Some(c) { if c.a > 0.0 { c.a } else { 1.0 } } else { 1.0 } } else { 1.0 }
@@ -374,7 +419,7 @@ fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, s
         What.Panel { fill, radius, .. } => if st_of.fill.contains("picture(") || st_of.fill.contains("dots(") { (f.paint_of(st_of.fill, fill), moved(fan(box_line(e.rect.w, e.rect.h, if x.round > 0.0 { x.round.to_f32() * f.u } else { radius }).view_of(), 0.0, 0.0).view_of(), e.rect.x + e.rect.w * 0.5, e.rect.y + e.rect.h * 0.5)) } else { (Paint.None, []) }
         _ => (Paint.None, [])
     }
-    if tiles.len() == 0 { return }
+    if tiles.len() == 0 || (shot.circle > 0.0 && shot.circle < 0.6) { return }
     // Every mask of a picture needs a number of its own; 1 is the scene's wipe.
     let mask_no = st.layers.len().to_i32() + 2i32
     st.layer_begin(v, bloodshot.gpu.LayerTransform { matte_route: 0i32 - mask_no, opacity: 1.0, ..to })
@@ -408,10 +453,11 @@ fn Pen.grainy(p: Pen, i: u64) -> bool {
     for e in p.all { if e.back && e.what is What.Picture { .. } { return false } }
     i == 0
 }
+fn Shot.masked(s: Shot) -> bool { s.wipe < 1.0 || s.circle > 0.0 }
 fn Film.vignette(f: Film, s: SceneFile, p: Pen, shot: Shot, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>) {
     let dark = std.num.max<f32>(s.vignette.to_f32(), p.vignette)
     if dark <= 0.0 { return }
-    st.layer_begin(v, bloodshot.gpu.LayerTransform { tx: shot.pose.x, ty: shot.pose.y, sx: shot.pose.s, sy: shot.pose.s, opacity: shot.pose.a * dark, matte_route: if shot.wipe < 1.0 { 1i32 << 2 } else { 0i32 } })
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { tx: shot.pose.x, ty: shot.pose.y, sx: shot.pose.s, sy: shot.pose.s, opacity: shot.pose.a * dark, matte_route: if shot.masked() { 1i32 << 2 } else { 0i32 } })
     round_rect(mut st, f.frame(), 0.0, ui.Color.srgb(0u8, 0u8, 0u8, 1.0))
     st.layer_effect(bloodshot.gpu.LayerEffect.mask(bloodshot.gpu.Mask { center_x_px: f.w * 0.5, center_y_px: f.h * 0.5, half_width_px: f.w * 0.5, half_height_px: f.h * 0.5, feather_px: f.u * 48.0, invert: true }))
     st.layer_end(v)
@@ -481,10 +527,17 @@ impl bloodshot.Painter for Reel {
         let t = sample.t_ns.to_f64() / 1000000000.0
         let root = v.style(ui.Style { bg: .Some(f.back) })
         v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
-            for shot in f.shots(t.to_f32()) {
-                if shot.wipe < 1.0 {
+            let shots = f.shots(t.to_f32())
+            for top in [false, true] { for moving in shots {
+                if moving.top != top { continue }
+                // The whole picture is moved at the end, so its parts are drawn as if it stood.
+                let shot = if moving.whole { Shot { pose: Pose {}, ..moving } } else { moving }
+                let first = stage.layers.len()
+                if shot.masked() {
                     stage.layer_begin(v, bloodshot.gpu.LayerTransform { matte_route: -1i32 })
-                    round_rect(mut stage, ui.Rect.new(0.0, 0.0, std.num.max<f32>(f.w * shot.wipe, 1.0), f.h), 0.0, ui.Color.srgb(255u8, 255u8, 255u8, 1.0))
+                    let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
+                    if shot.circle > 0.0 { let r = std.f32.sqrt(f.w * f.w + f.h * f.h) * 0.5 * shot.circle; round_rect(mut stage, ui.Rect.new(f.w * 0.5 - r, f.h * 0.5 - r, r * 2.0, r * 2.0), r, white) }
+                    else { round_rect(mut stage, ui.Rect.new(0.0, 0.0, std.num.max<f32>(f.w * shot.wipe, 1.0), f.h), 0.0, white) }
                     stage.layer_end(v)
                 }
                 let s = f.file.scenes[shot.scene]
@@ -492,7 +545,12 @@ impl bloodshot.Painter for Reel {
                 let scenery = 0u64
                 for i in 0..p.all.len() { if p.all[i].back { scenery = i + 1 } }
                 for i in 0..p.all.len() { f.paint(s, p, i, shot, mut stage, v, sample.frame); if i + 1 == scenery { f.vignette(s, p, shot, mut stage, v) } }
-            }
+                if moving.whole {
+                    let at = moving.pose
+                    let outer = bloodshot.gpu.LayerTransform { tx: at.x, ty: at.y, sx: at.s, sy: at.s, opacity: at.a, blur_px: f.px(moving.blur) }
+                    for k in first..stage.layers.len() { if stage.layers[k].xform.matte_route >= 0 { stage.layers[k].isolation = moving.scene.to_u32() + 1; stage.layers[k].outer = outer } }
+                }
+            } }
             if f.caption(t) is .Some(c) { let s = f.caption_scene(); f.paint(s, c.1, 0, Shot { scene: 0, now: c.1.now, pose: Pose {}, wipe: 1.0 }, mut stage, v, sample.frame) }
         }
     }

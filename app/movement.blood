@@ -3,17 +3,18 @@
 /// `scenes/ID/move/KEY` is a list of points. Each has `at`, in seconds from the start of the scene, and what the element
 /// is like then on top of its usual place and look: `x` and `y` in percent of the frame, `s`, `turn` and `opacity`.
 /// Before the first point it is as there, after the last one it stays. `even` comes to a point at an even speed; without
-/// it the movement starts and ends softly. The engine works it out the same way, in `SceneFile.moved`.
+/// it the movement starts and ends softly and flows through the points between, or stops at one that has `rest`. The
+/// engine works it out the same way, in `SceneFile.moved`.
 namespace studio
 
-@derive(Copy) struct MovePoint { at: f64 = 0.0, x: f64 = 0.0, y: f64 = 0.0, s: f64 = 1.0, turn: f64 = 0.0, opacity: f64 = 1.0, even: bool = false }
+@derive(Copy) struct MovePoint { at: f64 = 0.0, x: f64 = 0.0, y: f64 = 0.0, s: f64 = 1.0, turn: f64 = 0.0, opacity: f64 = 1.0, even: bool = false, rest: bool = false }
 fn move_read(v: std.json.Value) -> Vec<MovePoint> {
     let out: Vec<MovePoint> = []
     match v {
         .List { items } => for i in 0..items.len() {
             let p = items[i].clone()
             if !p.is_object() { continue }
-            out.push(MovePoint { at: fk_num(p, "at", 0.0), x: fk_num(p, "x", 0.0), y: fk_num(p, "y", 0.0), s: fk_num(p, "s", 1.0), turn: fk_num(p, "turn", 0.0), opacity: fk_num(p, "opacity", 1.0), even: fk_flag(p, "even", false) })
+            out.push(MovePoint { at: fk_num(p, "at", 0.0), x: fk_num(p, "x", 0.0), y: fk_num(p, "y", 0.0), s: fk_num(p, "s", 1.0), turn: fk_num(p, "turn", 0.0), opacity: fk_num(p, "opacity", 1.0), even: fk_flag(p, "even", false), rest: fk_flag(p, "rest", false) })
         }
         _ => {}
     }
@@ -30,10 +31,21 @@ fn move_write(all: Vec<MovePoint>) -> std.json.Value {
         o.push("at", std.json.Value.from_f64(sg_round(p.at)))
         for q in put { if sg_round(q.1) != q.2 { o.push(q.0, std.json.Value.from_f64(sg_round(q.1))) } }
         if p.even { o.push("even", std.json.Value.Bool { value: true }) }
+        if p.rest { o.push("rest", std.json.Value.Bool { value: true }) }
         out.push(o.finish())
     }
     json_list(out)
 }
+/// How fast a value goes through a point: not at all at the first and last one, where it turns back, and where it rests.
+fn move_through(at: [f64; 3], v: [f64; 3], rest: bool) -> f64 {
+    let (a, b) = ((v[1] - v[0]) / std.num.max<f64>(at[1] - at[0], 0.001), (v[2] - v[1]) / std.num.max<f64>(at[2] - at[1], 0.001))
+    if rest || a * b <= 0.0 { 0.0 } else { 2.0 * a * b / (a + b) }
+}
+fn move_curve(p: f64, q: f64, a: f64, b: f64, long: f64, k: f64) -> f64 {
+    let (k2, k3) = (k * k, k * k * k)
+    (2.0 * k3 - 3.0 * k2 + 1.0) * p + (k3 - 2.0 * k2 + k) * long * a + (3.0 * k2 - 2.0 * k3) * q + (k3 - k2) * long * b
+}
+fn MovePoint.all(p: MovePoint) -> [f64; 5] { [p.x, p.y, p.s, p.turn, p.opacity] }
 /// What the element is like at a moment.
 fn move_at(all: Vec<MovePoint>, t: f64) -> MovePoint {
     if all.is_empty() { return MovePoint { at: t } }
@@ -42,8 +54,14 @@ fn move_at(all: Vec<MovePoint>, t: f64) -> MovePoint {
         if t >= all[i].at { continue }
         let (p, q) = (all[i - 1], all[i])
         let k = (t - p.at) / std.num.max<f64>(q.at - p.at, 0.001)
-        if !q.even { k = k * k * (3.0 - 2.0 * k) }
-        return MovePoint { at: t, x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, s: p.s + (q.s - p.s) * k, turn: p.turn + (q.turn - p.turn) * k, opacity: p.opacity + (q.opacity - p.opacity) * k, even: q.even }
+        let (a, b) = (p.all(), q.all())
+        let o: [f64; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+        for n in 0..5 {
+            let out = if i < 2 { 0.0 } else { let z = all[i - 2]; move_through([z.at, p.at, q.at], [z.all()[n], a[n], b[n]], p.rest) }
+            let into = if i + 1 >= all.len() { 0.0 } else { let z = all[i + 1]; move_through([p.at, q.at, z.at], [a[n], b[n], z.all()[n]], q.rest) }
+            o[n] = if q.even { a[n] + (b[n] - a[n]) * k } else { move_curve(a[n], b[n], out, into, q.at - p.at, k) }
+        }
+        return MovePoint { at: t, x: o[0], y: o[1], s: o[2], turn: o[3], opacity: o[4], even: q.even }
     }
     MovePoint { at: t, even: false, ..all[all.len() - 1] }
 }
@@ -144,6 +162,7 @@ fn view_movement(a: App, mut v: ui.View<Msg>) {
             if !full { num_row(a, mut v, "$at/turn", "Turn", -360.0, 360.0, 5.0, 0.0, "°") }
             num_row(a, mut v, "$at/opacity", "Opacity", 0.0, 1.0, 0.05, 1.0, "")
             if on > 0 { side_flag(a, mut v, "$at/even", "Even speed up to here", false) }
+            if on > 0 && on + 1 < all.len() { side_flag(a, mut v, "$at/rest", "Stop here for a moment", false) }
             if full { small(a.look, mut v, "edge", "A full picture never shows its edges, so it needs some size before it can move.") }
             v.row("x", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Take out this point", .Ghost, act("side.move", "drop|$on")) }
         }

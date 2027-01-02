@@ -36,7 +36,7 @@ const LINE_BAR: f32 = 38.0
 const LINE_GUT: f32 = 86.0
 /// The built-in layouts and the ways a scene can come in, with the names people read.
 fn line_layouts() -> Vec<(str, str)> { let out: Vec<(str, str)> = []; for x in layout_list() { out.push((x.value.clone(), x.name.clone())) }; out }
-fn line_ways() -> Vec<(str, str)> { [("cut", "Cut"), ("fade", "Fade"), ("slide", "Slide"), ("rise", "Rise"), ("zoom", "Zoom"), ("wipe", "Wipe")] }
+fn line_ways() -> Vec<(str, str)> { [("cut", "Cut"), ("fade", "Fade"), ("slide", "Slide"), ("rise", "Rise"), ("zoom", "Zoom"), ("wipe", "Wipe"), ("push", "Push"), ("lift", "Push up"), ("whip", "Whip"), ("through", "Fly through"), ("blur", "Blur"), ("circle", "Circle")] }
 
 // ---------- measurements
 
@@ -358,7 +358,8 @@ fn line_menu_view(a: App, mut v: ui.View<Msg>) {
         }
         let Some(i) = line_at(a, id) else { return }
         let s = a.line.scenes[i]
-        v.row("ways", ui.Box { gap: 5.0 }) { mut v => for w in line_ways() { ui.kit.button(mut v, w.0, w.1, ui.kit.ButtonStyle { kind: if s.way == w.0 { .Primary } else { .Secondary }, size: .Sm, fill: true }, a.look.theme, Msg.Text { path: "scenes/$id/transition", v: w.0.clone() }) } }
+        let ways = line_ways()
+        for r in 0..(ways.len() + 3) / 4 { v.row_at("ways", r, ui.Box { gap: 5.0 }) { mut v => for k in r * 4..std.num.min<u64>(r * 4 + 4, ways.len()) { let w = ways[k].clone(); ui.kit.button(mut v, w.0, w.1, ui.kit.ButtonStyle { kind: if s.way == w.0 { .Primary } else { .Secondary }, size: .Sm, fill: true }, a.look.theme, Msg.Text { path: "scenes/$id/transition", v: w.0.clone() }) } } }
         v.row("more", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             if s.way == "cut" { small(a.look, mut v, "cut", "The picture changes at once.") } else {
                 let (path, long) = ("scenes/$id/transitionLen", a.doc.num("scenes/$id/transitionLen", 0.45))

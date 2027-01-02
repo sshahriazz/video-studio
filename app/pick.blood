@@ -157,7 +157,7 @@ fn view_scenes(a: App, mut v: ui.View<Msg>) {
         num_row(a, mut v, a.of_scene("duration"), "Length", 0.5, 20.0, 0.1, if a.side_span() is .Some(s) { s.end - s.start } else { 3.0 }, " s")
         small(a.look, mut v, "why", "A scene is never shorter than its voice.")
         let moves: Vec<SideChoice> = [SideChoice { value: "", name: "Same as the video" }]
-        for m in SIDE_MOVES { moves.push(SideChoice { value: m.clone(), name: side_title(m) }) }
+        for m in side_ways() { moves.push(m.clone()) }
         side_pick(a, mut v, a.of_scene("transition"), "How they come in", a.doc.text(a.of_scene("transition")), moves)
         num_row(a, mut v, a.of_scene("transitionLen"), "Takes", 0.1, 1.5, 0.05, 0.45, " s")
     }

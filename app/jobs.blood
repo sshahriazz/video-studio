@@ -438,10 +438,10 @@ fn view_choices(a: App, mut v: ui.View<Msg>) {
     choice(a.look, mut v, "codec", "File type", ["H.264", "HEVC", "ProRes 422 HQ"], ["h264", "hevc", "prores"], p.codec, match p.codec { "prores" => "For more editing in Final Cut or Premiere. Very large files.", "hevc" => "Smaller files at the same quality. Plays on newer phones and computers.", _ => "Plays everywhere. The safe choice for social media." }, 440.0)
     if p.codec != "prores" {
         choice(a.look, mut v, "quality", "Quality", ["Small file", "High", "Best"], ["small", "high", "best"], p.quality, "", 440.0)
+        choice(a.look, mut v, "blur", "Motion blur", ["None", "Where it is fast", "Everywhere"], ["none", "fast", "all"], p.blur, if p.blur == "all" { "Takes much longer." } else { "" }, 440.0)
     }
     v.row("ticks", ui.Box { align: .Center, gap: 24.0 }) { mut v =>
         ui.kit.checkbox(mut v, "reveal", "Show in Finder when done", if a.jobs.reveal { .Checked } else { .Unchecked }, act("jobs.set", "reveal|"), a.look.theme)
-        if p.codec != "prores" { ui.kit.checkbox(mut v, "blur", "Motion blur, takes longer", if p.blur { .Checked } else { .Unchecked }, act("jobs.set", "blur|"), a.look.theme) }
     }
     let (bytes, largest, n): (u64, u64, u64) = (0, 0, p.shapes.len() * p.withs.len())
     for s in p.shapes { let (w, h) = film_size(s); let one = export_bytes(p, w, h, fps, a.film.dur); bytes += one * p.withs.len(); largest = std.num.max<u64>(largest, one) }
@@ -544,9 +544,9 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
                 "name" => a.jobs.plan.name = v
                 "size" => a.jobs.plan.short = std.num.parse_u32(v) ?? 1080u32
                 "fps" => a.jobs.plan.fps = std.num.parse_u32(v) ?? 30u32
-                "codec" => { if v == "prores" { a.jobs.plan.blur = false }; a.jobs.plan.codec = v }
+                "codec" => a.jobs.plan.codec = v
                 "quality" => a.jobs.plan.quality = v
-                "blur" => a.jobs.plan.blur = !a.jobs.plan.blur
+                "blur" => a.jobs.plan.blur = v
                 "reveal" => a.jobs.reveal = !a.jobs.reveal
                 "shape" => { a.jobs.plan.shapes = flipped(a.jobs.plan.shapes, v, SHAPES.to_vec()); look_first(mut a) }
                 "with" => { let all: Vec<str> = [""]; for s in a.doc.stand_ins() { all.push(s.clone()) }; a.jobs.plan.withs = flipped(a.jobs.plan.withs, v, all); look_first(mut a) }
@@ -559,7 +559,7 @@ pub fn do_jobs(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             for x in cut_words(a) { args.push(x.clone()) }
             for x in ["--size", "${p.short}", "--fps", "${if p.fps == 0u32 { a.film.fps } else { p.fps }}", "--codec", p.codec.clone(), "--quality", p.quality.clone()] { args.push(x.clone()) }
             if !clean_name(p.name).is_empty() { args.push("--name"); args.push(clean_name(p.name)) }
-            if p.blur { args.push("--blur") }
+            if p.codec != "prores" && p.blur != "fast" { args.push(if p.blur == "all" { "--blur" } else { "--no-blur" }) }
             args.push("--to"); args.push(if a.places.exports.is_empty() { "exports" } else { a.places.exports.clone() })
             a.jobs.asking = false
             a.start_job("export", if p.shapes.len() * p.withs.len() > 1 { "Exporting ${p.shapes.len() * p.withs.len()} videos" } else { "Exporting the video" }, args)
@@ -656,7 +656,7 @@ const HELP: str = "Commands, all run in this folder:
   ./studio bloodshot ARGS             run Bloodshot itself
   ./studio update                     get the newest version of the app
   ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
-                  [--quality small|high|best] [--name NAME] [--blur]
+                  [--quality small|high|best] [--name NAME] [--blur | --no-blur]
                   [--to FOLDER]           save there and not in the chosen folder
                   [--formats 9:16,16:9]   a video in each format, or all
                   [--versions hook,hook-2]  a video with each of these scenes, or all

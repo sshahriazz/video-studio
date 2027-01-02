@@ -20,7 +20,7 @@ namespace bloodshot.studio
 @derive(std.Json) pub struct Style { pub k: str, pub font: str = "", pub color: str = "", pub fill: str = "", pub screen: str = "", pub blend: str = "", pub fx: Fx = Fx {}, pub rich: Option<Rich> = .None }
 /// An element that moves, grows, turns or fades over time. `at` counts from the start of the scene. The rest comes on top
 /// of the element's usual place and look, and the points are in order.
-@derive(std.Json, Copy) pub struct Point { pub at: f64, pub x: f64 = 0.0, pub y: f64 = 0.0, pub s: f64 = 1.0, pub turn: f64 = 0.0, pub opacity: f64 = 1.0, pub even: bool = false }
+@derive(std.Json, Copy) pub struct Point { pub at: f64, pub x: f64 = 0.0, pub y: f64 = 0.0, pub s: f64 = 1.0, pub turn: f64 = 0.0, pub opacity: f64 = 1.0, pub even: bool = false, pub rest: bool = false }
 @derive(std.Json) pub struct Move { pub k: str, pub points: Vec<Point> = [] }
 @derive(std.Json) pub struct Said { pub w: str, pub s: f64, pub e: f64 }
 /// Seconds of the scene's video that are left out.

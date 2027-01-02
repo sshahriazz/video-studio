@@ -7,8 +7,9 @@ pub struct ExportPlan {
     short: u32 = 1080u32, fps: u32 = 0u32
     /// `h264`, `hevc` or `prores`; `small`, `high` or `best`.
     codec: str = "h264", quality: str = "high"
-    /// Blends what moves within a frame, as a camera does.
-    blur: bool = false
+    /// Blends what moves within a picture, as a camera does: `fast` where a scene or an element moves fast, `all`
+    /// everywhere, which takes much longer, or `none`.
+    blur: str = "fast"
     /// A folder to save in, instead of the one the video uses.
     to: str = ""
     name: str = ""
@@ -35,12 +36,13 @@ fn read_plan(args: Vec<str>) -> ExportPlan fails { Trouble } {
         else if a == "--to" { if next.is_empty() { fail Trouble { why: "Name a folder after --to.", code: "bad_argument" } }; p.to = next.clone() }
         else {
             two = false
-            if a == "--4k" { p.short = 2160u32 } else if a == "--prores" { p.codec = "prores" } else if a == "--hevc" { p.codec = "hevc" } else if a == "--blur" { p.blur = true }
-            else { fail Trouble { why: "Unknown option $a. Use --formats, --versions, --size, --fps, --codec, --quality, --name, --to or --blur." } }
+            if a == "--4k" { p.short = 2160u32 } else if a == "--prores" { p.codec = "prores" } else if a == "--hevc" { p.codec = "hevc" } else if a == "--blur" { p.blur = "all" } else if a == "--no-blur" { p.blur = "none" }
+            else { fail Trouble { why: "Unknown option $a. Use --formats, --versions, --size, --fps, --codec, --quality, --name, --to, --blur or --no-blur." } }
         }
         i += if two { 2 } else { 1 }
     }
-    if p.blur && p.codec == "prores" { fail Trouble { why: "Motion blur is not available for ProRes. Choose H.264 or HEVC, or leave it off." } }
+    if p.blur == "all" && p.codec == "prores" { fail Trouble { why: "Motion blur is not available for ProRes. Choose H.264 or HEVC, or leave it off." } }
+    if p.codec == "prores" { p.blur = "none" }
     p
 }
 /// The videos that a plan asks for: each format with each version.
@@ -146,7 +148,13 @@ fn motion_times(s: Span, dur: f64) -> Vec<f64> {
 const MOTION_ROWS: u64 = 4
 fn motion_stills(res: str, dir: str, whole: std.json.Value, d: Doc, f: FilmState, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let want: Vec<str> = []
-    for a in args { if a == "--motion" { continue }; if !d.scenes().contains(a) { fail Trouble { why: "There is no scene called $a. Scenes: ${std.text.join(d.scenes(), ", ")}.", code: "no_such_scene", scene: a.clone() } }; want.push(a.clone()) }
+    for a in args {
+        if a == "--motion" { continue }
+        // A time stands for the scene that is on then.
+        if (try { .Some(std.num.parse_f64(a)?) } catch { _ => .None }) is .Some(t) { let s = scene_at(f, t); if !d.scenes().contains(a) { if !want.contains(s) { want.push(s) }; continue } }
+        if !d.scenes().contains(a) { fail Trouble { why: "There is no scene called $a. Scenes: ${std.text.join(d.scenes(), ", ")}.", code: "no_such_scene", scene: a.clone() } }
+        want.push(a.clone())
+    }
     let (at, shown): (Vec<f64>, Vec<str>) = ([], [])
     for s in f.spans { if want.is_empty() || want.contains(s.id) { for t in motion_times(s, f.dur) { at.push(t) }; shown.push(s.id.clone()) } }
     if shown.is_empty() { fail Trouble { why: "There is nothing to show.", code: "no_scenes" } }
@@ -204,7 +212,7 @@ fn save_sheet(res: str, file: str, raw: std.bytes.Bytes, w: u64, h: u64, cols: u
 /// What a folder needs to have free: all the videos, and the largest of them once more, in parts.
 pub fn export_room(all: u64, largest: u64) -> u64 { all + largest + largest / 4 + 300000000 }
 /// `export [--formats 9:16,16:9|all] [--versions SCENE,…|all] [--size 1080] [--fps 30] [--codec h264] [--quality high]
-/// [--name NAME] [--to FOLDER] [--blur]`, or `export --continue` after a stop, or `export --forget`.
+/// [--name NAME] [--to FOLDER] [--blur | --no-blur]`, or `export --continue` after a stop, or `export --forget`.
 pub fn export_command(res: str, dir: str, said: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let old = unfinished(dir)
     if said.contains("--forget") { forget_export(dir); tell("What a stopped export kept is gone."); return }
