@@ -52,6 +52,12 @@ func part(_ x: Double, _ text: String) { say(String(format: "part %.3f ", min(ma
         let full = other.map { SpeechTranscriber(locale: $0, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange]) }
         var modules: [any SpeechModule] = [exact]
         if let f = full { modules.append(f) }
+        // macOS keeps a few languages for an app and refuses one more. Those not needed now are given back; they come again when asked for.
+        let need = Set([locale, other].compactMap { $0?.identifier(.bcp47) })
+        for old in await AssetInventory.reservedLocales where !need.contains(old.identifier(.bcp47)) {
+            if await AssetInventory.reservedLocales.count + need.count <= AssetInventory.maximumReservedLocales { break }
+            _ = await AssetInventory.release(reservedLocale: old)
+        }
         if let job = try await AssetInventory.assetInstallationRequest(supporting: modules) {
             let eye = Task { while true { try await Task.sleep(for: .milliseconds(700)); part(job.progress.fractionCompleted * 0.3, "Getting this language from Apple, once") } }
             defer { eye.cancel() }

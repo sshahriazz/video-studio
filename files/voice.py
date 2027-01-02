@@ -419,6 +419,10 @@ HELLO = {
     "en": "Oh, I love this place! You have to see it for yourself. The water is so clear, the food is amazing, and honestly, I didn't want to come home. Let's plan something fun together, okay?",
     "hi": "वाह, यह जगह तो कमाल की है! आपको भी यहाँ ज़रूर आना चाहिए। पानी इतना साफ़ है, खाना इतना अच्छा है, और सच कहूँ, तो मेरा घर लौटने का मन ही नहीं था।",
     "bn": "বাহ, এই জায়গাটা সত্যিই দারুণ! আপনাকে এখানে আসতেই হবে। পানি এত পরিষ্কার, খাবার এত মজার, আর সত্যি বলতে, আমার বাড়ি ফিরতে ইচ্ছেই করছিল না।",
+    "es": "¡Oh, me encanta este lugar! Tienes que verlo con tus propios ojos. El agua es clarísima, la comida es increíble y, sinceramente, no quería volver a casa.",
+    "fr": "Oh, j'adore cet endroit ! Il faut que tu le voies de tes propres yeux. L'eau est si claire, la cuisine est incroyable et, franchement, je ne voulais pas rentrer.",
+    "it": "Oh, adoro questo posto! Devi vederlo con i tuoi occhi. L'acqua è così limpida, il cibo è fantastico e, sinceramente, non volevo tornare a casa.",
+    "pt": "Ah, eu adoro este lugar! Você precisa ver com os próprios olhos. A água é tão clara, a comida é incrível e, sinceramente, eu não queria voltar para casa.",
 }
 
 

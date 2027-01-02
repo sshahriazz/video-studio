@@ -58,14 +58,14 @@ func isVideo(_ path: String) -> Bool { ["mp4", "mov", "m4v"].contains((path as N
     static func look(_ path: String) async throws -> [String: Any] {
         if isVideo(path) { return try await lookVideo(path) }
         let img = try picture(path, 1600)
-        let (face, score, seen) = (VNDetectFaceRectanglesRequest(), VNCalculateImageAestheticsScoresRequest(), VNGenerateAttentionBasedSaliencyImageRequest())
-        try VNImageRequestHandler(cgImage: img).perform([face, score, seen])
+        let (face, score) = (VNDetectFaceRectanglesRequest(), VNCalculateImageAestheticsScoresRequest())
+        try VNImageRequestHandler(cgImage: img).perform([face, score])
         var out: [String: Any] = ["path": path]
         let (mid, boxes) = faces(face.results ?? [])
         out["faces"] = boxes
         if let s = score.results?.first { out["score"] = round3(Double(s.overallScore)); out["paper"] = s.isUtility }
+        // Without a face a picture stays in its middle, so that nothing moves for a reason nobody sees.
         if let m = mid { out["focus"] = [[0, round3(m.x), round3(m.y)]] }
-        else if let b = seen.results?.first?.salientObjects?.first?.boundingBox { out["focus"] = [[0, round3(b.midX), round3(1 - b.midY)]] }
         return out
     }
     static func lookVideo(_ path: String) async throws -> [String: Any] {
