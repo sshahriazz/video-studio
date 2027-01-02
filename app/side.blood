@@ -532,7 +532,7 @@ fn side_brief(a: App, mut v: ui.View<Msg>) {
     }
     side_section(a, mut v, "files", "Files in this video", true) { mut v =>
         let some = false
-        for f in a.side.files { if f.kind != "font" { some = true } }
+        for f in a.side.files { if f.kind != "font" && f.kind != "grade" { some = true } }
         if some { side_files(a, mut v, "", "", "side.reveal") }
         else { small(a.look, mut v, "none", "Nothing here yet. Add pictures, videos, a logo or music, and Claude can use them.") }
     }
@@ -542,7 +542,7 @@ fn side_brief(a: App, mut v: ui.View<Msg>) {
 fn side_files(a: App, mut v: ui.View<Msg>, kinds: str, now: str, what: str) {
     let k = a.look.clone()
     let shown: Vec<u64> = []
-    for i in 0..a.side.files.len() { let f = a.side.files[i].kind.clone(); if f != "font" && (kinds.is_empty() || kinds.contains(f)) { shown.push(i) } }
+    for i in 0..a.side.files.len() { let f = a.side.files[i].kind.clone(); if f != "font" && f != "grade" && (kinds.is_empty() || kinds.contains(f)) { shown.push(i) } }
     let w = (a.side_w() - 16.0) / 3.0
     let rows = (shown.len() + 2) / 3
     for r in 0..rows {
@@ -589,6 +589,13 @@ fn side_short(s: str, most: u64) -> str {
 
 // ---------- scene
 
+/// The colour looks to choose from: those of the app, and the .cube files of the project.
+fn grades_of(a: App, one: bool) -> Vec<SideChoice> {
+    let all = grades()
+    if one { all[0].name = if a.doc.text("brand/grade").is_empty() { "As filmed" } else { "As the brand" }; if !a.doc.text("brand/grade").is_empty() { all.push(SideChoice { value: "none", name: "As filmed" }) } }
+    for f in a.side.files { if f.kind == "grade" { all.push(SideChoice { value: f.path.clone(), name: f.name.clone(), note: "From your files" }) } }
+    all
+}
 /// The ways a scene can come in, as choices.
 fn side_ways() -> Vec<SideChoice> { let out: Vec<SideChoice> = []; for w in line_ways() { out.push(SideChoice { value: w.0.clone(), name: w.1.clone() }) }; out }
 /// What each built-in layout has room for.
@@ -770,12 +777,20 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
     if kind == "picture" {
         if a.key == "media" { side_shot(a, mut v) }
         side_section(a, mut v, "grade", "Picture", true) { mut v =>
+            let all = grades_of(a, true)
+            side_pick(a, mut v, a.of_key("grade"), "Colour look", a.doc.text(a.of_key("grade")), all)
+            if a.doc.has(a.of_key("grade")) && a.doc.text(a.of_key("grade")) != "none" { num_row(a, mut v, a.of_key("gradeMuch"), "How much of it", 0.0, 1.0, 0.05, 1.0, "") }
             num_row(a, mut v, a.of_key("exposure"), "Brightness", -2.0, 2.0, 0.05, 0.0, "")
             num_row(a, mut v, a.of_key("contrast"), "Contrast", 0.5, 2.0, 0.05, 1.0, "")
             num_row(a, mut v, a.of_key("saturation"), "Colour", 0.0, 2.0, 0.05, 1.0, "")
             num_row(a, mut v, a.of_key("warmth"), "Cool or warm", -1.0, 1.0, 0.05, 0.0, "")
             if side_has(a.side.folds, "grade-more") { num_row(a, mut v, a.of_key("tint"), "Green or pink", -1.0, 1.0, 0.05, 0.0, "") }
             side_more(a, mut v, "grade-more")
+        }
+        side_section(a, mut v, "cut", "Background", true) { mut v =>
+            side_pick(a, mut v, a.of_key("cut"), "Show", a.doc.text(a.of_key("cut")), [SideChoice { value: "", name: "The whole picture" }, SideChoice { value: "person", name: "Only the people", note: "No green screen needed" }, SideChoice { value: "thing", name: "Only what stands in front", note: "A product, an animal, a plant" }])
+            if a.busy("cut") { small(a.look, mut v, "busy", "Cutting it out. You can go on working.") }
+            side_flag(a, mut v, a.of_key("follow"), "Keep faces in view", true)
         }
         side_section(a, mut v, "green", "Green screen", a.doc.has(a.of_key("key"))) { mut v =>
             num_row(a, mut v, a.of_key("key"), "Take out the colour", 0.0, 1.0, 0.05, 0.0, "")
@@ -793,6 +808,9 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
             if kind == "text" { side_font_pick(a, mut v, a.of_key("font"), "Font", true) }
         }
         num_row(a, mut v, a.of_key("opacity"), "Opacity", 0.0, 1.0, 0.05, 1.0, "")
+        if kind != "picture" && a.key != "captions" && !a.doc.text(a.of_scene("media")).is_empty() {
+            side_pick(a, mut v, a.of_key("behind"), "In the picture of the scene", a.doc.text(a.of_key("behind")), [SideChoice { value: "", name: "In front of everything" }, SideChoice { value: "person", name: "Behind the people" }, SideChoice { value: "thing", name: "Behind what stands in front" }])
+        }
         side_flag(a, mut v, a.of_key("hidden"), "Hide it", false)
         if side_has(a.side.folds, "look-more") {
             if backed || (kind == "picture" && !full) { num_row(a, mut v, a.of_key("round"), "Round corners", 0.0, 20.0, 0.5, 0.0, "") }
@@ -812,7 +830,7 @@ fn side_element(a: App, mut v: ui.View<Msg>) {
 }
 /// What belongs to a look is in LOOK_ALL, and for a picture also its light and colours. Where it is, how it is turned, how it
 /// moves and whether it is hidden do not.
-const SIDE_GRADE: [str; 8] = ["exposure", "contrast", "saturation", "warmth", "tint", "key", "screen", "key_edge"]
+const SIDE_GRADE: [str; 10] = ["grade", "gradeMuch", "exposure", "contrast", "saturation", "warmth", "tint", "key", "screen", "key_edge"]
 fn side_look_of(fx: std.json.Value) -> str {
     let o = std.json.object()
     for list in [LOOK_ALL.to_vec(), SIDE_GRADE.to_vec(), ["font"]] { for f in list { if fx.get_view(f) is .Some(x) { o.push(f, x.to_owned()) } } }
@@ -891,6 +909,8 @@ fn side_brand(a: App, mut v: ui.View<Msg>) {
         side_colour(a, mut v, "brand/text", "Text", "#111111")
         side_colour(a, mut v, "brand/accent", "Accent", "#c8391a")
         side_pick(a, mut v, "brand/ground", "Behind scenes without a picture", a.doc.text("brand/ground"), grounds())
+        side_pick(a, mut v, "brand/grade", "Colour look of all pictures", a.doc.text("brand/grade"), grades_of(a, false))
+        if a.doc.has("brand/grade") { num_row(a, mut v, "brand/gradeMuch", "How much of it", 0.0, 1.0, 0.05, 1.0, "") }
     }
     side_section(a, mut v, "logo", "Logo", true) { mut v =>
         let logo = a.doc.text("brand/logo")

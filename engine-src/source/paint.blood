@@ -316,20 +316,65 @@ fn Film.beyond(f: Film, s: SceneFile, e: Element, pose: Pose) -> Option<(Element
     }
     .Some((Element { rect: ui.Rect.new(r.x + dx, r.y + dy, r.w, r.h), what, ..e.clone() }, Pose { x: 0.0 - dx, y: 0.0 - dy }.then(pose)))
 }
-fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, frame: u64) {
+/// Where the whole of a picture lies, so that its frame shows the right part, and the second of it that is on.
+fn Film.spread(f: Film, s: SceneFile, e: Element) -> (ui.Rect, u64) {
+    let What.Picture { file, at, ax: ax0, ay: ay0, .. } = e.what else { return (e.rect, 0) }
+    let info = f.file.files[file]
+    let (iw, ih) = (std.num.max<f32>(info.w.to_f32(), 1.0), std.num.max<f32>(info.h.to_f32(), 1.0))
+    let k = std.num.max<f32>(e.rect.w / iw, e.rect.h / ih)
+    let (over_x, over_y) = (iw * k - e.rect.w, ih * k - e.rect.h)
+    let long = std.num.max<f64>(info.dur, 0.05)
+    let t = std.num.max<f64>(at.to_f64(), 0.0)
+    let inside = if info.video { t - std.f64.floor(t / long) * long } else { 0.0 }
+    let (ax, ay) = (ax0, ay0)
+    if (if s.fx(e.key) is .Some(x) { x.follow } else { true }) { if info.look(inside) is .Some(c) {
+        // A face looks best a little above the middle.
+        if over_x > 1.0 { ax = clamp01((c.0 * iw * k - e.rect.w * 0.5) / over_x) }
+        if over_y > 1.0 { ay = clamp01((c.1 * ih * k - e.rect.h * 0.42) / over_y) }
+    } }
+    if s.placed(e.key) is .Some(a) { if a.aim { ax = a.px.to_f32() / 100.0; ay = a.py.to_f32() / 100.0 } }
+    (ui.Rect.new(e.rect.x - over_x * ax, e.rect.y - over_y * ay, iw * k, ih * k), (inside * 1000000000.0).to_u64())
+}
+/// The grey picture that says what belongs to the person or the thing in front, when the app has made it.
+fn Film.cut_of(f: Film, e: Element, what: str) -> Option<u64> {
+    if what.is_empty() { return .None }
+    if e.what is What.Picture { file, .. } { f.info("cut:$what:${f.file.files[file].name}") } else { .None }
+}
+/// Lays that grey picture down as a mask, just where the picture is. What is drawn with the number given back shows only there.
+fn Film.hold(f: Film, s: SceneFile, e: Element, pose: Pose, shot: Shot, file: u64, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>) -> i32 {
+    let no = st.layers.len().to_i32() + 2i32
+    st.layer_begin(v, bloodshot.gpu.LayerTransform { matte_route: 0i32 - no, tx: pose.x, ty: pose.y, sx: pose.s, sy: pose.s, rotate_deg: pose.r * 57.29578, opacity: 1.0 })
+    let (to, at) = f.spread(s, e)
+    let clip = if shot.wipe < 1.0 { ui.Rect.new(e.rect.x, e.rect.y, std.num.max<f32>(std.num.min<f32>(e.rect.w, f.w * shot.wipe - e.rect.x), 0.5), e.rect.h) } else { e.rect }
+    if f.file.files[file].video { st.video_clipped(f.plates[f.slots[file].to_u64()], at, to, clip, 1.0, false) } else { st.image_clipped(f.slots[file], to, clip, 1.0, false) }
+    st.layer_end(v)
+    (no << 2) | 1i32
+}
+/// The scene's own picture, and the last part of the scenery that it belongs to, when words go behind what is in it.
+fn Film.front(f: Film, s: SceneFile, p: Pen) -> Option<(u64, u64, str)> {
+    let what = ""
+    for e in p.all { if !e.back { if s.fx(e.key) is .Some(x) { if !x.behind.is_empty() { what = x.behind.clone() } } } }
+    if what.is_empty() { return .None }
+    for i in 0..p.all.len() { if p.all[i].key == "media" { if f.cut_of(p.all[i], what) is .Some(file) { return .Some((i, file, what)) } } }
+    .None
+}
+fn Film.paint(f: Film, s: SceneFile, p: Pen, i: u64, shot: Shot, through: i32, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, frame: u64) {
     let e = p.all[i]
     let pose = f.pose(s, p, i, shot)
     if pose.a <= 0.004 || (e.what is What.Mesh { .. } && e.rect.w <= 0.0) { return }
-    if f.beyond(s, e, pose) is .Some(n) { f.painted(s, p, i, n.0, n.1, shot, mut st, v, frame) } else { f.painted(s, p, i, e, pose, shot, mut st, v, frame) }
+    if f.beyond(s, e, pose) is .Some(n) { f.painted(s, p, i, n.0, n.1, shot, through, mut st, v, frame) } else { f.painted(s, p, i, e, pose, shot, through, mut st, v, frame) }
 }
-fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, shot: Shot, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, frame: u64) {
+fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, shot: Shot, through: i32, mut st: bloodshot.Stage, v: ui.View<bloodshot.PreviewMsg>, frame: u64) {
     let st_of = s.fx(e.key) ?? Style { k: "" }
     let rich = s.rich(e.key)
     let has = if s.styled(e.key) is .Some(i) { s.style[i].rich is .Some(_) } else { false }
     let fancy = has || st_of.color.contains("(") || st_of.color == "none"
     let own_blur = if has { f.live(s, shot.now, rich, std.num.min<f32>(e.rect.h, 24.0 * f.u), e.what is What.Words { .. } && rich.by != "all").blur } else { 0.0 }
     let x = e.look.with(st_of.fx)
-    let mask = if shot.masked() { (1i32 << 2) } else { 0i32 }
+    let half = shot.circle > 0.0 && shot.circle < 0.6
+    let mask = if through != 0 { through } else if shot.masked() { (1i32 << 2) } else { 0i32 }
+    // A layer goes through one mask, so what is cut out waits until the circle has opened.
+    if through == 0 { if f.cut_of(e, st_of.cut) is .Some(file) { if half { return }; mask = f.hold(s, e, pose, shot, file, mut st, v) } }
     let white = ui.Color.from_rgb(0xffffffu32, 1.0)
     // The strokes of a drawing lie over each other, so a colour that lets light through is laid on the whole drawing.
     let thin: f32 = if e.what is What.Mesh { .. } && rich.lines.len() == 0 && !st_of.color.contains("(") && !st_of.color.contains(",") { if f.shade(st_of.color) is .Some(c) { if c.a > 0.0 { c.a } else { 1.0 } } else { 1.0 } } else { 1.0 }
@@ -379,20 +424,13 @@ fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, s
                 if all.len() > 0 { f.dress(mut st, all.view_of(), rich, inks.view_of(), e.rect, shot.now) }
             }
         }
-        What.Picture { file, at, ax: ax0, ay: ay0, cut, .. } => {
+        What.Picture { file, cut, .. } => {
             let info = f.file.files[file]
-            let (iw, ih) = (std.num.max<f32>(info.w.to_f32(), 1.0), std.num.max<f32>(info.h.to_f32(), 1.0))
-            let k = std.num.max<f32>(e.rect.w / iw, e.rect.h / ih)
-            let aim = s.placed(e.key)
-            let (ax, ay): (f32, f32) = if aim is .Some(a) { if a.aim { (a.px.to_f32() / 100.0, a.py.to_f32() / 100.0) } else { (ax0, ay0) } } else { (ax0, ay0) }
-            let to = ui.Rect.new(e.rect.x + (e.rect.w - iw * k) * ax, e.rect.y + (e.rect.h - ih * k) * ay, iw * k, ih * k)
+            let (to, at) = f.spread(s, e)
             if cut.1 <= cut.0 { st.layer_end(v); return }
             let clip = ui.Rect.new(e.rect.x + e.rect.w * cut.0, e.rect.y, e.rect.w * (cut.1 - cut.0), e.rect.h)
             if info.video {
-                let long = std.num.max<f64>(info.dur, 0.05)
-                let t = std.num.max<f64>(at.to_f64(), 0.0)
-                let inside = t - std.f64.floor(t / long) * long
-                st.video_clipped(f.plates[f.slots[file].to_u64()], (inside * 1000000000.0).to_u64(), to, clip, 1.0, false)
+                st.video_clipped(f.plates[f.slots[file].to_u64()], at, to, clip, 1.0, false)
             } else { st.image_clipped(f.slots[file], to, clip, 1.0, false) }
         }
     }
@@ -401,6 +439,11 @@ fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, s
         // Warmth from -1 to 1 runs from a blue 10000 K look to an amber 3800 K one.
         let w = x.warmth.to_f32()
         st.layer_effect(bloodshot.gpu.LayerEffect.grade(bloodshot.gpu.LayerGrade { stops: x.exposure.to_f32(), contrast: x.contrast.to_f32(), saturation: x.saturation.to_f32(), tint: x.tint.to_f32(), kelvin: 6500.0 + w * (if w > 0.0 { 3500.0 } else { 2700.0 }) }))
+    }
+    if e.what is What.Picture { .. } && e.key != "logo" {
+        let own = !st_of.lut.is_empty()
+        let (name, much) = if own { (st_of.lut.clone(), st_of.lut_much) } else { (f.file.lut.clone(), f.file.lut_much) }
+        for k in 0..f.file.luts.len() { if f.file.luts[k].name == name { st.layer_effect(bloodshot.gpu.LayerEffect.lut(k.to_u32(), much.to_f32(), true)) } }
     }
     if x.round > 0.0 && e.what is What.Picture { .. } { st.layer_effect(bloodshot.gpu.LayerEffect.frame(bloodshot.gpu.LayerFrame { rect_px: ui.Rect.new(e.rect.x, e.rect.y, e.rect.w, e.rect.h), radius_px: x.round.to_f32() * f.u })) }
     if x.glow > 0.0 { st.layer_effect(bloodshot.gpu.LayerEffect.glow(if e.what is What.Picture { .. } { bloodshot.gpu.Glow { threshold: 0.6, knee: 0.3, intensity: x.glow.to_f32() * 1.2, radius_px: 6.0 * f.u } } else { bloodshot.gpu.Glow { threshold: 0.1, knee: 0.1, intensity: x.glow.to_f32() * 6.0, radius_px: 9.0 * f.u, tint: f.shade(rich.glow_color) ?? (if e.key.starts_with("objects.") { f.shade(st_of.color) ?? white } else { white }) } })) }
@@ -419,7 +462,7 @@ fn Film.painted(f: Film, s: SceneFile, p: Pen, i: u64, e: Element, pose: Pose, s
         What.Panel { fill, radius, .. } => if st_of.fill.contains("picture(") || st_of.fill.contains("dots(") { (f.paint_of(st_of.fill, fill), moved(fan(box_line(e.rect.w, e.rect.h, if x.round > 0.0 { x.round.to_f32() * f.u } else { radius }).view_of(), 0.0, 0.0).view_of(), e.rect.x + e.rect.w * 0.5, e.rect.y + e.rect.h * 0.5)) } else { (Paint.None, []) }
         _ => (Paint.None, [])
     }
-    if tiles.len() == 0 || (shot.circle > 0.0 && shot.circle < 0.6) { return }
+    if tiles.len() == 0 || half { return }
     // Every mask of a picture needs a number of its own; 1 is the scene's wipe.
     let mask_no = st.layers.len().to_i32() + 2i32
     st.layer_begin(v, bloodshot.gpu.LayerTransform { matte_route: 0i32 - mask_no, opacity: 1.0, ..to })
@@ -544,14 +587,29 @@ impl bloodshot.Painter for Reel {
                 let p = r.write(shot)
                 let scenery = 0u64
                 for i in 0..p.all.len() { if p.all[i].back { scenery = i + 1 } }
-                for i in 0..p.all.len() { f.paint(s, p, i, shot, mut stage, v, sample.frame); if i + 1 == scenery { f.vignette(s, p, shot, mut stage, v) } }
+                let behind: Vec<bool> = []
+                for e in p.all { behind.push(!e.back && (if s.fx(e.key) is .Some(x) { !x.behind.is_empty() } else { false })) }
+                let front = f.front(s, p)
+                for i in 0..p.all.len() {
+                    if front is .None || !behind[i] { f.paint(s, p, i, shot, 0i32, mut stage, v, sample.frame) }
+                    if i + 1 != scenery { continue }
+                    // The words that go behind, and over them the scenery once more, only where the person is.
+                    if front is .Some(x) {
+                        for k in 0..p.all.len() { if behind[k] { f.paint(s, p, k, shot, 0i32, mut stage, v, sample.frame) } }
+                        if shot.circle <= 0.0 || shot.circle >= 0.6 {
+                            let route = f.hold(s, p.all[x.0], f.pose(s, p, x.0, shot), shot, x.1, mut stage, v)
+                            for k in x.0..scenery { if p.all[k].back { f.paint(s, p, k, shot, route, mut stage, v, sample.frame) } }
+                        }
+                    }
+                    f.vignette(s, p, shot, mut stage, v)
+                }
                 if moving.whole {
                     let at = moving.pose
                     let outer = bloodshot.gpu.LayerTransform { tx: at.x, ty: at.y, sx: at.s, sy: at.s, opacity: at.a, blur_px: f.px(moving.blur) }
                     for k in first..stage.layers.len() { if stage.layers[k].xform.matte_route >= 0 { stage.layers[k].isolation = moving.scene.to_u32() + 1; stage.layers[k].outer = outer } }
                 }
             } }
-            if f.caption(t) is .Some(c) { let s = f.caption_scene(); f.paint(s, c.1, 0, Shot { scene: 0, now: c.1.now, pose: Pose {}, wipe: 1.0 }, mut stage, v, sample.frame) }
+            if f.caption(t) is .Some(c) { let s = f.caption_scene(); f.paint(s, c.1, 0, Shot { scene: 0, now: c.1.now, pose: Pose {}, wipe: 1.0 }, 0i32, mut stage, v, sample.frame) }
         }
     }
 }

@@ -140,7 +140,7 @@ pub fn stills_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
 fn motion_times(s: Span, dur: f64) -> Vec<f64> {
     let len = s.end - s.start
     let out: Vec<f64> = []
-    for t in [0.12f64, 0.35, 0.7, 1.2] { out.push(s.start + std.num.min<f64>(t, len * t / 1.5)) }
+    for t in [0.12f64, 0.35, 0.7, 1.2] { out.push(s.start + std.num.min<f64>(t, len * 0.45 * t)) }
     out.push(s.start + len * 0.6); out.push(s.start + len * 0.85); out.push(std.num.min<f64>(s.end - 0.04, dur - 0.04))
     out
 }

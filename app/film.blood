@@ -10,7 +10,9 @@ pub struct Span { id: str, start: f64, end: f64, min: f64 = 0.5
 /// What is known about one file. Good until its size or date changes, and kept in `.studio/media.json`.
 @derive(std.Json) pub struct MediaInfo { pub path: str, pub len: u64, pub date: i64, pub ok: bool = false, pub video: bool = false, pub audio: bool = false, pub w: f64 = 0.0, pub h: f64 = 0.0, pub dur: f64 = 0.0
     /// The engine cannot open it: cut off, or broken on the way here.
-    pub damaged: bool = false }
+    pub damaged: bool = false
+    /// What to keep in view, and whether somebody looked yet.
+    pub focus: Vec<f64> = [], pub looked: bool = false }
 pub struct FilmState {
     spans: Vec<Span> = [], dur: f64 = 0.0, w: u32 = 1080u32, h: u32 = 1920u32, fps: u32 = 30u32
     /// The film file as written, and the document revision it was made from.
@@ -35,6 +37,10 @@ pub struct FilmState {
     media: Vec<MediaInfo> = [], media_new: bool = false
     /// Files that still have to be looked at with ffmpeg.
     unknown: Vec<str> = []
+    /// Files that nobody has looked at for faces or beats, and those that something has to be cut out of.
+    unseen: Vec<str> = [], uncut: Vec<(str, str)> = []
+    /// The beats of the music, the first ones of its bars, and its speed.
+    beats: Vec<f64> = [], bars: Vec<f64> = [], bpm: f64 = 0.0
     /// The engine to run. `engine_mark` changes when it, or a file it holds open, was replaced on disk.
     engine: str = "", engine_date: i64 = 0, swaps: u64 = 0, engine_mark: str = ""
     /// Whether the project has an engine of its own, and its layouts' code, looked at again when a file changed.
@@ -64,7 +70,7 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
     pub opacity: f64, pub turn: f64, pub blur: f64, pub glow: f64, pub shadow: f64, pub round: f64
     pub exposure: f64, pub contrast: f64, pub saturation: f64, pub warmth: f64, pub tint: f64, pub key: f64, pub key_edge: f64, pub hidden: bool
 }
-@derive(std.Json) struct FkStyle { pub k: str, pub font: str, pub color: str, pub fill: str, pub screen: str, pub blend: str, pub fx: FkFx, pub rich: Option<FkRich> }
+@derive(std.Json) struct FkStyle { pub k: str, pub font: str, pub color: str, pub fill: str, pub screen: str, pub blend: str, pub fx: FkFx, pub rich: Option<FkRich>, pub cut: str, pub behind: str, pub lut: str, pub lut_much: f64, pub follow: bool }
 /// The looks that only some elements use, left out when there are none. See `Rich` in the engine.
 @derive(std.Json) struct FkRim { pub color: str, pub wide: f64 }
 @derive(std.Json) struct FkRich {
@@ -86,11 +92,13 @@ fn fk_built_in(layout: str) -> bool { match layout { "title" | "media" | "list" 
 }
 @derive(std.Json) struct FkBrand { pub background: str, pub text: str, pub accent: str, pub on_accent: str, pub logo: str, pub tracking: f64, pub ground: str }
 @derive(std.Json) struct FkFonts { pub display: str, pub body: str, pub bold: str, pub more: Vec<str> }
-@derive(std.Json) struct FkFile { pub name: str, pub path: str, pub video: bool, pub w: f64, pub h: f64, pub dur: f64 }
+@derive(std.Json) struct FkFile { pub name: str, pub path: str, pub video: bool, pub w: f64, pub h: f64, pub dur: f64, pub focus: Vec<f64> }
+@derive(std.Json) struct FkTable { pub name: str, pub path: str }
 /// `loudness` and `sound` are added as text, because they never change the picture.
 @derive(std.Json) struct FkFilm {
     pub title: str, pub width: u32, pub height: u32, pub fps: u32, pub dur: f64, pub brand: FkBrand, pub fonts: FkFonts
     pub captions: bool, pub caption_place: Vec<FkPlace>, pub caption_style: Vec<FkStyle>, pub caption_look: str, pub caption_lit: str, pub loops: bool, pub files: Vec<FkFile>, pub scenes: Vec<FkScene>
+    pub luts: Vec<FkTable>, pub lut: str, pub lut_much: f64, pub beats: Vec<f64>
 }
 /// A voice recording's own file, `voice/ID.json`.
 @derive(std.Json) struct FkVoice { pub key: str = "", pub text: str = "", pub dur: f64 = 0.0, pub words: Vec<FkSaid> = []
@@ -123,6 +131,7 @@ pub fn file_kind(f: str) -> str {
         "mp4" | "mov" | "m4v" | "webm" => "video"
         "mp3" | "wav" | "m4a" | "aac" | "ogg" | "flac" | "aif" | "aiff" => "audio"
         "ttf" | "otf" | "ttc" | "woff" | "woff2" => "font"
+        "cube" => "grade"
         _ => ""
     }
 }
@@ -358,7 +367,7 @@ fn fk_style(mut s: FilmState, res: str, dir: str, place: str, k: str, x: std.jso
                 opacity: fk_num(x, "opacity", 1.0), turn: fk_num(x, "turn", 0.0), blur: fk_num(x, "blur", 0.0), glow: fk_num(x, "glow", 0.0), shadow: fk_num(x, "shadow", 0.0), round: fk_num(x, "round", 0.0)
                 exposure: fk_num(x, "exposure", 0.0), contrast: fk_num(x, "contrast", 1.0), saturation: fk_num(x, "saturation", 1.0), warmth: fk_num(x, "warmth", 0.0), tint: fk_num(x, "tint", 0.0)
                 key: fk_num(x, "key", 0.0), key_edge: fk_num(x, "key_edge", 0.2), hidden: fk_flag(x, "hidden", false)
-            }, rich: fk_rich(x) }
+            }, rich: fk_rich(x), cut: fk_str(x, "cut"), behind: fk_str(x, "behind"), lut: fk_str(x, "grade"), lut_much: std.num.clamp<f64>(fk_num(x, "gradeMuch", 1.0), 0.0, 1.0), follow: fk_flag(x, "follow", true) }
 }
 /// The names of everything that makes a look a rich one.
 const FK_RICH: [str; 31] = ["outline", "depth", "depthTurn", "depthColor", "spacing", "leading", "stretch", "slant", "curve", "caps", "mark", "arrive", "by", "arriveAt", "arriveLen", "arriveStep", "arriveOn", "leave", "leaveAt", "stay", "stayMuch", "stayLen", "shine", "glitch", "wobble", "streak", "streakTurn", "noise", "shadowColor", "shadowX", "glowColor"]
@@ -372,7 +381,7 @@ fn fk_rich(x: std.json.Value) -> Option<FkRich> {
         lines, depth: std.num.clamp<f64>(fk_num(x, "depth", 0.0), 0.0, 200.0), depth_turn: fk_num(x, "depthTurn", 135.0), depth_color: fk_str(x, "depthColor")
         spacing: std.num.clamp<f64>(fk_num(x, "spacing", 0.0), -0.3, 3.0), leading: std.num.clamp<f64>(fk_num(x, "leading", 0.0), 0.0, 4.0), stretch: fk_num(x, "stretch", 1.0), slant: fk_num(x, "slant", 0.0), curve: std.num.clamp<f64>(fk_num(x, "curve", 0.0), -350.0, 350.0), caps: fk_str(x, "caps"), mark: fk_str(x, "mark")
         arrive: fk_str(x, "arrive"), by: fk_str(x, "by"), arrive_at: fk_num(x, "arriveAt", -1.0), arrive_len: std.num.clamp<f64>(fk_num(x, "arriveLen", 0.45), 0.02, 20.0), step: fk_num(x, "arriveStep", -1.0), arrive_on: fk_str(x, "arriveOn")
-        leave: fk_str(x, "leave"), leave_at: fk_num(x, "leaveAt", -1.0), stay: fk_str(x, "stay"), stay_much: fk_num(x, "stayMuch", 1.0), stay_len: std.num.clamp<f64>(fk_num(x, "stayLen", 2.4), 0.1, 120.0)
+        leave: fk_str(x, "leave"), leave_at: fk_num(x, "leaveAt", -1.0), stay: fk_str(x, "stay"), stay_much: fk_num(x, "stayMuch", 1.0), stay_len: if fk_str(x, "stay") == "beat" && !fk_has(x, "stayLen") { 0.0 } else { std.num.clamp<f64>(fk_num(x, "stayLen", 2.4), 0.1, 120.0) }
         shine: fk_num(x, "shine", 0.0), glitch: fk_num(x, "glitch", 0.0), wobble: fk_num(x, "wobble", 0.0), streak: fk_num(x, "streak", 0.0), streak_turn: fk_num(x, "streakTurn", 90.0), noise: fk_num(x, "noise", 0.0)
         shadow_color: fk_str(x, "shadowColor"), shadow_x: fk_num(x, "shadowX", 0.0), shadow_y: fk_num(x, "shadowY", -1000.0), glow_color: fk_str(x, "glowColor")
     })
@@ -421,7 +430,7 @@ fn fk_file(mut s: FilmState, res: str, dir: str, place: str, rel: str, wait: boo
     for f in files { if f.name == rel { return } }
     let Some(path) = inside(dir, rel) else { s.missing.push("$place: \"$rel\" is not in this project"); return }
     let Some(m) = fk_media(mut s, res, path, wait) else { s.missing.push("$place: \"$rel\" not found"); return }
-    if m.ok && fk_ext(rel) != "webm" { files.push(FkFile { name: rel.clone(), path, video: m.video, w: m.w, h: m.h, dur: m.dur }) }
+    if m.ok && fk_ext(rel) != "webm" { let focus = fk_focus(mut s, res, dir, rel, m, wait); files.push(FkFile { name: rel.clone(), path, video: m.video, w: m.w, h: m.h, dur: m.dur, focus }) }
     else if m.damaged { s.missing.push("$place: \"$rel\" is damaged, perhaps because it was not copied to its end. Add it again") }
     else if !s.unknown.contains(path) { s.missing.push("$place: \"$rel\" can not be shown. Use a PNG, JPG, WebP, MP4 or MOV file.") }
 }
@@ -510,7 +519,7 @@ fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> F
         s = FilmState { dir: dir.clone(), path: film_path(dir, asked) }
         s.media = try { std.json.decode<Vec<MediaInfo>>(std.sys.Fs.read_text("$dir/.studio/media.json")?)? } catch { _ => [] }
     }
-    s.rev = doc.rev; s.spans = []; s.words = []; s.missing = []; s.unknown = []; s.watch = []
+    s.rev = doc.rev; s.spans = []; s.words = []; s.missing = []; s.unknown = []; s.watch = []; s.unseen = []; s.uncut = []
     fk_engine(mut s, res, dir)
     let brand = fk_sub(doc.root, "brand")
     let caps = fk_sub(doc.root, "captions")
@@ -519,7 +528,9 @@ fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> F
     s.fps = std.num.clamp<f64>(fk_num(doc.root, "fps", 30.0), 10.0, 60.0).to_u32()
     let files: Vec<FkFile> = []
     let more: Vec<str> = []
+    let luts: Vec<FkTable> = []
     let scenes: Vec<FkScene> = []
+    fk_grade(mut s, res, dir, "brand", fk_str(brand, "grade"), mut luts)
     let all = fk_sub(doc.root, "scenes")
     let usual = fk_or(doc.root, "transition", "fade")
     let t: f64 = 0.0
@@ -579,6 +590,14 @@ fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> F
             fk_painted(added, mut painted)
             fk_painted(fk_sub(sc, "fx"), mut painted)
             for q in painted { fk_file(mut s, res, dir, id, q, wait, mut files) }
+            for x in style {
+                fk_grade(mut s, res, dir, id, x.lut, mut luts)
+                fk_cut(mut s, res, dir, id, media, x.behind, wait, mut files)
+                if x.cut.is_empty() { continue }
+                if x.k == "media" { fk_cut(mut s, res, dir, id, media, x.cut, wait, mut files); continue }
+                for o in home_items(added) { if x.k == "objects.${fk_str(o, "id")}" { fk_cut(mut s, res, dir, id, fk_str(o, "file"), x.cut, wait, mut files) } }
+                if !x.k.starts_with("objects.") { for q in data { if q.v.starts_with("assets/") { fk_cut(mut s, res, dir, id, q.v, x.cut, wait, mut files) } } }
+            }
             let layout = fk_or(sc, "layout", "title")
             if !fk_built_in(layout) {
                 if !s.own_code.contains("\"$layout\"") { s.missing.push("$id: the layout \"$layout\" is not in scenes.blood") }
@@ -598,6 +617,9 @@ fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> F
         _ => {}
     }
     s.dur = fk_ms(t)
+    fk_beats(mut s, res, dir, doc.root, wait)
+    let beating = false
+    for x in scenes { for y in x.style { if y.rich is .Some(r) { if r.stay == "beat" && r.stay_len <= 0.0 { beating = true } } } }
     let logo = fk_str(brand, "logo")
     fk_file(mut s, res, dir, "logo", logo, wait, mut files)
     fk_heard(mut s, dir, "music", fk_str(fk_sub(doc.root, "music"), "file"))
@@ -613,6 +635,8 @@ fn fk_make(res: str, dir: str, asked: Doc, move old: FilmState, wait: bool) -> F
         brand: FkBrand { background: fk_or(brand, "background", "#f6f1e7"), text: fk_or(brand, "text", "#1d1b18"), accent: fk_or(brand, "accent", "#e4572e"), on_accent: "", logo, tracking: fk_num(brand, "tracking", if display.ends_with("/BricolageGrotesque-ExtraBold.ttf") { -0.03 } else { 0.0 }), ground: fk_str(brand, "ground") }
         fonts: FkFonts { display, body, bold, more }
         captions: fk_flag(caps, "on", true), caption_place: fk_places(fk_sub(caps, "place")), caption_style, caption_look: fk_or(caps, "style", "box"), caption_lit: fk_str(caps, "lit"), loops: fk_flag(doc.root, "loop", false), files, scenes
+        // Other music changes the picture only where something moves with it.
+        luts, lut: fk_str(brand, "grade"), lut_much: std.num.clamp<f64>(fk_num(brand, "gradeMuch", 1.0), 0.0, 1.0), beats: if beating { s.beats.clone() } else { [] }
     }
     let text = std.json.encode(film)
     let sound = sound_pieces(res, dir, doc, s.spans)

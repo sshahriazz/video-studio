@@ -467,6 +467,7 @@ pub fn asset_kind(name: str) -> str {
         "mp4" | "mov" | "m4v" | "webm" | "mkv" | "avi" => "video"
         "mp3" | "wav" | "m4a" | "aac" | "ogg" | "opus" | "flac" | "aif" | "aiff" | "caf" => "audio"
         "ttf" | "otf" | "ttc" | "woff" | "woff2" => "font"
+        "cube" => "grade"
         _ => "file"
     }
 }

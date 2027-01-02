@@ -1,7 +1,9 @@
 /// The layouts every project has. A project's own live in its `scenes.blood` and are tried first.
 namespace bloodshot.studio
 
-fn has_media(s: SceneFile) -> bool { !s.media.is_empty() }
+/// Whether the scene stands on its picture. One that something is cut out of stands on the brand's ground.
+fn has_media(s: SceneFile) -> bool { !s.media.is_empty() && !s.alone() }
+fn SceneFile.alone(s: SceneFile) -> bool { if s.media.is_empty() { false } else if s.fx("media") is .Some(x) { !x.cut.is_empty() } else { false } }
 fn ink_of(f: Film, s: SceneFile) -> ui.Color { if has_media(s) { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) } else { f.tone(s).ink } }
 fn black(a: f32) -> ui.Color { ui.Color.srgb(0u8, 0u8, 0u8, a) }
 
@@ -16,6 +18,7 @@ fn Pen.behind(mut p: Pen, f: Film, s: SceneFile, n: Now, zoom: f32, dim: f32) {
     } else if f.file.brand.ground.is_empty() && s.tone.is_empty() {
         p.veil(f.frame(), [(0.0, f.back), (0.97, f.back), (0.97, f.accent), (1.0, f.accent)])
     } else { p.scenery(f, n, f.tone(s), f.file.brand.ground) }
+    if s.alone() { p.media(f, s, n, Motion { scale: mix(1.02, 1.02 + zoom, n.p) }) }
 }
 fn heading(mut p: Pen, f: Film, s: SceneFile, key: str, size: f32, max: f32, align: f32) {
     let t = s.line(key)

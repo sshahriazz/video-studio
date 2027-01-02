@@ -18,6 +18,7 @@ fn stand(mut p: Pen, f: Film, s: SceneFile, n: Now, pictured: bool) -> Tone {
     let t = f.tone(s)
     if pictured && has_media(s) { p.behind(f, s, n, 0.12, 0.2); return Tone { ink: ui.Color.srgb(255u8, 255u8, 255u8, 1.0), ..t } }
     p.scenery(f, n, t, f.file.brand.ground)
+    if pictured && s.alone() { p.media(f, s, n, Motion { scale: mix(1.02, 1.14, n.p) }) }
     t
 }
 fn head_line(mut p: Pen, f: Film, s: SceneFile, t: Tone, key: str, size: f32, max: f32, align: f32) {

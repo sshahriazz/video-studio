@@ -138,7 +138,12 @@ fn arrival(kind: str, x: f32, h: f32, i: u64) -> Motion {
 fn staying(f: Film, n: Now, r: Rich, h: f32, i: f32) -> Motion {
     if r.stay.is_empty() { return Motion {} }
     let much = r.stay_much.to_f32()
-    let q = (f.turn(n, std.num.max<f32>(r.stay_len.to_f32(), 0.1)) - i) * 6.2831855
+    if r.stay == "beat" && r.stay_len <= 0.0 && f.file.beats.len() > 0 {
+        let gone: f32 = 9.0
+        for b in f.file.beats { let x = n.film - b.to_f32(); if x >= 0.0 { gone = x } else { break } }
+        return Motion { scale: 1.0 + 0.09 * much * std.f32.exp(gone * -7.0) * clamp01(gone * 30.0) }
+    }
+    let q = (f.turn(n, if r.stay_len <= 0.0 { 2.4 } else { std.num.max<f32>(r.stay_len.to_f32(), 0.1) }) - i) * 6.2831855
     let w = std.f32.sin(q)
     match r.stay {
         "float" => Motion { dy: w * h * 0.1 * much }

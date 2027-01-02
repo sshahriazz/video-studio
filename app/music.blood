@@ -225,6 +225,10 @@ fn view_music(a: App, mut v: ui.View<Msg>) {
             push_button(a.look, mut v, "l", "Read the licence", .Ghost, act("music.licence", ""))
         }
     }
+    if a.film.beats.len() > 1 { v.row("beat", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        push_button(a.look, mut v, "b", "Change scenes on the beat", .Secondary, act("music.beat", ""))
+        small(a.look, mut v, "t", "${fixed(a.film.bpm, 0)} a minute")
+    } }
     if takes.is_empty() || used == 0 && a.songs.all.is_empty() { return }
     v.row("takes", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
         small(a.look, mut v, "l", "Take")
@@ -251,6 +255,7 @@ fn take_button(a: App, mut v: ui.View<Msg>, key: str, n: str, on: bool, move msg
 pub fn do_music(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     match what {
         "mood" => for m in moods() { if m.id == arg { a.doc.set("music/about", json_text(m.words), a.now); a.doc.group = "" } }
+        "beat" => a.cut_on_beat()
         "compose" => { a.playing = false; a.start_job("music", "Composing music", ["music"]) }
         "take" => {
             if !is_there("${a.dir}/music/$arg.wav") { a.warn("That take is no longer there."); a.songs.of = ""; return true }

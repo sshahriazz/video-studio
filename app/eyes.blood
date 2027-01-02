@@ -1,0 +1,224 @@
+/// What is in the person's pictures and videos, and the beat of the music: `files-src/see.swift` finds it with Apple's
+/// Vision, on the Neural Engine. What it found stays in `.studio/see` and `.studio/cut` until the file changes.
+namespace studio
+
+/// `focus` holds what to keep in view, as `[second, across, down]` in parts of the picture.
+@derive(std.Json) pub struct Glance { pub path: str = "", pub bad: bool = false, pub score: f64 = 0.0, pub paper: bool = false, pub faces: Vec<Vec<f64>> = [], pub focus: Vec<Vec<f64>> = [] }
+/// The seconds of a sound file at which its beats fall, and those of them that begin a bar.
+@derive(std.Json) pub struct Beats { pub bpm: f64 = 0.0, pub dur: f64 = 0.0, pub beats: Vec<f64> = [], pub bars: Vec<f64> = [] }
+
+/// The colour looks that come with the app, made by `tools/grades.py`.
+pub fn grades() -> Vec<SideChoice> { [
+    SideChoice { value: "", name: "As filmed" }, SideChoice { value: "film", name: "Warm film" }, SideChoice { value: "cool", name: "Cool" }, SideChoice { value: "faded", name: "Faded" }
+    SideChoice { value: "punch", name: "Strong colours" }, SideChoice { value: "teal", name: "Teal and orange" }, SideChoice { value: "mono", name: "Black and white" }
+] }
+fn is_grade(name: str) -> bool { if name.is_empty() { return false }; for g in grades() { if g.value == name { return true } }; false }
+
+/// Where the answer about a file is kept. A file that changed has another one.
+fn see_file(dir: str, rel: str, len: u64, date: i64, ending: str) -> str { "$dir/.studio/${if ending == ".json" { "see" } else { "cut" }}/${sound_hash("$rel|$len|$date")}$ending" }
+fn see_ask(res: str, dir: str, args: Vec<str>, to: str) -> str needs { std.sys.Process, std.sys.Fs } {
+    let said = ask_tool("$res/bin/see", args, dir, [], 1800).text
+    let line = ""
+    for l in said.lines() { if l.starts_with("{") { line = l.clone() } }
+    // What could not be read is noted too, or it would be asked again and again.
+    let _ = try { std.sys.Fs.make_dir_all("$dir/.studio/see")?; std.sys.Fs.write_atomic(to, std.bytes.of_str(if line.is_empty() { "{}" } else { line }).view_of())?; true } catch { _ => false }
+    if line.is_empty() { "{}" } else { line }
+}
+/// What to keep in view in a picture of the film. Without `wait` a new file goes on the `unseen` list.
+fn fk_focus(mut s: FilmState, res: str, dir: str, rel: str, m: MediaInfo, wait: bool) -> Vec<f64> needs { std.sys.Fs, std.sys.Process } {
+    if m.looked { return m.focus.clone() }
+    if fk_ext(rel) == "svg" { return [] }
+    let at = see_file(dir, rel, m.len, m.date, ".json")
+    let text = home_read(at)
+    if text.is_empty() {
+        if !wait { s.watch.push((at, 0)); s.unseen.push(rel.clone()); return [] }
+        text = see_ask(res, dir, ["look", m.path.clone()], at)
+    }
+    let g = try { std.json.decode<Glance>(text)? } catch { _ => Glance {} }
+    let out: Vec<f64> = []
+    for p in g.focus { if p.len() == 3 { for x in p { out.push(x) } } }
+    for x in mut s.media { if x.path == m.path { x.looked = true; x.focus = out.clone(); s.media_new = true } }
+    out
+}
+/// The grey picture of the person or the thing in front in `rel`, as one more file of the film.
+fn fk_cut(mut s: FilmState, res: str, dir: str, place: str, rel: str, what: str, wait: bool, mut files: Vec<FkFile>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    if (what != "person" && what != "thing") || rel.is_empty() || fk_ext(rel) == "svg" { return }
+    let name = "cut:$what:$rel"
+    let of: Option<FkFile> = .None
+    for f in files { if f.name == name { return }; if f.name == rel { of = .Some(f.clone()) } }
+    let .Some(f) = of else { return }
+    let Some(st) = fk_stat(f.path) else { return }
+    let out = see_file(dir, rel, st.0, st.1, "-$what.${if f.video { "mp4" } else { "png" }}")
+    if fk_stat(out) is .None {
+        let why = home_read("$out.txt").trim()
+        if why.is_empty() && wait { why = cut_out(res, dir, f.path, what, out) }
+        else if why.is_empty() { s.watch.push((out.clone(), 0)); s.watch.push(("$out.txt", 0)); s.uncut.push((rel.clone(), what.clone())); return }
+        if !why.is_empty() { s.missing.push("$place: nothing could be cut out of \"$rel\". $why"); return }
+    }
+    fk_looks(mut s, out)
+    files.push(FkFile { name, path: out, video: f.video, w: f.w, h: f.h, dur: f.dur, focus: [] })
+}
+/// Makes that grey picture, and says why when there is none.
+fn cut_out(res: str, dir: str, from: str, what: str, to: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env } {
+    let tmp = "${to[0..to.len() - 4]}-${std.sys.Process.pid()}${to[to.len() - 4..to.len()]}"
+    let why = try {
+        try { std.sys.Fs.make_dir_all("$dir/.studio/cut")? } catch { _ => fail Trouble { why: "The project folder cannot be written to." } }
+        run_long("$res/bin/see", ["cut", if what == "person" { "person" } else { "subject" }, from.clone(), tmp.clone()], dir, [], if in_job() { Pass.Parts } else { Pass.Quiet }, 1)?
+        try { std.sys.Fs.rename(tmp, to)? } catch { _ => fail Trouble { why: "The project folder cannot be written to." } }
+        ""
+    } catch { e => e.why.clone() }
+    if !why.is_empty() { let _ = try { std.sys.Fs.write_atomic("$to.txt", std.bytes.of_str(why).view_of())?; true } catch { _ => false } }
+    why
+}
+/// The colour tables of the film, by name. At most four can be used at once.
+fn fk_grade(mut s: FilmState, res: str, dir: str, place: str, name: str, mut luts: Vec<FkTable>) needs { std.sys.Fs } {
+    if name.is_empty() || name == "none" { return }
+    for x in luts { if x.name == name { return } }
+    let path = if is_grade(name) { "$res/looks/$name.cube" } else { inside(dir, name) ?? "" }
+    if path.is_empty() || fk_stat(path) is .None { s.missing.push("$place: the colour look \"$name\" not found"); return }
+    fk_looks(mut s, path)
+    if luts.len() >= 4 { s.missing.push("$place: a video can use four colour looks at most, and \"$name\" is one more"); return }
+    luts.push(FkTable { name: name.clone(), path })
+}
+/// The beats of the film's music in seconds of the film, and the first beats of its bars.
+fn fk_beats(mut s: FilmState, res: str, dir: str, root: std.json.Value, wait: bool) needs { std.sys.Fs, std.sys.Process } {
+    let music = fk_sub(root, "music")
+    let rel = fk_str(music, "file")
+    s.beats = []; s.bars = []; s.bpm = 0.0
+    if rel.is_empty() { return }
+    let Some(path) = inside(dir, rel) else { return }
+    let Some(st) = fk_stat(path) else { return }
+    let at = see_file(dir, rel, st.0, st.1, ".json")
+    let text = home_read(at)
+    if text.is_empty() {
+        if !wait { s.watch.push((at, 0)); s.unseen.push(rel.clone()); return }
+        text = see_ask(res, dir, ["beats", path], at)
+    }
+    let b = try { std.json.decode<Beats>(text)? } catch { _ => return }
+    s.bpm = b.bpm
+    s.beats = beats_on(b.beats, b.dur, fk_num(music, "from", 0.0), s.dur)
+    s.bars = beats_on(b.bars, b.dur, fk_num(music, "from", 0.0), s.dur)
+}
+/// Music that is shorter than the film begins again, as `sound_plan` lays it.
+fn beats_on(all: Vec<f64>, long: f64, from: f64, dur: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    if long < 0.5 { return out }
+    let (t, skip): (f64, f64) = (0.0, std.num.max<f64>(from, 0.0))
+    if skip >= long { skip -= std.f64.floor(skip / long) * long }
+    while t < dur && out.len() < 20000 {
+        for b in all { let x = t + b - skip; if b >= skip && x < dur { out.push(fk_ms(x)) } }
+        t += long - skip
+        skip = 0.0
+    }
+    out
+}
+
+// ---------- scenes on the beat
+
+/// New lengths for the scenes, so that each change falls on a beat, and on the first of a bar where one is near. A scene
+/// never gets shorter than its voice line needs. Empty when there is no beat.
+fn beat_lengths(d: Doc, s: FilmState) -> Vec<(str, f64)> {
+    let out: Vec<(str, f64)> = []
+    if s.beats.len() < 2 { return out }
+    let t: f64 = 0.0
+    for i in 0..s.spans.len() {
+        let x = s.spans[i]
+        let long = x.end - x.start
+        if i + 1 == s.spans.len() { break }
+        let sc = d.get("scenes/${x.id}")
+        // Half of the change lies before the eye sees the new scene.
+        let next = s.spans[i + 1].id
+        let way = if d.has("scenes/$next/transition") { d.text("scenes/$next/transition") } else { d.text("transition") }
+        let early: f64 = if way == "cut" { 0.0 } else { std.num.clamp<f64>(d.num("scenes/$next/transitionLen", 0.45), 0.05, 3.0) * 0.5 }
+        let (best, cost): (f64, f64) = (-1.0, 1000000.0)
+        for b in s.beats {
+            let end = b - early
+            if end < t + std.num.max<f64>(x.min, 0.5) - 0.001 { continue }
+            let c = std.f64.abs(end - (t + long)) + (if s.bars.contains(b) { 0.0 } else { 0.15 })
+            if c < cost { cost = c; best = end }
+        }
+        // What someone says in a video is as long as it is, and a beat far away is none.
+        if rec_of(sc).talks || best < 0.0 || cost > std.num.max<f64>(long * 0.5, 1.2) { t += long; continue }
+        if std.f64.abs(best - t - long) > 0.002 { out.push((x.id.clone(), fk_ms(best - t))) }
+        t = best
+    }
+    out
+}
+/// `beats [--cut]`: the speed of the music and where its bars begin; with `--cut` the scenes change on the beat.
+fn beats_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    for x in args { if x != "--cut" { fail Trouble { why: "beats takes --cut or nothing.", code: "bad_argument" } } }
+    let d = load_doc(dir)?
+    if d.text("music/file").is_empty() { fail Trouble { why: "This video has no music.", code: "no_music", fix: "Compose some with ./studio music, or set music.file." } }
+    let f = make_film(res, dir, d)
+    if f.beats.len() < 2 { fail Trouble { why: "No beat was found in ${d.text("music/file")}.", code: "no_beat" } }
+    let bars: Vec<str> = []
+    for b in f.bars { bars.push(fixed(b, 2)) }
+    tell("${fixed(f.bpm, 0)} beats a minute, one every ${fixed(60.0 / std.num.max<f64>(f.bpm, 1.0), 2)} s. Bars begin at ${std.text.join(bars, ", ")} s.")
+    if args.is_empty() { return }
+    let all = beat_lengths(d, f)
+    for x in all { d.put("scenes/${x.0}/duration", std.json.Value.from_f64(x.1)) }
+    if all.is_empty() { tell("The scenes change on the beat already."); return }
+    save_doc(dir, d)?
+    for x in all { tell("${x.0} is now ${fixed(x.1, 2)} s long.") }
+}
+/// The same in the window, as one step to undo.
+pub fn App.cut_on_beat(mut a: App) {
+    let all = beat_lengths(a.doc, a.film)
+    if all.is_empty() { a.say(if a.film.beats.len() < 2 { "No beat was found in this music." } else { "The scenes change on the beat already." }); return }
+    let new: Vec<(str, std.json.Value)> = []
+    for x in all { new.push(("scenes/${x.0}/duration", std.json.Value.from_f64(x.1))) }
+    a.doc.set_all(new, "", a.now)
+    a.say("${all.len()} scene${if all.len() == 1 { "" } else { "s" }} now change${if all.len() == 1 { "s" } else { "" }} on the beat.")
+}
+
+// ---------- which pictures are good
+
+/// `pictures [FILE …]`: what the project's pictures and videos show, the best looking first. `--ready` only makes what the
+/// film needs, which is how the window asks for it.
+fn pictures_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    if args.contains("--ready") { let _ = make_film(res, dir, load_doc(dir)?); return }
+    let names = args.clone()
+    if names.is_empty() { for x in (try { std.sys.Fs.list("$dir/assets")? } catch { _ => [] }) { names.push("assets/${x.name}") } }
+    let all: Vec<(f64, str)> = []
+    for n in names {
+        let kind = file_kind(n)
+        if (kind != "image" && kind != "video") || fk_ext(n) == "svg" { continue }
+        let Some(path) = inside(dir, n) else { continue }
+        let Some(st) = fk_stat(path) else { fail Trouble { why: "There is no file called $n in this video.", code: "no_file" } }
+        let at = see_file(dir, n, st.0, st.1, ".json")
+        let text = home_read(at)
+        if text.is_empty() { text = see_ask(res, dir, ["look", path], at) }
+        let g = try { std.json.decode<Glance>(text)? } catch { _ => Glance { bad: true } }
+        if g.bad || g.path.is_empty() { all.push((-2.0, "$n: could not be looked at")); continue }
+        let who = if g.faces.is_empty() { "no faces" } else if g.faces.len() == 1 { "1 face" } else { "${g.faces.len()} faces" }
+        all.push((g.score, "$n: looks ${if g.score > 0.4 { "very good" } else if g.score > 0.0 { "good" } else if g.score > -0.4 { "plain" } else { "poor" }} (${if g.score < 0.0 { "-" } else { "" }}${fixed(std.f64.abs(g.score), 2)}), $who${if g.paper { ", a document or a screenshot" } else { "" }}"))
+    }
+    if all.is_empty() { tell("There are no pictures or videos in assets."); return }
+    while !all.is_empty() {
+        let top = 0u64
+        for i in 1..all.len() { if all[i].0 > all[top].0 { top = i } }
+        tell(all[top].1)
+        let _ = try { let _ = all.remove(top)?; true } catch { _ => break }
+    }
+}
+/// What is new in the film is looked at beside the work, and what has to be cut out is cut out.
+fn tick_eyes(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.dir.is_empty() || a.film.dir != a.dir || (a.film.unseen.is_empty() && a.film.uncut.is_empty()) { return }
+    let todo = "${a.dir}|${std.text.join(a.film.unseen, "|")}"
+    for x in a.film.uncut { todo.push("|${x.0}:${x.1}") }
+    if a.jobs.eyed == todo || a.busy("eyes") || a.busy("cut") { return }
+    a.jobs.eyed = todo
+    if a.film.uncut.is_empty() { a.start_job("eyes", "Looking at the pictures", ["pictures", "--ready"]) } else { a.start_job("cut", "Cutting out ${if a.film.uncut[0].1 == "person" { "the person" } else { "what is in front" }}", ["pictures", "--ready"]) }
+}
+
+test "beats go on when the music begins again" {
+    assert beats_on([0.5, 1.5], 2.0, 0.0, 4.0) == [0.5f64, 1.5, 2.5, 3.5].to_vec()
+    assert beats_on([0.5, 1.5], 2.0, 1.0, 3.0) == [0.5f64, 1.5, 2.5].to_vec()
+    assert beats_on([0.5], 0.0, 0.0, 3.0).is_empty()
+}
+test "scenes change on the beat, and never cut the voice" {
+    let d = Doc { root: read_json("{\"transition\":\"cut\",\"scenes\":[{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"c\"}]}") }
+    let s = FilmState { dur: 6.0, spans: [Span { id: "a", start: 0.0, end: 1.9 }, Span { id: "b", start: 1.9, end: 3.0, min: 1.3 }, Span { id: "c", start: 3.0, end: 6.0 }], beats: [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0], bars: [0.0, 2.0, 4.0] }
+    let got = beat_lengths(d, s)
+    assert got.len() == 2 && got[0].0 == "a" && got[0].1 == 2.0 && got[1].0 == "b" && got[1].1 == 1.5
+}

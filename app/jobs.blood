@@ -23,6 +23,8 @@ pub struct Jobs { all: Vec<Job> = [], opened: bool = false, picked: u64 = 0, las
     found: Vec<Issue> = []
     /// What the scenes say, as it was when the voice program was last thought of, and for which project.
     said: str = "", said_in: str = "", said_rev: u64 = 0
+    /// The files that were last given to `see`, so a failure is not tried again and again.
+    eyed: str = ""
     /// The project's layouts: when they were last looked at, and the files as they were seen and as they were dealt with.
     lay_at: u64 = 0, lay_seen: str = "", lay_done: str = ""
     /// An export of the open video that did not get to its end, and the folder that was looked at for it.
@@ -43,7 +45,7 @@ const WATCH: str = "app=$$1; log=$$2; shift 2; \"$$@\" & job=$$!; exec 2>/dev/nu
 /// Starts `studio DIR args…` in the background. A running job of the same kind is left alone.
 pub fn App.start_job(mut a: App, kind: str, title: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     if a.busy(kind) { if kind == "export" || kind.starts_with("voice") || kind == "music" || kind == "sound" || kind == "import" { a.say("$title is already running. Press it at the foot of the window to see it.") }; return }
-    let quiet = kind == "wake" || kind == "probe" || kind == "review" || kind == "look" || kind == "newer"
+    let quiet = kind == "wake" || kind == "probe" || kind == "review" || kind == "look" || kind == "newer" || kind == "eyes"
     let me = try { std.sys.Process.self_path()? } catch { _ => { a.warn("$title could not start: the app cannot find itself."); return } }
     let (path, id) = try { next_log(a.dir, quiet)? } catch { _ => { a.warn("$title could not start: its log cannot be written."); return } }
     // The command reads the project from disk, so what is on screen is saved first.
@@ -104,6 +106,7 @@ fn tick_voice(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sy
 pub fn tick_jobs(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     tick_layouts(mut a)
     tick_voice(mut a)
+    tick_eyes(mut a)
     if !a.jobs.past_read { a.jobs.past_read = true; a.jobs.past = try { std.json.decode<Vec<JobTime>>(std.sys.Fs.read_text(past_file())?)? } catch { _ => [] } }
     // A project just opened may hold what an export left when the app or the Mac went down.
     if a.jobs.left_in != a.dir { a.jobs.left_in = a.dir.clone(); a.jobs.left = unfinished(a.dir); a.dirty = true }
@@ -631,6 +634,8 @@ const HELP: str = "Commands, all run in this folder:
                                       cut words out or put them back, cut um and uh, words said twice, shorten pauses
   ./studio music MOOD | \"WORDS\" [--takes N]   compose music as long as the video, three takes by default
   ./studio music --take N             use another take
+  ./studio beats [--cut]              the beat of the music; --cut lets the scenes change on it
+  ./studio pictures [FILE ...]        which pictures and videos look best, and how many faces they show
   ./studio sound NAME | \"WORDS\" [--seconds N] [--takes N] [--scene SCENE --at SECONDS]
                                       make a sound effect, and put it in a scene
   ./studio stills [SECONDS ...] [--format 16:9] [--with SCENE]
@@ -702,6 +707,8 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "look" => look_command(res, dir, args)?
             "taste" => taste_command(args)?
             "plan" => plan_command(res, dir)?
+            "beats" => beats_command(res, dir, args)?
+            "pictures" => pictures_command(res, dir, args)?
             "hook" => code = hook_command(res, dir, args)
             "stills" => { fresh_layouts(res, dir)?; stills_command(res, dir, args)? }
             "export" => { fresh_layouts(res, dir)?; export_command(res, dir, args)? }

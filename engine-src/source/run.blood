@@ -22,6 +22,18 @@ fn emoji_picture(text: str) -> Option<str> needs { EmojiHost } {
         .Some(name.to_str() ?? "")
     }
 }
+/// Hands the film's colour tables to the graphics chip, once for as long as they are the same.
+fn colour_tables(all: Vec<Table>) needs { std.sys.Fs, bloodshot.Host } fails { bloodshot.Error } {
+    let words: Vec<f32> = []
+    for x in all {
+        let text = try { std.sys.Fs.read_text(x.path)? } catch { _ => fail bad("cannot read the colour look ${x.name}") }
+        let (side, lo, hi, rows) = try { bloodshot.color.CubeLut.parse_3d(text, 65)? } catch { _ => fail bad("the colour look ${x.name} is not a 3D .cube file") }
+        words.reserve(7 + 4 * rows.len())
+        for v in [side.to_f32(), lo.r, lo.g, lo.b, hi.r, hi.g, hi.b] { words.push(v) }
+        for c in rows { words.push(c.r); words.push(c.g); words.push(c.b); words.push(1.0) }
+    }
+    if bloodshot.Host.canvas_luts(words.view_of()) == 0 { fail bad("the colour looks could not be used") }
+}
 /// `type` is the lettering of the film as it was, so that an edit shapes only the new words. It is taken when this succeeds.
 /// `short` is the short side of the picture in pixels: 1080 for a normal video, 2160 for 4K, less for a quick look.
 fn open(path: str, short: u32, own: fn(Film, SceneFile, Now, mut Pen) -> bool, mut kept: Vec<bloodshot.KeptVideo>, mut type: Type) -> bloodshot.Scene<Reel>
@@ -42,8 +54,12 @@ fn open(path: str, short: u32, own: fn(Film, SceneFile, Now, mut Pen) -> bool, m
     let set = "${file.fonts.display}|${file.fonts.body}|${file.fonts.bold}|$track"
     for x in file.fonts.more { set.push("|$x") }
     // Every word ever typed stays shaped until there are many; then only those of the film are shaped again.
-    if type.fonts != set || type.lines.len() > 3000 { type = Type { fonts: move set, ..Type.none() } }
+    if type.fonts != set || type.lines.len() > 3000 { type = Type { luts: type.luts.clone(), fonts: move set, ..Type.none() } }
     type.emoji = Map.new<str, u32>()
+    if file.luts.len() > 4 { fail bad("a film can use at most 4 colour looks; this one has ${file.luts.len()}") }
+    let looks = ""
+    for x in file.luts { looks.push("|${x.path}") }
+    if looks != type.luts { colour_tables(file.luts)?; type.luts = looks }
     type.shape_all(faces.view_of(), "0123456789,. ", track)
     let slots: Vec<u32> = []
     let plates: Vec<bloodshot.VideoPlate> = []

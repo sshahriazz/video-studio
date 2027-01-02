@@ -192,7 +192,7 @@ fn view_arrive(a: App, mut v: ui.View<Msg>) {
             if !a.doc.text(a.of_scene("say")).is_empty() { text_row(a, mut v, a.of_key("arriveOn"), "When the voice says this word") }
         }
         let stays = a.doc.text(a.of_key("stay"))
-        side_pick(a, mut v, a.of_key("stay"), "While it is there", stays, [SideChoice { value: "", name: "Stands still" }, SideChoice { value: "float", name: "Floats" }, SideChoice { value: "pulse", name: "Pulses" }, SideChoice { value: "beat", name: "Beats" }, SideChoice { value: "wave", name: "Waves", note: if words { "Letter by letter" } else { "" } }, SideChoice { value: "swing", name: "Swings" }, SideChoice { value: "wiggle", name: "Wiggles" }, SideChoice { value: "spin", name: "Keeps turning" }, SideChoice { value: "blink", name: "Blinks" }])
+        side_pick(a, mut v, a.of_key("stay"), "While it is there", stays, [SideChoice { value: "", name: "Stands still" }, SideChoice { value: "float", name: "Floats" }, SideChoice { value: "pulse", name: "Pulses" }, SideChoice { value: "beat", name: "Beats", note: "With the music" }, SideChoice { value: "wave", name: "Waves", note: if words { "Letter by letter" } else { "" } }, SideChoice { value: "swing", name: "Swings" }, SideChoice { value: "wiggle", name: "Wiggles" }, SideChoice { value: "spin", name: "Keeps turning" }, SideChoice { value: "blink", name: "Blinks" }])
         if !stays.is_empty() { num_row(a, mut v, a.of_key("stayMuch"), "How strongly", 0.1, 4.0, 0.1, 1.0, "×"); num_row(a, mut v, a.of_key("stayLen"), "One round takes", 0.2, 12.0, 0.1, 2.4, " s") }
         let goes = ways_in(false)
         goes[0].name = "Stays to the end"

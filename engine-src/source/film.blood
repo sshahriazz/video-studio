@@ -17,7 +17,13 @@ namespace bloodshot.studio
     /// Green screen: how much of the screen colour to take out. 0 is off.
     pub key: f64 = 0.0, pub key_edge: f64 = 0.2, pub hidden: bool = false
 }
-@derive(std.Json) pub struct Style { pub k: str, pub font: str = "", pub color: str = "", pub fill: str = "", pub screen: str = "", pub blend: str = "", pub fx: Fx = Fx {}, pub rich: Option<Rich> = .None }
+@derive(std.Json) pub struct Style { pub k: str, pub font: str = "", pub color: str = "", pub fill: str = "", pub screen: str = "", pub blend: str = "", pub fx: Fx = Fx {}, pub rich: Option<Rich> = .None
+    /// `person` or `thing`: a picture shows only that, and words go behind it.
+    pub cut: str = "", pub behind: str = ""
+    /// A colour table of the film, `none`, or nothing for the film's own; and how much of it.
+    pub lut: str = "", pub lut_much: f64 = 1.0
+    /// Whether a picture keeps the faces in it in view.
+    pub follow: bool = true }
 /// An element that moves, grows, turns or fades over time. `at` counts from the start of the scene. The rest comes on top
 /// of the element's usual place and look, and the points are in order.
 @derive(std.Json, Copy) pub struct Point { pub at: f64, pub x: f64 = 0.0, pub y: f64 = 0.0, pub s: f64 = 1.0, pub turn: f64 = 0.0, pub opacity: f64 = 1.0, pub even: bool = false, pub rest: bool = false }
@@ -48,7 +54,11 @@ namespace bloodshot.studio
 @derive(std.Json) pub struct Fonts { pub display: str, pub body: str, pub bold: str
     /// Fonts the person gave to single texts, by path. At most 200.
     pub more: Vec<str> = [] }
-@derive(std.Json) pub struct FileInfo { pub name: str, pub path: str, pub video: bool, pub w: f64, pub h: f64, pub dur: f64 = 0.0 }
+@derive(std.Json) pub struct FileInfo { pub name: str, pub path: str, pub video: bool, pub w: f64, pub h: f64, pub dur: f64 = 0.0
+    /// What to keep in view: a second, and how far across and down, again and again.
+    pub focus: Vec<f64> = [] }
+/// A colour table: an Adobe .cube file.
+@derive(std.Json) pub struct Table { pub name: str, pub path: str }
 @derive(std.Json) pub struct FilmFile {
     pub title: str, pub width: u32, pub height: u32, pub fps: u32, pub dur: f64
     pub brand: Brand, pub fonts: Fonts, pub captions: bool = true, pub caption_place: Vec<Place> = [], pub caption_style: Vec<Style> = []
@@ -57,6 +67,10 @@ namespace bloodshot.studio
     pub files: Vec<FileInfo> = [], pub scenes: Vec<SceneFile> = [], pub sound: Vec<Sound> = []
     /// The last frame runs into the first one, for a video that plays round and round.
     pub loops: bool = false
+    /// At most four, and the one that colours every picture.
+    pub luts: Vec<Table> = [], pub lut: str = "", pub lut_much: f64 = 1.0
+    /// The beats of the music, for what moves with them.
+    pub beats: Vec<f64> = []
     /// How loud the finished sound is, in LUFS.
     pub loudness: f64 = -14.0
 }
@@ -72,7 +86,7 @@ const SHAPED_PT: f32 = 48.0
 
 /// `emoji` holds the picture slot of every emoji: they have colours, not outlines, so they are drawn as pictures.
 /// `fonts` names the font files and the spacing the words were shaped with: while they stay the same, so do the words.
-pub struct Type { fonts: str = "", at: Map<str, u64>, lines: Vec<Shaped>, emoji: Map<str, u32> }
+pub struct Type { luts: str = "", fonts: str = "", at: Map<str, u64>, lines: Vec<Shaped>, emoji: Map<str, u32> }
 /// A shaped word. Letters read from the right start at their right end, so the width is measured over all of them, and
 /// `shift` moves the word back to its middle.
 struct Shaped { line: bloodshot.DisplayLine, wide: f32, shift: f32 }
@@ -195,6 +209,22 @@ pub fn Film.safe(f: Film) -> ui.Rect {
     ui.Rect.new(f.w * x, f.h * top, f.w * (1.0 - 2.0 * x), f.h * (1.0 - top - low))
 }
 pub fn Film.frame(f: Film) -> ui.Rect { ui.Rect.new(0.0, 0.0, f.w, f.h) }
+/// The point of a picture to keep in view at a second of it.
+fn FileInfo.look(x: FileInfo, t: f64) -> Option<(f32, f32)> {
+    let n = x.focus.len() / 3
+    if n == 0 { return .None }
+    let i = 0u64
+    while i + 1 < n && x.focus[(i + 1) * 3] <= t { i += 1 }
+    let (a, b) = (i * 3, std.num.min<u64>(i + 1, n - 1) * 3)
+    let gap = x.focus[b] - x.focus[a]
+    let k = if gap > 0.0001 { std.num.clamp<f64>((t - x.focus[a]) / gap, 0.0, 1.0) } else { 0.0 }
+    .Some(((x.focus[a + 1] + (x.focus[b + 1] - x.focus[a + 1]) * k).to_f32(), (x.focus[a + 2] + (x.focus[b + 2] - x.focus[a + 2]) * k).to_f32()))
+}
+test "a picture follows what is in it" {
+    let x = FileInfo { name: "a", path: "a", video: true, w: 100.0, h: 100.0, dur: 4.0, focus: [0.0, 0.2, 0.5, 2.0, 0.6, 0.3] }
+    for q in [(0.0f64, 0.2f32), (1.0, 0.4), (9.0, 0.6)] { assert std.f32.abs((if x.look(q.0) is .Some(p) { p.0 } else { -1.0 }) - q.1) < 0.001 }
+    assert FileInfo { name: "a", path: "a", video: false, w: 1.0, h: 1.0 }.look(0.0) is .None
+}
 fn Film.info(f: Film, name: str) -> Option<u64> { for i in 0..f.file.files.len() { if f.file.files[i].name == name { return .Some(i) } }; .None }
 
 /// Copy for one name in the scene's `text`, or nothing.
