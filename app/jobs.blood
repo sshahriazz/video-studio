@@ -109,6 +109,8 @@ pub fn tick_jobs(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
     if a.jobs.left_in != a.dir { a.jobs.left_in = a.dir.clone(); a.jobs.left = unfinished(a.dir); a.dirty = true }
     if a.now < a.jobs.polled + 200000000 { return }
     a.jobs.polled = a.now
+    let plan = !a.dir.is_empty() && is_plan(a.dir)
+    if plan != a.side.planned { a.side.planned = plan; a.dirty = true }
     let ended: Vec<u64> = []
     for i in 0..a.jobs.all.len() {
         if a.jobs.all[i].state != "running" { continue }
@@ -646,6 +648,8 @@ const HELP: str = "Commands, all run in this folder:
   ./studio template new ID NAME [\"Fact=words\" ...]           make another video from it
   ./studio template save NAME [--ask \"words=Fact\" ...]       keep this video as a template
   ./studio template [rename|copy|remove|export|import|preview] ...
+  ./studio plan                       show the scenes as a plan that waits for a yes
+  ./studio taste [add TEXT|remove N]  what the person likes, kept for all videos
   ./studio clip NAME                  build a 3D shot from clips/NAME.blood
   ./studio clip-check NAME FRAMES     look at frames of a 3D shot
   ./studio catalog [WORDS]            find things for 3D shots
@@ -696,6 +700,9 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "set" => set_command(res, dir, args)?
             "template" => template_command(res, dir, args)?
             "look" => look_command(res, dir, args)?
+            "taste" => taste_command(args)?
+            "plan" => plan_command(res, dir)?
+            "hook" => code = hook_command(res, dir, args)
             "stills" => { fresh_layouts(res, dir)?; stills_command(res, dir, args)? }
             "export" => { fresh_layouts(res, dir)?; export_command(res, dir, args)? }
             "import" => code = import_command(res, dir, args)

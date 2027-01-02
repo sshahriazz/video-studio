@@ -207,7 +207,7 @@ fn shell_in(a: App, dir: str, metrics: ui.terminal.CellMetrics) -> ui.terminal.L
     ui.terminal.LocalSession.spawn("/bin/zsh", ["-l"], dir, metrics.grid_for(r.w, r.h))?
 }
 /// Moves the terminal to the open project's folder and opens Claude Code there.
-fn Term.follow(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Env, pty.PtySys, std.os.Libc } {
+fn Term.follow(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, pty.PtySys, std.os.Libc } {
     if a.dir.is_empty() || t.dir == a.dir { return }
     t.dir = a.dir.clone()
     let next = try { shell_in(a, a.dir, t.metrics)? } catch { _ => { a.warn("The terminal could not start in this video's folder."); return } }
@@ -218,7 +218,7 @@ fn Term.follow(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Env, pty.
     a.pane = ui.terminal.PaneState.new(grid.rows, grid.cols, .Dark)
     a.pane.set_metrics(t.metrics, 12.5)
     a.asks = Asks { begun: a.now }
-    t.type_in("${claude_line("")}\r")
+    t.type_in("${claude_line(if talk_goes_on(a.dir) { "--continue" } else { "" })}\r")
 }
 fn Term.type_in(mut t: Term, text: str) needs { std.os.Libc, pty.PtySys } { t.write(std.bytes.of_str(text)) }
 fn Term.write(mut t: Term, bytes: Vec<u8>) needs { std.os.Libc, pty.PtySys } { let _ = try { t.shell.send(bytes.view_of())?; true } catch { _ => false } }

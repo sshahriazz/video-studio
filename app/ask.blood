@@ -77,7 +77,7 @@ fn Term.ask(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Fs, std.sys.
         if !(try { std.sys.Fs.write_atomic("${t.dir}/$ASK_FILE", std.bytes.of_str(next).view_of())?; true } catch { _ => false }) { a.warn("The request could not be given to Claude. Check that the disk has room."); ask_sent(mut a); return }
     }
     // The shell hands the text over as it is: what a command gives inside quotes is not read as a command again.
-    t.type_in("\u{15}cd ${ask_quoted(t.dir)} && ${claude_line(if open { "" } else { "\"$$(cat $ASK_FILE)\"" })}\r")
+    t.type_in("\u{15}cd ${ask_quoted(t.dir)} && ${claude_line("${if talk_goes_on(t.dir) { "--continue " } else { "" }}${if open { "" } else { "\"$$(cat $ASK_FILE)\"" }}".trim())}\r")
     ask_sent(mut a)
 }
 /// Starts Claude Code, or says what to do when it is not there.

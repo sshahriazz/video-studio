@@ -1,10 +1,19 @@
 {
   "permissions": {
     "allow": [
-      "Bash(./studio:*)"
+      "Bash(./studio:*)",
+      "Edit(/project.json)",
+      "Edit(/scenes.blood)",
+      "Edit(/clips/**)"
     ]
   },
   "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/studio hook start", "timeout": 20 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/studio hook turn", "timeout": 10 }] }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
@@ -15,6 +24,9 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/studio hook stop >&2", "timeout": 120 }] }
     ]
   }
 }

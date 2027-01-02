@@ -51,6 +51,10 @@ pub struct Side {
     point: u64 = 0, point_of: str = ""
     /// The brands kept for every video, and the name being written for a new one.
     brands: Vec<SavedBrand> = [], brand_name: str = ""
+    /// What the person likes in all videos, and the note that is being written.
+    tastes: Vec<str> = [], taste: str = ""
+    /// The scenes are a plan that waits for a yes.
+    planned: bool = false
 }
 
 // ---------- small helpers
@@ -514,6 +518,14 @@ fn side_brief(a: App, mut v: ui.View<Msg>) {
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
         push_button(a.look, mut v, "add", "Add files", .Secondary, act("side.add", ""))
     }
+    side_flag(a, mut v, "plan", "Show me the plan first", true)
+    if a.doc.count("scenes") > 0 {
+        v.row("second", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            small(a.look, mut v, "t", "Want a second opinion?")
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(a.look, mut v, "b", "Review the video", .Secondary, act("side.second", ""))
+        }
+    }
     v.row("talk", ui.Box { gap: 8.0, align: .Center }) { mut v =>
         if a.busy("words") { ui.kit.spinner(mut v, "s", 12.0, a.look.accent); small(a.look, mut v, "t", if a.job("words") is .Some(j) { j.line } else { "" }) }
         else { small(a.look, mut v, "t", "Filmed someone talking?"); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); push_button(a.look, mut v, "b", "Add a recording", .Secondary, act("mic.talk", "")) }
@@ -890,6 +902,7 @@ fn side_brand(a: App, mut v: ui.View<Msg>) {
         side_files(a, mut v, "picture", logo, "side.logo")
     }
     view_brands(a, mut v)
+    view_tastes(a, mut v)
 }
 
 // ---------- fonts from their files
@@ -989,7 +1002,7 @@ fn App.side_used(a: App) -> Vec<u32> {
 fn side_look_for(mut a: App) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let fresh = a.side.seen_dir != a.dir
     if fresh { side_forget(mut a) }
-    if fresh || a.tab == 3 { a.side.brands = saved_brands() }
+    if fresh || a.tab == 3 { a.side.brands = saved_brands(); a.side.tastes = tastes() }
     if fresh || a.side.looks.is_empty() { a.side.looks = ready_looks(a.res) }
     a.side.seen_dir = a.dir.clone()
     a.side.seen_at = a.now
@@ -1192,10 +1205,15 @@ pub fn do_side(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
         "write" => {
             let brief = a.doc.text("brief").trim()
             if brief.is_empty() { a.warn("Write a few words about the video first."); return true }
-            a.side.ask = "Make this video from the brief in project.json. Read AGENTS.md first, use the files in assets/, then write the scenes and check the result.\n\nBrief: $brief"
+            let how = if a.doc.flag("plan", true) { "Begin with the plan, as AGENTS.md describes it, and wait for my yes before you go on." } else { "No plan first: make the whole video." }
+            a.side.ask = "Make this video from the brief in project.json. $how\n\nBrief: $brief"
             a.say("Sent to Claude Code. Watch it work on the right.")
             true
         }
+        "build" => { plan_done(a.dir); a.side.planned = false; a.side.ask = "The plan is good. Build the video."; a.say("Sent to Claude Code. Watch it work on the right."); true }
+        "second" => { a.side.ask = "Ask the reviewer agent to look at this video with fresh eyes. Tell me its scores and the three changes that would help most. Change nothing before I say which."; a.say("Sent to Claude Code. The scores come in the terminal on the right."); true }
+        "likes" => { let why = add_taste(a.side.taste); if why.is_empty() { a.side.taste = "" } else { a.warn(why) }; a.side.tastes = tastes(); true }
+        "dislikes" => { let _ = drop_taste(std.num.parse_u64(arg) ?? 0); a.side.tastes = tastes(); true }
         "add" => { if arg == "media" { side_add(mut a, a.of_scene("media"), "picture video") } else if arg == "logo" { side_add(mut a, "brand/logo", "picture") } else if arg.contains("#") { side_add(mut a, arg, "picture video") } else { side_add(mut a, "", "") }; true }
         "font" => {
             let (got, bad) = import_all(a.res, a.dir, if arg.is_empty() { side_ask_files(["ttf", "otf"], "Add font") } else { [arg.clone()] }, false)

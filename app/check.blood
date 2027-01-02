@@ -246,6 +246,57 @@ fn picture_issues(res: str, dir: str, d: Doc, f: FilmState) -> Vec<Issue> needs 
     if bad2 is .Some(e) { fail e }
     out
 }
+/// A viewer begins to look away when nothing has moved for this long.
+const STANDS: f64 = 3.0
+/// How light a small picture is in each field of a grid of 24 by 24.
+fn light_grid(p: [u8], w: u64, h: u64) -> Vec<f64> {
+    let sum: Vec<f64> = []
+    let n: Vec<f64> = []
+    for i in 0..576 { let _ = i; sum.push(0.0); n.push(0.0) }
+    for y in 0..h { for x in 0..w {
+        let i = (y * w + x) * 4
+        let k = (y * 24 / h) * 24 + x * 24 / w
+        sum[k] += (p[i].to_f64() * 0.11 + p[i + 1].to_f64() * 0.59 + p[i + 2].to_f64() * 0.3) / 255.0
+        n[k] += 1.0
+    } }
+    for i in 0..576 { sum[i] = sum[i] / std.num.max<f64>(n[i], 1.0) }
+    sum
+}
+fn grids_apart(a: Vec<f64>, b: Vec<f64>) -> f64 { let most: f64 = 0.0; for i in 0..a.len() { most = std.num.max<f64>(most, std.f64.abs(a[i] - b[i])) }; most }
+/// Looks at the whole video in small, twice a second, for stretches where nothing moves and for an opening that shows nothing.
+fn movement_issues(res: str, dir: str, f: FilmState) -> Vec<Issue> needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let out: Vec<Issue> = []
+    if f.dur < 1.0 { return out }
+    let live = open_live(job_engine(res, dir), f.path, 180u32)?
+    let step = std.num.max<f64>(0.5, f.dur / 160.0)
+    let (w, h): (u64, u64) = (0, 0)
+    let (t, from, was): (f64, f64, Vec<f64>) = (0.3, 0.3, [])
+    let still: Vec<(f64, f64)> = []
+    let bad: Option<Trouble> = try {
+        while t < f.dur - 0.05 {
+            let (r, at) = live.ask("frame", t)?
+            if r.w > 0 { w = r.w; h = r.h }
+            if w == 0 || h == 0 || r.bytes != w * h * 4 { break }
+            let now = light_grid(live.got.view_range(at, at + r.bytes), w, h)
+            if was.is_empty() {
+                let (low, high): (f64, f64) = (1.0, 0.0)
+                for x in now { low = std.num.min<f64>(low, x); high = std.num.max<f64>(high, x) }
+                if high - low < 0.02 { out.push(Issue { code: "empty_start", level: "advice", scene: f.spans[0].id.clone(), at: 0.0, message: "${f.spans[0].id}: the video opens on an empty picture.", fix: "Let the first words or the picture be there from the first moment. That is when people decide to stay." }) }
+            } else if grids_apart(was, now) > 0.006 { if t - step - from >= STANDS { still.push((from, t - step)) }; from = t }
+            was = now
+            t += step
+        }
+        if t - step - from >= STANDS { still.push((from, t - step)) }
+        .None
+    } catch { e => .Some(e) }
+    live.done()
+    if bad is .Some(e) { fail e }
+    for x in still {
+        let scene = scene_at(f, (x.0 + x.1) / 2.0)
+        out.push(Issue { code: "stands_still", level: "advice", scene, at: x.0, message: "$scene: nothing moves from ${fixed(x.0, 1)} to ${fixed(x.1, 1)} s.", fix: "Keep something alive: a slow `move` on the picture, a small `stay` on one thing, or a shorter scene." })
+    }
+    out
+}
 /// Longer than this without any sound feels like a fault.
 const QUIET: f64 = 2.5
 /// Stretches without voice, music, effects or the sound of a video. `heard` is from and to, in film seconds.
@@ -301,6 +352,7 @@ pub fn all_issues(res: str, dir: str, d: Doc) -> (Vec<Issue>, FilmState) needs {
     // A file that is gone is in the list above.
     for x in p.notes { if !x.contains(" was not found.") && !x.contains(" is not in this project.") { bad.push(Issue { code: "sound", level: "problem", message: x.clone(), fix: "" }) } }
     for x in picture_issues(res, dir, d, f)? { bad.push(x.clone()) }
+    for x in movement_issues(res, dir, f)? { bad.push(x.clone()) }
     for x in silence_issues(heard_in(p, f), f.spans, f.dur) { bad.push(x.clone()) }
     let used = song_used(d.text("music/file"))
     if used > 0 { for s in songs_of(dir) { if s.n == used {

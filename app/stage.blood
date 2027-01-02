@@ -431,13 +431,25 @@ fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
     let text = if !a.film.error.is_empty() { "This is the last picture that worked. ${a.film.error}" }
         else if a.film.missing.len() == 1 { a.film.missing[0].clone() }
         else if a.film.missing.len() > 1 { "${a.film.missing.len()} things need attention. ${a.film.missing[0]}" } else { "" }
-    if text.is_empty() { return }
+    if text.is_empty() { if a.side.planned { sg_plan(a, mut v) }; return }
     v.col("note_at", ui.Box { w: .Fill, pad: ui.Insets.all(8.0) }) { mut v =>
         let st = v.style(ui.Style { bg: .Some(k.tint), border: .Some(k.bad), border_w: 1.0, radius: 8.0 })
         v.row("note", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 6.0), style: st }) { mut v =>
             let m = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
             v.text_box("t", text, .Fill, .Hug, m)
             push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", ""))
+        }
+    }
+}
+/// The scenes are only a plan so far, and someone has to say yes.
+fn sg_plan(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    v.col("plan_at", ui.Box { w: .Fill, pad: ui.Insets.all(8.0) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(k.chrome), border: .Some(k.line), border_w: 1.0, radius: 8.0 })
+        v.row("plan", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 6.0), style: st }) { mut v =>
+            let m = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            v.text_box("t", "This is the plan, without voice and music. Tell Claude what to change, or let it build the video.", .Fill, .Hug, m)
+            push_button(a.look, mut v, "go", "Build it", .Primary, act("side.build", ""))
         }
     }
 }
@@ -619,7 +631,7 @@ fn stage_follow(mut a: App) {
 }
 /// Takes a message that cannot wait for the main loop: letters typed faster than it turns would be lost. `what` is the
 /// whole name. False when it is any other message.
-pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what == "side.brandname" { a.side.brand_name = arg.clone(); return true }; if what == "look.name" { a.side.look_name = arg.clone(); return true }; if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
+pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what == "side.taste" { a.side.taste = arg.clone(); return true }; if what == "side.brandname" { a.side.brand_name = arg.clone(); return true }; if what == "look.name" { a.side.look_name = arg.clone(); return true }; if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
 /// Carries out `stage.*` actions. `what` comes without the prefix. False when there is no such action.
 pub fn do_stage(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let n = sg_nums(arg)

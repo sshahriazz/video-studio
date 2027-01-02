@@ -58,7 +58,8 @@ fn as_json() -> bool needs { std.sys.Env } { let all = std.os.args(); all.len() 
 fn tell_json(text: str) needs { std.sys.Stdio, std.sys.Env } { tell_raw(if in_job() { "%%data $text" } else { text }) }
 fn tell_raw(text: str) needs { std.sys.Stdio } { let _ = try { std.sys.Stdio.write_out(std.bytes.of_str("$text\n").view_of())?; true } catch { _ => false } }
 /// The app reads progress from `%%` lines; someone at a terminal gets words.
-pub fn tell_part(part: f64, text: str) needs { std.sys.Stdio, std.sys.Env } { if in_job() { tell("%% ${fixed(part, 3)} $text") } else { tell("${fixed(part * 100.0, 0)}% $text") } }
+/// Claude reads every line, and it only needs the first and the last.
+pub fn tell_part(part: f64, text: str) needs { std.sys.Stdio, std.sys.Env } { if !in_job() && part > 0.0 && part < 1.0 && std.sys.Env.var("CLAUDECODE") is .Some(_) { return }; if in_job() { tell("%% ${fixed(part, 3)} $text") } else { tell("${fixed(part * 100.0, 0)}% $text") } }
 pub fn tell_file(path: str) needs { std.sys.Stdio, std.sys.Env } { if in_job() { tell("%%file $path") } }
 fn in_job() -> bool needs { std.sys.Env } { std.sys.Env.var("VIDEO_STUDIO_JOB") is .Some(_) }
 

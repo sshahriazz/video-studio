@@ -7,6 +7,18 @@ description: Direct, light, render and check real 3D shots and motion graphics f
 
 Bloodshot's own guide is in `.studio/bloodshot/SKILL.md`, with a page per craft in `.studio/bloodshot/references/`. Read `SKILL.md` first, then only the pages your shot needs.
 
+## The steps
+
+1. `./studio catalog "area light" --json` searches recipes and the API.
+2. Write `clips/<name>.blood` with `namespace bloodshot.<name>`. Names use lowercase letters, numbers and `_`. Match the project's size and shape, and wire choices the person may ask about as controls.
+3. `./studio clip-check <name> f0,f30,f60` builds it and saves stills in `.studio/clip-<name>/`, with `sheet.png` showing them side by side. Look at that, and fix it here, where it is quick.
+4. `./studio clip <name> --draft` makes a quick version for the preview. `./studio clip <name>` makes the final one. Both write `assets/<name>.mp4`; use it as a scene's `media`. Render the final version before you say the video is ready.
+5. `./studio clip <name> --draft --set gloss=0.8` changes a control without rewriting the scene.
+
+The person can also open a clip in the app's 3D editor, click objects and lights, and change them by hand. For that to work well, give each separate thing its own draw and its own colour.
+
+- `looks`: changes the person made by hand to a 3D clip, by clip name. Each entry is a thing in drawing order (`kind` and `was` say which one it is; `camera` is the whole picture) with its new `color`, `gloss`, `coat`, `metal`, `size`, `turn`, `move`, `power` or `exposure`. `./studio clip` and `clip-check` apply them on top of the script. Leave them as they are. If you change the same thing in the script, or add or remove objects, update or remove the entry so the two do not fight.
+
 ## Run its tools through the app
 
 The guide is written for its own repository. Here, use the app's command and the name of your clip:

@@ -101,6 +101,25 @@ fn view_brands(a: App, mut v: ui.View<Msg>) {
         }
     }
 }
+/// What Claude is told at the start of every conversation, in every video.
+fn view_tastes(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    side_section(a, mut v, "taste", "What Claude remembers", true) { mut v =>
+        small(a.look, mut v, "why", "For all your videos. Claude adds to it when you correct something that holds for the next one too.")
+        for i in 0..a.side.tastes.len() {
+            v.row_ix(i, ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                let st = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR) })
+                v.text_box("n", a.side.tastes[i].clone(), .Fill, .Hug, st)
+                side_small_button(a.look, mut v, "x", "Forget this", "trash", act("side.dislikes", "${i + 1}"))
+            }
+        }
+        v.row("new", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+            v.field("f", "Such as: short headlines, no emoji", a.side.taste, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("side.taste", s) })
+            push_button(a.look, mut v, "b", "Add", .Secondary, act("side.likes", ""))
+        }
+    }
+}
 /// Ground, text and accent, as they are in the video.
 fn brand_dots(k: Look, mut v: ui.View<Msg>, b: SavedBrand) {
     v.row("dots", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>

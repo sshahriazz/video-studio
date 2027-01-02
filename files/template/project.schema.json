@@ -326,6 +326,10 @@
     "$ref": "#/$defs/scene"
    }
   },
+  "plan": {
+   "type": "boolean",
+   "description": "The person wants to see the scenes as a plan, and say yes, before the video is made. True when it is not written"
+  },
   "loop": {
    "type": "boolean",
    "description": "The end runs into the start without a seam"

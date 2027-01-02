@@ -214,11 +214,12 @@ fn home_fill(root: str, res: str, to: str, name: str, from: str, format: str, fa
 /// Makes the project's folders and brings the files the app owns up to date: the guides for Claude and the `./studio` command.
 pub fn prepare_project(res: str, dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     try {
-        for d in ["assets", "assets/fonts", "voice", "clips", "exports", ".studio", ".claude/skills/bloodshot"] { std.sys.Fs.make_dir_all("$dir/$d")? }
-        for f in [("template/AGENTS.md", "AGENTS.md"), ("template/CLAUDE.md", "CLAUDE.md"), ("template/studio", "studio"), ("bloodshot-skill.md", ".claude/skills/bloodshot/SKILL.md"), ("template/project.schema.json", ".studio/project.schema.json")] { home_refresh("$dir/${f.1}", home_read("$res/${f.0}"))? }
+        for d in ["assets", "assets/fonts", "voice", "clips", "exports", ".studio", ".claude/skills/bloodshot", ".claude/agents"] { std.sys.Fs.make_dir_all("$dir/$d")? }
+        for f in [("template/AGENTS.md", "AGENTS.md"), ("template/CLAUDE.md", "CLAUDE.md"), ("template/studio", "studio"), ("template/.claude/settings.json", ".claude/settings.json"), ("template/reviewer.md", ".claude/agents/reviewer.md"), ("bloodshot-skill.md", ".claude/skills/bloodshot/SKILL.md"), ("template/project.schema.json", ".studio/project.schema.json")] { home_refresh("$dir/${f.1}", home_read("$res/${f.0}"))? }
         // `./studio` starts this very program, wherever it is now, with the files that come with it.
         home_refresh("$dir/.studio/app", "${std.sys.Process.self_path()?}\n$res\n")?
-        for f in [".claude/settings.json", "scenes.blood"] { if !home_there("$dir/$f") { let _ = std.sys.Fs.copy_file("$res/template/$f", "$dir/$f")? } }
+        for g in GUIDES { std.sys.Fs.make_dir_all("$dir/.claude/skills/$g")?; home_refresh("$dir/.claude/skills/$g/SKILL.md", home_read("$res/template/guides/$g.md"))? }
+        if !home_there("$dir/scenes.blood") { let _ = std.sys.Fs.copy_file("$res/template/scenes.blood", "$dir/scenes.blood")? }
         let fd = std.sys.Fs.open("$dir/studio", .Read)?
         let ok = try { std.sys.set_file_mode(fd, 493u32)?; true } catch { _ => false }
         std.sys.close_quiet(move fd)
@@ -794,6 +795,7 @@ fn home_ask(mut a: App, name: str, from: str) needs { std.sys.Fs, std.sys.Env } 
     a.doc = Doc { rev: a.doc.rev }
     a.doc.set_all([("new/name", json_text(name)), ("new/format", json_text(format)), ("new/from", json_text(from)), ("new/brand", json_text("")), ("new/where", json_text(""))], "", a.now)
     a.side.brands = saved_brands()
+    a.side.tastes = tastes()
     a.home.opened = true
     a.home.error = ""
     a.stage.focus = true

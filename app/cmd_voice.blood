@@ -126,6 +126,7 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
         if !all.contains(a) { fail Trouble { why: "There is no scene called $a. ${if all.is_empty() { "This video has no scenes yet" } else { "Scenes: ${std.text.join(all, ", ")}" }}.", code: "no_such_scene", scene: a.clone() } }
         ids.push(a.clone())
     }
+    plan_done(dir)
     let todo: Vec<str> = []
     for id in all {
         let state = voice_state(dir, d, id)

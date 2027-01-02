@@ -111,10 +111,13 @@ fn film_of(res: str, dir: str, d: Doc) -> FilmState needs { ui.WindowHost, std.s
 fn scene_at(f: FilmState, t: f64) -> str { for s in f.spans { if t < s.end { return s.id.clone() } }; if f.spans.is_empty() { "" } else { f.spans[f.spans.len() - 1].id.clone() } }
 
 /// `stills [SECONDS …] [--format 16:9] [--with SCENE]`: one picture per scene or per time, side by side in `.studio/sheet.jpg`.
+/// `stills --motion [SCENE …]`: a row of moments for each scene, from its first picture to its last, in `.studio/motion-1.jpg` and so on.
 pub fn stills_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let d = load_doc(dir)?
+    let whole = d.root.clone()
     let args = told_cut(args, mut d)?
     let f = film_of(res, dir, d)?
+    if args.contains("--motion") { motion_stills(res, dir, whole, d, f, args)?; return }
     let at: Vec<f64> = []
     for a in args { for x in a.split(",") { if !x.trim().is_empty() {
         let Some(t) = (try { .Some(std.num.parse_f64(x.trim())?) } catch { _ => .None }) else { fail Trouble { why: "$x is not a time in seconds." } }
@@ -124,9 +127,43 @@ pub fn stills_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
     if at.len() > 60 { fail Trouble { why: "Ask for at most 60 pictures at a time." } }
     let wide = f.w > f.h
     let cols = std.num.min<u64>(at.len(), if wide { 3 } else { 6 })
-    let rows = (at.len() + cols - 1) / cols
+    draw_sheets(res, dir, f, at, cols, at.len(), if wide { 640 } else { 360 }, "sheet")?
+    let shown: Vec<str> = []
+    for t in at { shown.push(scene_at(f, t)) }
+    note_looked(dir, whole, shown)
+    tell("Look at .studio/sheet.jpg, left to right and top to bottom, $cols across:")
+    for i in 0..at.len() { tell("  ${i + 1}. ${scene_at(f, at[i])} at ${fixed(at[i], 2)} s") }
+}
+/// The moments of a scene that show how it moves: coming in, standing, and going out.
+fn motion_times(s: Span, dur: f64) -> Vec<f64> {
+    let len = s.end - s.start
+    let out: Vec<f64> = []
+    for t in [0.12f64, 0.35, 0.7, 1.2] { out.push(s.start + std.num.min<f64>(t, len * t / 1.5)) }
+    out.push(s.start + len * 0.6); out.push(s.start + len * 0.85); out.push(std.num.min<f64>(s.end - 0.04, dur - 0.04))
+    out
+}
+/// How many scenes fit in one picture, so that each moment is still large enough to judge.
+const MOTION_ROWS: u64 = 4
+fn motion_stills(res: str, dir: str, whole: std.json.Value, d: Doc, f: FilmState, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let want: Vec<str> = []
+    for a in args { if a == "--motion" { continue }; if !d.scenes().contains(a) { fail Trouble { why: "There is no scene called $a. Scenes: ${std.text.join(d.scenes(), ", ")}.", code: "no_such_scene", scene: a.clone() } }; want.push(a.clone()) }
+    let (at, shown): (Vec<f64>, Vec<str>) = ([], [])
+    for s in f.spans { if want.is_empty() || want.contains(s.id) { for t in motion_times(s, f.dur) { at.push(t) }; shown.push(s.id.clone()) } }
+    if shown.is_empty() { fail Trouble { why: "There is nothing to show.", code: "no_scenes" } }
+    let cols = at.len() / shown.len()
+    let made = draw_sheets(res, dir, f, at, cols, cols * MOTION_ROWS, if f.w > f.h { 300 } else { 200 }, "motion")?
+    note_looked(dir, whole, shown)
+    tell("Look at ${std.text.join(made, ", ")}. Each row is one scene, from its first picture to its last:")
+    for i in 0..shown.len() {
+        let times: Vec<str> = []
+        for k in 0..cols { times.push(fixed(at[i * cols + k], 2)) }
+        tell("  ${shown[i]}: ${std.text.join(times, ", ")} s")
+    }
+}
+/// Draws the moments and puts them side by side, `each` in one file: `.studio/NAME.jpg`, or `NAME-1.jpg` and so on.
+fn draw_sheets(res: str, dir: str, f: FilmState, at: Vec<f64>, cols: u64, each: u64, size: u64, name: str) -> Vec<str> needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     let live = open_live(job_engine(res, dir), f.path, 540u32)?
-    let sheet = "$dir/.studio/sheet.jpg"
+    let made: Vec<str> = []
     let raw = std.bytes.Bytes.new()
     let (w, h): (u64, u64) = (0, 0)
     let bad: Option<Trouble> = try {
@@ -134,24 +171,34 @@ pub fn stills_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost,
             tell_part(i.to_f64() / at.len().to_f64(), "Drawing picture ${i + 1} of ${at.len()}")
             let (r, from) = live.ask("frame", at[i])?
             if r.w > 0 { w = r.w; h = r.h }
+            if w == 0 { let k = 540.0 / std.num.min<u32>(f.w, f.h).to_f64(); w = (f.w.to_f64() * k / 2.0 + 0.5).to_u64() * 2; h = (f.h.to_f64() * k / 2.0 + 0.5).to_u64() * 2 }
             raw.push_bytes(live.got.view_range(from, from + r.bytes))
+            if (i + 1) % each != 0 && i + 1 != at.len() { continue }
+            let n = i % each + 1
+            let file = if name == "sheet" { ".studio/sheet.jpg" } else { ".studio/$name-${made.len() + 1}.jpg" }
+            save_sheet(res, "$dir/$file", raw, w, h, cols, (n + cols - 1) / cols, size)?
+            made.push(file)
+            raw.clear()
         }
         .None
     } catch { e => .Some(e) }
     live.done()
     if bad is .Some(e) { fail e }
-    if w == 0 { let k = 540.0 / std.num.min<u32>(f.w, f.h).to_f64(); w = (f.w.to_f64() * k / 2.0 + 0.5).to_u64() * 2; h = (f.h.to_f64() * k / 2.0 + 0.5).to_u64() * 2 }
+    // Fewer scenes than the last time leave no old picture behind.
+    if name != "sheet" { for i in made.len() + 1..20 { let _ = try { std.sys.Fs.remove("$dir/.studio/$name-$i.jpg")?; true } catch { _ => false } } }
+    tell_part(1.0, "Pictures ready")
+    tell_file(made[0])
+    made
+}
+fn save_sheet(res: str, file: str, raw: std.bytes.Bytes, w: u64, h: u64, cols: u64, rows: u64, size: u64) needs { std.sys.Fs, std.sys.Process } fails { Trouble } {
+    let _ = try { std.sys.Fs.remove(file)?; true } catch { _ => false }
     let cmd = std.sys.command("$res/bin/ffmpeg")
-    cmd.args = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x${h}", "-r", "1", "-i", "-", "-vf", "scale=${if wide { "640" } else { "360" }}:-2,tile=${cols}x${rows}:padding=8:color=gray", "-frames:v", "1", "-q:v", "3", sheet.clone()]
+    cmd.args = ["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "${w}x${h}", "-r", "1", "-i", "-", "-vf", "scale=$size:-2,tile=${cols}x${rows}:padding=8:color=gray", "-frames:v", "1", "-q:v", "3", file.clone()]
     let kid = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true })? } catch { _ => fail Trouble { why: "The video encoder could not be started." } }
     let _ = try { kid.write_all(raw.view_of())?; true } catch { _ => false }
     kid.close_stdin()
     let end = try { kid.wait()? } catch { _ => std.sys.Exit.Unknown }
-    if !ends_well(end) || file_len(sheet) == 0 { fail Trouble { why: "The pictures could not be saved." } }
-    tell_part(1.0, "Pictures ready")
-    tell_file(".studio/sheet.jpg")
-    tell("Look at .studio/sheet.jpg, left to right and top to bottom, $cols across:")
-    for i in 0..at.len() { tell("  ${i + 1}. ${scene_at(f, at[i])} at ${fixed(at[i], 2)} s") }
+    if !ends_well(end) || file_len(file) == 0 { fail Trouble { why: "The pictures could not be saved." } }
 }
 
 /// What a folder needs to have free: all the videos, and the largest of them once more, in parts.

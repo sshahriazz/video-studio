@@ -1,0 +1,226 @@
+/// What Claude Code is told and held to while it works on a video. Its hooks, in `files/template/.claude/settings.json`,
+/// run `./studio hook start`, `turn` and `stop`: at the start of a conversation it learns how the video stands and what the
+/// person likes, and it cannot end a turn while something it changed has a problem or was never looked at.
+namespace studio
+
+// ---------- which scenes were looked at
+
+fn looked_file(dir: str) -> str { "$dir/.studio/looked.json" }
+/// A scene as it is now, with everything that changes how it looks.
+fn scene_print(root: std.json.Value, id: str) -> str {
+    let all = "${fk_sub(root, "brand").encode()}${fk_sub(root, "format").encode()}"
+    for s in home_items(fk_sub(root, "scenes")) { if fk_str(s, "id") == id { all.push(s.encode()) } }
+    key_of(all)
+}
+/// Remembers how the scenes were when their pictures were made.
+fn note_looked(dir: str, root: std.json.Value, ids: Vec<str>) needs { std.sys.Fs } {
+    let old = json_read(looked_file(dir))
+    let o = std.json.object()
+    for s in home_items(fk_sub(root, "scenes")) {
+        let id = fk_str(s, "id")
+        let was = if ids.contains(id) { scene_print(root, id) } else { fk_str(old, id) }
+        if !was.is_empty() { o.push(id, json_text(was)) }
+    }
+    let _ = try { std.sys.Fs.write_atomic(looked_file(dir), std.bytes.of_str(o.finish().encode()).view_of())?; true } catch { _ => false }
+}
+
+/// The pages of the guide that Claude opens when it needs them, in `files/template/guides`.
+const GUIDES: [str; 5] = ["video-design", "video-sound", "video-talking", "video-formats", "video-layouts"]
+
+// ---------- the plan
+
+fn plan_file(dir: str) -> str { "$dir/.studio/plan" }
+fn is_plan(dir: str) -> bool needs { std.sys.Fs } { is_there(plan_file(dir)) }
+/// The person said yes, or the work began.
+fn plan_done(dir: str) needs { std.sys.Fs } { let _ = try { std.sys.Fs.remove(plan_file(dir))?; true } catch { _ => false } }
+/// About how long a voice takes to say this, in seconds.
+fn spoken(text: str) -> f64 { text.trim().len().to_f64() / 15.0 }
+/// `plan`: the scenes as they are, with the words and the length to expect. The app shows that the plan waits for a yes.
+fn plan_command(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let d = load_doc(dir)?
+    if d.scenes().is_empty() { fail Trouble { why: "Write the scenes into project.json first.", code: "no_scenes" } }
+    let all: f64 = 0.0
+    for s in d.scenes() {
+        let say = d.text("scenes/$s/say").trim()
+        let long = std.num.max<f64>(d.num("scenes/$s/duration", if say.is_empty() { 3.0 } else { 0.0 }), spoken(say))
+        all += long
+        tell("  $s, ${d.text("scenes/$s/layout")}, about ${fixed(long, 0)} s: ${if say.is_empty() { "(no voice)" } else { "\"$say\"" }}")
+    }
+    let _ = try { std.sys.Fs.write_atomic(plan_file(dir), std.bytes.of_str("${std.sys.Clock.wall().ns / 1000000000}\n").view_of())?; true } catch { _ => false }
+    tell("About ${fixed(all, 0)} s in ${d.scenes().len()} scenes. Look at it with ./studio stills, then ask the person whether to build it. ./studio voice ends the plan.")
+}
+
+// ---------- what the person likes
+
+fn taste_file() -> str needs { std.sys.Env } { "${data_dir()}/taste.md" }
+fn tastes() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<str> = []
+    for l in home_read(taste_file()).split("\n") { let x = l.trim(); let y = if x.starts_with("- ") { x[2..x.len()].trim() } else { x.clone() }; if !y.is_empty() && !y.starts_with("#") { out.push(y) } }
+    out
+}
+fn save_tastes(all: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let text = "# What the person likes, for all videos\n\n"
+    for x in all { text.push("- $x\n") }
+    try { std.sys.Fs.make_dir_all(data_dir())?; std.sys.Fs.write_atomic(taste_file(), std.bytes.of_str(text).view_of())?; true } catch { _ => false }
+}
+/// More than this is no longer a taste, and would fill each conversation.
+const TASTES: u64 = 40
+fn add_taste(text: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    let all = tastes()
+    let new = text.replace("\n", " ").trim()
+    if new.is_empty() { return "Write what to remember." }
+    if all.contains(new) { return "" }
+    if all.len() >= TASTES { return "There are $TASTES notes already. Take one out first." }
+    all.push(new)
+    if save_tastes(all) { "" } else { "The note could not be saved. Check that the disk has room." }
+}
+fn drop_taste(n: u64) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let all = tastes()
+    if n == 0 || n > all.len() { return false }
+    let _ = try { let _ = all.remove(n - 1)?; true } catch { _ => false }
+    save_tastes(all)
+}
+/// `taste`, `taste add "…"`, `taste remove N`.
+fn taste_command(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Trouble } {
+    if !args.is_empty() {
+        let why = match args[0] {
+            "add" => add_taste(std.text.join(args.view_of()[1..args.len()].to_vec(), " "))
+            "remove" => if args.len() == 2 && drop_taste(std.num.parse_u64(args[1]) ?? 0) { "" } else { "Say the number of the note, as ./studio taste shows it." }
+            _ => "taste takes add and a text, or remove and a number."
+        }
+        if !why.is_empty() { fail Trouble { why, code: "bad_argument" } }
+    }
+    let all = tastes()
+    if all.is_empty() { tell("Nothing is remembered yet. ./studio taste add \"No exclamation marks in headlines\"") }
+    for i in 0..all.len() { tell("${i + 1}. ${all[i]}") }
+}
+
+// ---------- the hooks
+
+fn turn_file(dir: str) -> str { "$dir/.studio/turn.json" }
+/// How often a turn is sent back before it may end anyway.
+const ROUNDS: f64 = 3.0
+/// `hook start|turn|stop`, run by Claude Code itself. 2 keeps Claude at work, with the reason in what is printed.
+fn hook_command(res: str, dir: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    match if args.is_empty() { "" } else { args[0].clone() } {
+        "start" => { hook_start(res, dir); 0u8 }
+        "turn" => { write_turn(dir, home_read("$dir/project.json"), 0.0); 0u8 }
+        "stop" => {
+            // When the check itself cannot run, Claude is not held up by it.
+            let said = try { hook_stop(res, dir)? } catch { _ => "" }
+            if said.is_empty() { 0u8 } else { tell(said); 2u8 }
+        }
+        _ => 0u8
+    }
+}
+fn write_turn(dir: str, text: str, rounds: f64) needs { std.sys.Fs } {
+    let o = std.json.object()
+    o.push("project", json_text(text)); o.push("code", json_text("${home_stamp("$dir/scenes.blood")}")); o.push("rounds", std.json.Value.from_f64(rounds))
+    let _ = try { std.sys.Fs.write_atomic(turn_file(dir), std.bytes.of_str(o.finish().encode()).view_of())?; true } catch { _ => false }
+}
+/// What a new conversation needs to know, in few words.
+fn hook_start(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let likes = tastes()
+    if !likes.is_empty() {
+        tell("What this person likes, from earlier videos. Follow it unless they ask for something else now:")
+        for x in likes { tell("- $x") }
+        tell("")
+    }
+    let d = match try { Result<Doc, Trouble>.Ok(load_doc(dir)?) } catch { e => Result<Doc, Trouble>.Err(e) } { .Ok(x) => move x, .Err(e) => { tell("project.json cannot be read: ${e.why}"); return } }
+    if d.scenes().is_empty() { tell("This video has no scenes yet."); return }
+    let f = make_film(res, dir, d)
+    tell("The video now, ${fixed(f.dur, 1)} s, ${own_shape(d)}${if is_plan(dir) { ", a plan that waits for the person's yes" } else { "" }}:")
+    for s in f.spans { tell("- ${s.id}, ${d.text("scenes/${s.id}/layout")}, ${fixed(s.start, 1)} to ${fixed(s.end, 1)} s, voice ${voice_state(dir, d, s.id)}") }
+    for x in doc_issues(res, d) { tell(x.line()) }
+}
+fn read_json(text: str) -> std.json.Value { try { std.json.Value.parse(text)? } catch { _ => std.json.Value.Null } }
+/// The scenes that are not as they were. All of them when something changed that they share.
+fn scenes_changed(was: std.json.Value, now: std.json.Value) -> Vec<str> {
+    let (a, b) = (home_items(fk_sub(was, "scenes")), home_items(fk_sub(now, "scenes")))
+    let shared = false
+    match now { .Object { keys, values } => for i in 0..keys.len() { if !["name", "brief", "scenes", "music", "mix", "plan", "loop"].to_vec().contains(keys[i]) && fk_sub(was, keys[i]).encode() != values[i].encode() { shared = true } }, _ => {} }
+    let out: Vec<str> = []
+    for s in b {
+        let same = false
+        for x in a { if fk_str(x, "id") == fk_str(s, "id") && x.encode() == s.encode() { same = true } }
+        if shared || !same { out.push(fk_str(s, "id")) }
+    }
+    out
+}
+/// What Claude has to do before it may say that it is done, or nothing.
+fn hook_stop(res: str, dir: str) -> str needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let turn = json_read(turn_file(dir))
+    let was = fk_str(turn, "project")
+    let text = home_read("$dir/project.json")
+    let rounds = fk_num(turn, "rounds", 0.0)
+    if was.is_empty() || rounds >= ROUNDS { return "" }
+    let code = fk_str(turn, "code") != "${home_stamp("$dir/scenes.blood")}"
+    if was == text && !code { return "" }
+    let d = load_doc(dir)?
+    let changed = scenes_changed(read_json(was), d.root)
+    if code { for s in d.scenes() { if !changed.contains(s) { changed.push(s.clone()) } } }
+    let same_all = changed.is_empty() && fk_sub(json_read("$dir/project.json"), "music").encode() == fk_sub(read_json(was), "music").encode()
+    if same_all || d.scenes().is_empty() { return "" }
+    let (all, _) = all_issues(res, dir, d)?
+    let out = ""
+    let plan = is_plan(dir)
+    // The voice or the music may still be at work in the background, which Claude is told when it ends.
+    let works = heavy_now()
+    for x in all {
+        if (plan || works.starts_with("voice") || works == "music") && ["voice_missing", "voice_old", "no_sound", "silence", "music_length", "stands_still"].to_vec().contains(x.code) { continue }
+        if !x.scene.is_empty() && !changed.contains(x.scene) { continue }
+        // Advice is told once. What the person wanted so may stay.
+        if x.level == "advice" && rounds > 0.0 { continue }
+        out.push("- ${x.line()}\n")
+    }
+    let seen = json_read(looked_file(dir))
+    let blind: Vec<str> = []
+    for s in changed { if d.scenes().contains(s) && fk_str(seen, s) != scene_print(d.root, s) { blind.push(s.clone()) } }
+    if !blind.is_empty() { out.push("- You have not looked at ${std.text.join(blind, ", ")} since the last change. Run ./studio stills --motion ${if blind.len() > 8 { "" } else { std.text.join(blind, " ") }} and look at the pictures.\n") }
+    if out.is_empty() { return "" }
+    write_turn(dir, was, rounds + 1.0)
+    "Before you finish, about what you changed:\n${out}Fix what is wrong. Leave an Advice as it is only when the person wanted it so, and say so. Do not say that the video is ready before this is done."
+}
+
+// ---------- going on with the last conversation
+
+/// Larger conversations are slow and costly to take up again, and the start of a new one tells how the video stands.
+const TALK_MOST: u64 = 90000
+const TALK_DAYS: i64 = 3
+/// The folder in which Claude Code keeps the conversations of a project.
+fn talks_dir(dir: str) -> str needs { std.sys.Env } {
+    let name = ""
+    for i in 0..dir.len() { let c = dir.byte(i); name.push(if (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) { dir[i..i + 1].clone() } else { "-" }) }
+    "${std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? "${std.sys.home_dir() ?? ""}/.claude"}/projects/$name"
+}
+/// How many tokens the end of a conversation held, by its last answer.
+fn talk_size(tail: str) -> u64 {
+    let most: u64 = 0
+    for l in tail.split("\n") {
+        if !l.contains("\"cache_read_input_tokens\":") { continue }
+        let sum: u64 = 0
+        for k in ["\"input_tokens\":", "\"cache_read_input_tokens\":", "\"cache_creation_input_tokens\":"] { sum += std.num.parse_u64(between("${l.replace("}", ",")},", k, ",").trim()) ?? 0 }
+        if sum > 0 { most = sum }
+    }
+    most
+}
+/// True when the last conversation about this project is recent and small enough to go on with.
+fn talk_goes_on(dir: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let home = talks_dir(dir)
+    let (best, at): (str, i64) = ("", 0)
+    for e in try { std.sys.Fs.list(home)? } catch { _ => return false } { if e.name.ends_with(".jsonl") { let t = home_stamp("$home/${e.name}"); if t > at { at = t; best = "$home/${e.name}" } } }
+    if best.is_empty() || (std.sys.Clock.wall().ns - at) / 86400000000000 >= TALK_DAYS { return false }
+    let n = file_len(best)
+    let size = talk_size(std.text.from_utf8_lossy(read_more(best, if n > 262144 { n - 262144 } else { 0 }).view_of()))
+    size > 0 && size < TALK_MOST
+}
+
+test "a conversation is taken up again only when it is small" {
+    assert talk_size("{\"usage\":{\"input_tokens\":4,\"cache_creation_input_tokens\":1000,\"cache_read_input_tokens\":52000,\"output_tokens\":9}}\n{}") == 53004
+    assert talk_size("{\"type\":\"user\"}") == 0
+}
+test "only the scenes that changed are looked at again" {
+    let one = read_json("{\"name\":\"a\",\"brand\":{\"accent\":\"#111111\"},\"scenes\":[{\"id\":\"a\"},{\"id\":\"b\"}]}")
+    assert scenes_changed(one, read_json("{\"name\":\"z\",\"brand\":{\"accent\":\"#111111\"},\"scenes\":[{\"id\":\"b\"},{\"id\":\"a\",\"say\":\"x\"}]}")) == ["a"].to_vec()
+    assert scenes_changed(one, read_json("{\"name\":\"a\",\"brand\":{\"accent\":\"#222222\"},\"scenes\":[{\"id\":\"a\"},{\"id\":\"b\"}]}")) == ["a", "b"].to_vec()
+}
