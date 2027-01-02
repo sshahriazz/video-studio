@@ -21,6 +21,8 @@ pub struct Jobs { all: Vec<Job> = [], opened: bool = false, picked: u64 = 0, las
     asking: bool = false, plan: ExportPlan = ExportPlan {}, reveal: bool = true, where_bad: str = "", free: u64 = 0, todo: Vec<str> = [], rough: Vec<str> = []
     /// What `check` found when the dialog was opened.
     found: Vec<Issue> = []
+    /// What the scenes say, as it was when the voice program was last thought of, and for which project.
+    said: str = "", said_in: str = "", said_rev: u64 = 0
     /// The project's layouts: when they were last looked at, and the files as they were seen and as they were dealt with.
     lay_at: u64 = 0, lay_seen: str = "", lay_done: str = ""
     /// An export of the open video that did not get to its end, and the folder that was looked at for it.
@@ -41,7 +43,7 @@ const WATCH: str = "app=$$1; log=$$2; shift 2; \"$$@\" & job=$$!; exec 2>/dev/nu
 /// Starts `studio DIR args…` in the background. A running job of the same kind is left alone.
 pub fn App.start_job(mut a: App, kind: str, title: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     if a.busy(kind) { if kind == "export" || kind.starts_with("voice") || kind == "music" || kind == "sound" || kind == "import" { a.say("$title is already running. Press it at the foot of the window to see it.") }; return }
-    let quiet = kind == "probe" || kind == "review" || kind == "look" || kind == "newer"
+    let quiet = kind == "wake" || kind == "probe" || kind == "review" || kind == "look" || kind == "newer"
     let me = try { std.sys.Process.self_path()? } catch { _ => { a.warn("$title could not start: the app cannot find itself."); return } }
     let (path, id) = try { next_log(a.dir, quiet)? } catch { _ => { a.warn("$title could not start: its log cannot be written."); return } }
     // The command reads the project from disk, so what is on screen is saved first.
@@ -87,9 +89,21 @@ pub fn stop_jobs(mut a: App) needs { std.sys.Process, std.sys.Env, std.sys.Fs, s
     let _ = try { std.sys.Fs.remove_tree("${std.sys.Env.var("TMPDIR") ?? "/tmp/"}/video-studio-jobs-${std.sys.Process.pid()}")?; true } catch { _ => false }
 }
 
+/// Whoever changes what a scene says, by hand or through Claude, wants to hear it soon. The voice takes seconds to wake
+/// up, so that begins now and not when it is asked to speak.
+fn tick_voice(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.dir.is_empty() || (a.jobs.said_in == a.dir && a.jobs.said_rev == a.doc.rev) { return }
+    let say = a.doc.text("voice/engine")
+    for s in a.doc.all_scenes() { say.push("\n"); if a.doc.text("scenes/$s/voiceFile").is_empty() { say.push(a.doc.text("scenes/$s/say").trim()) } }
+    let new = a.jobs.said_in == a.dir && a.jobs.said != say && say.trim().len() > a.doc.text("voice/engine").len()
+    a.jobs.said_in = a.dir.clone(); a.jobs.said_rev = a.doc.rev; a.jobs.said = say
+    if new && a.doc.text("voice/engine") != "expressive" && !voice_awake(a.res) { a.start_job("wake", "Waking up the voice", ["voice-wake"]) }
+}
+
 /// Reads what the jobs wrote since the last look: at most five times a second, and only the new part.
 pub fn tick_jobs(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     tick_layouts(mut a)
+    tick_voice(mut a)
     if !a.jobs.past_read { a.jobs.past_read = true; a.jobs.past = try { std.json.decode<Vec<JobTime>>(std.sys.Fs.read_text(past_file())?)? } catch { _ => [] } }
     // A project just opened may hold what an export left when the app or the Mac went down.
     if a.jobs.left_in != a.dir { a.jobs.left_in = a.dir.clone(); a.jobs.left = unfinished(a.dir); a.dirty = true }
@@ -674,6 +688,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "status" => status_command(res, dir, args)?
             "check" => code = check_command(res, dir, args)?
             "voice" => voice_command(res, dir, args)?
+            "voice-wake" => wake_command(res, dir)?
             "music" => music_command(res, dir, args)?
             "sound" => noise_command(res, dir, args)?
             "brand" => brand_command(dir, args)?

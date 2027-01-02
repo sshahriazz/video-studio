@@ -48,9 +48,25 @@ fn open_voice(res: str, errors: str) -> VoiceWorker needs { std.sys.Process, std
     while !is_there(door) && std.sys.Clock.now() < end { std.sys.Clock.sleep(std.time.millis(20)) }
     try { call_voice(res)? } catch { _ => fail Trouble { why: "$sorry ${last_words(errors)}" } }
 }
+fn voice_awake(res: str) -> bool needs { std.sys.Env, std.sys.Fs } { is_there("${engines_dir()}/cache/${voice_door(res)}") }
+/// `voice-wake`: opens the voice program and its models, for the line that is being written now. Does nothing while the
+/// memory is needed for something else.
+pub fn wake_command(res: str, dir: str) needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    if !is_there(voice_home()) || !heavy_now().is_empty() || voice_awake(res) { return }
+    if ask_tool("/usr/sbin/sysctl", ["-n", "kern.memorystatus_vm_pressure_level"], "", [], 3).text.trim() != "1" { return }
+    let d = load_doc(dir)?
+    // That one needs several GB, so it is opened only to speak.
+    if voice_or(d, "engine", "fast") == "expressive" { return }
+    let w = open_voice(res, "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/inhouse-wake-${std.sys.Process.pid()}.txt")?
+    let o = std.json.object()
+    o.push("cmd", json_text("load")); o.push("engine", json_text("fast")); o.push("voice", json_text(voice_or(d, "name", "af_heart")))
+    let _ = try { let _ = w.ask(o.finish())?; true } catch { _ => false }
+    let VoiceWorker { kid, got: _ } = move w
+    kid.abort()
+}
 /// Ends the voice program when a job needs its memory, or the app ends.
 pub fn close_voice(res: str) needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
-    if is_there("${engines_dir()}/cache/${voice_door(res)}") { let _ = ask_tool("/bin/sh", ["-c", "echo '{\"cmd\":\"quit\"}' | /usr/bin/nc -U -w 1 \"$$1\"", "sh", voice_door(res)], "${engines_dir()}/cache", [], 3) }
+    if voice_awake(res) { let _ = ask_tool("/bin/sh", ["-c", "echo '{\"cmd\":\"quit\"}' | /usr/bin/nc -U -w 1 \"$$1\"", "sh", voice_door(res)], "${engines_dir()}/cache", [], 3) }
 }
 fn VoiceWorker.ask(mut w: VoiceWorker, msg: std.json.Value) -> std.json.Value fails { Trouble } {
     w.got.clear()

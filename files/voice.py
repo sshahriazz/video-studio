@@ -389,6 +389,7 @@ def serve(path):
     os.chmod(path, 0o600)
     door.listen(8)
     app, caller, last = 0, None, time.time()
+    roomy = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") > 12e9
 
     def leave(why=""):
         if why:
@@ -420,7 +421,8 @@ def serve(path):
                 if left_alone(c):
                     leave()
             # The Expressive models hold several GB, so they stay for a short time only.
-            elif idle > (60 if _chat else 240) or (idle > 5 and pressed()):
+            # The others stay longer where there is room, because waking up takes longer than most lines.
+            elif idle > (60 if _chat else 1200 if roomy else 240) or (idle > 5 and pressed()):
                 leave()
 
     threading.Thread(target=eye, daemon=True).start()
