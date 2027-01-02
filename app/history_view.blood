@@ -389,7 +389,7 @@ pub fn view_hist(a: App, mut v: ui.View<Msg>) {
     v.scroll("versions", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets { left: 12.0, top: 14.0, right: 12.0, bottom: 32.0 } }) { mut v =>
         v.col("keep", ui.Box { gap: 8.0, pad: ui.Insets { left: 10.0, right: 10.0, top: 0.0, bottom: 10.0 } }) { mut v =>
             if a.hist.naming == 0 { hist_name(a, mut v, "Name, such as: Client liked it", "Keep the video as it is now") }
-            wrapped(k, mut v, "why", "Every step is kept by itself. Click one to see it in the player. Only what you give a name stays for ever.", a.side_w(), false)
+            wrapped(k, mut v, "why", "Every step is kept by itself. Click one to see it in the player. Named and exported ones stay for ever.", a.side_w(), false)
         }
         let day = ""
         for i in 0..a.hist.list.len() {
