@@ -426,12 +426,16 @@ pub fn Pen.text(mut p: Pen, f: Film, key: str, text: str, rect: ui.Rect, style: 
     let breaks: Vec<bool> = []
     let marks: Vec<bool> = []
     let marked = false
+    // Two stars around words are never shown, also when no colour is set for them. One alone is a footnote and stays.
+    let stars = 0u64
+    for i in 0..text.len() { if text.byte(i) == 42u8 { stars += 1 } }
+    let pairs = own.mark || (stars >= 2 && stars % 2 == 0)
     for l in (if own.caps == 1u8 { std.text.upper(text) } else if own.caps == 2u8 { std.text.lower(text) } else { text.clone() }).split("\n") {
         let start = true
         for x in l.split(" ") {
             let w: str = x.trim().clone()
             if w.is_empty() { continue }
-            let (from, to) = (own.mark && !marked && w.len() > 1 && w.starts_with("*"), false)
+            let (from, to) = (pairs && !marked && w.len() > 1 && w.starts_with("*"), false)
             if from { w = w[1..w.len()].clone(); marked = true }
             if marked && std.text.contains(w, "*") { let q = w.split("*"); w = ""; for y in q { w.push(y) }; to = true }
             if w.is_empty() { marked = false; continue }

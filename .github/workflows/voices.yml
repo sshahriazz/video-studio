@@ -6,7 +6,7 @@ on:
   push:
     branches: ["**"]
     tags: ["v*"]
-    paths: ["files/voice.py", "app/cmd_voice.blood", "app/cmd_health.blood", "tools/golden.py", ".github/workflows/voices.yml"]
+    paths: ["files/voice.py", "files/indic.py", "app/cmd_voice.blood", "app/cmd_health.blood", "tools/golden.py", ".github/workflows/voices.yml"]
   workflow_dispatch:
 
 permissions:

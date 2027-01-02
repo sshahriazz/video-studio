@@ -2,7 +2,7 @@
 """Golden tests: makes small fixed videos with a packed app and compares them with the approved ones in tests/golden.
 
   golden.py APP               the videos: their pictures, their sound and their length. Every build on GitHub runs this.
-  golden.py APP --voices      records a line with both voices and has speech recognition read it back.
+  golden.py APP --voices      records lines with both voices, in English, Hindi and Bangla, and has speech recognition read it back.
                               Uses the voices installed on this Mac, or installs them (several GB).
   golden.py APP --shot        draws stills of a 3D shot. Needs Bloodshot 3D, which the app installs.
   golden.py APP --approve     saves what this app makes as the approved result. Look at the pictures before you commit them.
@@ -144,19 +144,23 @@ def voices(app, a, home):
     said = "Good morning, everyone. The new menu starts today, and every plate comes with fresh bread."
     engines = pathlib.Path.home() / "Library/Application Support/studio.video.desktop/engines"
     files = []
-    for engine in ("fast", "expressive"):
-        place = home / f"say-{engine}"
+    lines = [(e, "af_heart", said, e) for e in ("fast", "expressive")]
+    for e in ("fast", "expressive"):  # these are not read back, because the recogniser knows English only
+        lines += [(e, "hf_alpha", "नमस्ते दोस्तों। आज सिर्फ़ ₹499 में नया मेन्यू शुरू हो रहा है।", f"{e} Hindi"), (e, "hm_omega", "নমস্কার বন্ধুরা। আজ মাত্র ৳৪৯৯ থেকে নতুন মেনু শুরু হচ্ছে।", f"{e} Bangla")]
+    for engine, voice, text, name in lines:
+        place = home / f"say-{name.replace(' ', '-')}"
         place.mkdir(parents=True)
-        (place / "project.json").write_text(json.dumps({"name": "Say", "format": "9:16", "fps": 30, "voice": {"engine": engine, "name": "af_heart"}, "scenes": [{"id": "one", "layout": "title", "say": said}]}))
+        (place / "project.json").write_text(json.dumps({"name": "Say", "format": "9:16", "fps": 30, "voice": {"engine": engine, "name": voice}, "scenes": [{"id": "one", "layout": "title", "say": text}]}))
         print(run(app / "Contents/MacOS/studio", place, "voice").strip().split("\n")[-2])
         r = json.loads((place / "voice/one.json").read_text())
         w = r["words"]
         ordered = all(x["s"] <= x["e"] for x in w) and all(p["s"] <= q["s"] for p, q in zip(w, w[1:]))
-        check(f"{engine} voice", len(w) == len(said.split()) and ordered and 3.5 < r["dur"] < 9, f"{r['dur']:.1f} s, {len(w)} words with times")
-        files.append((engine, place / "voice/one.wav"))
+        check(f"{name} voice", len(w) == len(text.split()) and ordered and 3.5 < r["dur"] < 9, f"{r['dur']:.1f} s, {len(w)} words with times")
         if a.keep:
-            shutil.copy(files[-1][1], a.keep / f"{engine}.wav")
-    env = {**os.environ, "TORCH_HOME": str(engines / "models/expressive/torch")}
+            shutil.copy(place / "voice/one.wav", a.keep / f"{name.replace(' ', '-')}.wav")
+        if name == engine:
+            files.append((engine, place / "voice/one.wav"))
+    env = {**os.environ, "TORCH_HOME": str(home / "torch")}
     heard = re.findall(r"^HEARD (.*)$", run(engines / "voice/bin/python", "-c", HEARD, *[f for _, f in files], env=env), re.M)
     for (engine, _), h in zip(files, heard):
         part = misheard(said, h)

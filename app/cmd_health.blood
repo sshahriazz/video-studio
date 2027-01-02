@@ -67,9 +67,9 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     }
     c.needs_of.push(voice)
 
-    let more = Need { id: "expressive", name: "Expressive voice", why: "Performs English lines with more emotion. Only needed when you choose the Expressive delivery.", expect: 3600000000, size: disk_size(below(root, ["models/expressive"])) }
+    let more = Need { id: "expressive", name: "Expressive voice", why: "Performs each line with feeling, in every language of the voices. Only needed when you choose the Expressive delivery.", expect: 3200000000, size: disk_size(below(root, ["models/expressive"])) }
     let whole = true
-    for f in ["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt", "torch"] { if !is_there("$root/models/expressive/$f") { whole = false } }
+    for f in ["ve.safetensors", "t3_mtl23ls_v3.safetensors", "s3gen.safetensors", "grapheme_mtl_merged_expanded_v1.json"] { if !is_there("$root/models/expressive/$f") { whole = false } }
     if whole { more.act = "remove" } else if more.size > 1000000 { more.state = "broken"; more.note = "The download is not complete."; more.act = "repair" } else { more.state = "optional"; more.act = "install" }
     c.needs_of.push(more)
 
@@ -130,9 +130,9 @@ pub fn install_command(res: str, part: str) needs { std.sys.Fs, std.sys.Env, std
             "voice" => install_voice(res, root)?
             "expressive" => {
                 if !is_there("$root/voice/bin/python") { install_voice(res, root)? }
-                tell("Downloading the Expressive voice, about 3.6 GB. This can take a while.")
+                tell("Downloading the Expressive voice, about 3.2 GB. This can take a while.")
                 run_tool("$root/voice/bin/python", ["-u", "$res/voice.py", "get-expressive"], root, tool_env(res, []), .Quiet)?
-                mark("$root/models/expressive/.ready-1")
+                mark("$root/models/expressive/.ready-2")
             }
             "music" => install_composer(res, root)?
             "bloodshot" => install_bloodshot(res, root)?

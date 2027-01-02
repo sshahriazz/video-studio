@@ -104,7 +104,7 @@
       "properties": {
         "engine": {
           "type": "string",
-          "description": "fast, or expressive for English with feeling",
+          "description": "fast, or expressive, which performs each line with feeling",
           "enum": [
             "fast",
             "expressive"
@@ -112,7 +112,17 @@
         },
         "name": {
           "type": "string",
-          "description": "Such as af_heart or bm_george"
+          "description": "Such as af_heart or bm_george. hf_alpha, hf_beta, hm_omega and hm_psi speak Hindi and Bangla"
+        },
+        "tone": {
+          "type": "string",
+          "description": "How an expressive voice performs: calm, natural, lively or dramatic. Without it, lively",
+          "enum": [
+            "calm",
+            "natural",
+            "lively",
+            "dramatic"
+          ]
         },
         "speed": {
           "type": "number",

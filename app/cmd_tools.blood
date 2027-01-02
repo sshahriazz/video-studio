@@ -35,7 +35,6 @@ pub fn tool_env(res: str, extra: [str]) -> Vec<str> needs { std.sys.Env } {
     out.push("PATH=$res/bin:${std.sys.Env.var("PATH") ?? ""}:$home/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
     out.push("HF_HOME=$root/models/huggingface")
     out.push("EXPRESSIVE_DIR=$root/models/expressive")
-    out.push("TORCH_HOME=$root/models/expressive/torch")
     out.push("UV_CACHE_DIR=$root/cache/uv")
     out.push("UV_PYTHON_INSTALL_DIR=$root/python")
     out.push("UV_PYTHON_PREFERENCE=only-managed")

@@ -168,6 +168,7 @@ fn fk_three(x: f64) -> str {
 pub fn voice_key(doc: Doc, say: str) -> str {
     let v = fk_sub(doc.root, "voice")
     let text = "${fk_or(v, "engine", "fast")}|${fk_or(v, "name", "af_heart")}|${fk_three(fk_num(v, "speed", 1.0))}|${say.trim()}"
+    if fk_or(v, "engine", "fast") == "expressive" && !fk_or(v, "tone", "").is_empty() { text = "$text|${fk_or(v, "tone", "")}" }
     let h = 0xcbf29ce484222325u64
     for i in 0..text.len() { h = (h ^ text.byte(i).to_u64()).wrapping_mul(0x100000001b3u64) }
     let hex = "0123456789abcdef"

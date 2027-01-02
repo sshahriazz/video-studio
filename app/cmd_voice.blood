@@ -146,7 +146,7 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
         if !why.is_empty() { fail Trouble { why: "$id: $why", code: "voice_language", scene: id.clone() } }
     }
     if !is_there(voice_home()) { install_command(res, "voice")? }
-    if engine == "expressive" && !is_there("${engines_dir()}/models/expressive/.ready-1") { install_command(res, "expressive")? }
+    if engine == "expressive" && !is_there("${engines_dir()}/models/expressive/.ready-2") { install_command(res, "expressive")? }
     let _ = try { std.sys.Fs.make_dir_all("$dir/voice")?; std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }
     let log = "$dir/.studio/voice-error.txt"
     tell_part(0.0, "Waking up the voice")
@@ -209,7 +209,7 @@ fn record_line(mut w: VoiceWorker, d: Doc, dir: str, id: str, engine: str, seed:
     let tmp = "$dir/voice/$id.wav.tmp"
     let o = std.json.object()
     o.push("id", std.json.Value.from_u64(1)); o.push("cmd", json_text("say")); o.push("text", json_text(line)); o.push("voice", json_text(voice_or(d, "name", "af_heart")))
-    o.push("engine", json_text(engine)); o.push("speed", std.json.Value.from_f64(d.num("voice/speed", 1.0))); o.push("seed", std.json.Value.from_u64(seed)); o.push("out", json_text(tmp))
+    o.push("engine", json_text(engine)); o.push("tone", json_text(voice_or(d, "tone", "lively"))); o.push("speed", std.json.Value.from_f64(d.num("voice/speed", 1.0))); o.push("seed", std.json.Value.from_u64(seed)); o.push("out", json_text(tmp))
     let r = w.ask(o.finish())?
     let dur = if r.get_view("dur") is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
     let rec = std.json.object()

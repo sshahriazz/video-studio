@@ -10,8 +10,10 @@ fn speakers() -> Vec<Speaker> { [
     Speaker { id: "am_fenrir", name: "Fenrir", about: "American man, strong" }
     Speaker { id: "bf_emma", name: "Emma", about: "British woman, clear" }
     Speaker { id: "bm_george", name: "George", about: "British man, steady" }
-    Speaker { id: "hf_alpha", name: "Alpha", about: "Hindi, woman" }
-    Speaker { id: "hm_omega", name: "Omega", about: "Hindi, man" }
+    Speaker { id: "hf_alpha", name: "Alpha", about: "Hindi and Bangla, woman" }
+    Speaker { id: "hf_beta", name: "Beta", about: "Hindi and Bangla, woman" }
+    Speaker { id: "hm_omega", name: "Omega", about: "Hindi and Bangla, man" }
+    Speaker { id: "hm_psi", name: "Psi", about: "Hindi and Bangla, man" }
     Speaker { id: "ef_dora", name: "Dora", about: "Spanish, woman" }
     Speaker { id: "em_alex", name: "Alex", about: "Spanish, man" }
     Speaker { id: "ff_siwis", name: "Siwis", about: "French, woman" }
@@ -30,8 +32,8 @@ fn App.performs(a: App) -> bool { a.doc.text("voice/engine") == "expressive" }
 pub fn voice_cannot(voice: str, engine: str, text: str) -> str {
     for ch in text.chars() {
         let c: u32 = ch + 0u32
-        if c >= 0x985u32 && c <= 0x9b9u32 { return "There is no voice for Bangla yet. Record this line yourself, or add a recording." }
-        if c >= 0x904u32 && c <= 0x939u32 { if engine == "expressive" || !voice.starts_with("h") { return "This voice does not speak Hindi. Choose Alpha (hf_alpha) or Omega (hm_omega), and Fast." } }
+        let bangla = c >= 0x985u32 && c <= 0x9b9u32
+        if bangla || (c >= 0x904u32 && c <= 0x939u32) { if engine != "expressive" && !voice.starts_with("h") { return "This voice speaks ${if bangla { "Bangla" } else { "Hindi" }} only as Expressive. For Fast choose Alpha (hf_alpha), Beta (hf_beta), Omega (hm_omega) or Psi (hm_psi)." } }
         // Cyrillic to Arabic, the other scripts of India to Korean, and Chinese and Japanese.
         else if (c >= 0x400u32 && c < 0x900u32) || (c >= 0xa00u32 && c < 0x1200u32) || (c >= 0x3040u32 && c < 0xd7a4u32) { return "No voice here can read these letters. Record this line yourself, or add a recording." }
     }
@@ -39,11 +41,11 @@ pub fn voice_cannot(voice: str, engine: str, text: str) -> str {
 }
 test "a voice is not given letters it cannot read" {
     assert voice_cannot("af_heart", "fast", "Fresh basil, $24. Café – naïve!").is_empty()
-    assert voice_cannot("hf_alpha", "fast", "বাংলা").contains("Bangla") && voice_cannot("af_heart", "fast", "हिन्दी").contains("Hindi")
-    assert voice_cannot("hf_alpha", "fast", "हिन्दी app।").is_empty() && !voice_cannot("hf_alpha", "expressive", "हिन्दी").is_empty()
-    assert !voice_cannot("af_heart", "fast", "привет").is_empty() && !voice_cannot("af_heart", "fast", "こんにちは").is_empty()
+    assert voice_cannot("af_heart", "fast", "বাংলা").contains("Bangla") && voice_cannot("af_heart", "fast", "हिन्दी").contains("Hindi")
+    assert voice_cannot("hf_alpha", "fast", "हिन्दी app।").is_empty() && voice_cannot("hm_psi", "fast", "বাংলা app।").is_empty()
+    assert voice_cannot("af_heart", "expressive", "বাংলা हिन्दी").is_empty()
+    assert !voice_cannot("af_heart", "fast", "привет").is_empty() && !voice_cannot("hf_alpha", "expressive", "こんにちは").is_empty()
 }
-fn speaks_english(id: str) -> bool { id.starts_with("a") || id.starts_with("b") }
 
 /// The voice of the whole video. Changing it makes every recorded line out of date, which Undo takes back.
 fn view_speaker(a: App, mut v: ui.View<Msg>) {
@@ -51,9 +53,9 @@ fn view_speaker(a: App, mut v: ui.View<Msg>) {
     let w = a.side_w()
     let now = if a.doc.text("voice/name").is_empty() { "af_heart" } else { a.doc.text("voice/name") }
     pick_row(a, mut v, "voice/engine", "How it speaks", ["Fast", "Expressive"], ["fast", "expressive"], "fast")
-    wrapped(a.look, mut v, "how", if a.performs() { "Performs each line with feeling, in English. It takes about ten seconds a line, and you can record a line again until you like it." } else { "Clear and even, ready in a second or two. It says a line the same way every time." }, w, false)
+    wrapped(a.look, mut v, "how", if a.performs() { "Performs each line with feeling. It takes about ten seconds a line, and you can record a line again until you like it." } else { "Clear and even, ready in a second or two. It says a line the same way every time." }, w, false)
     if a.performs() {
-        if !speaks_english(now) { wrapped(a.look, mut v, "english", "Expressive speaks English only. Pick an English voice, or go back to Fast.", w, true) }
+        pick_row(a, mut v, "voice/tone", "Tone", ["Calm", "Natural", "Lively", "Dramatic"], ["calm", "natural", "lively", "dramatic"], "lively")
         if a.health.seen is .Some(c) { for x in c.needs_of { if x.id == "expressive" && x.state != "ready" { wrapped(a.look, mut v, "need", "The first recording downloads this voice, ${gb(x.expect)}. That can take a while.", w, false) } } }
     }
     for s in a.doc.scenes() {
@@ -78,7 +80,6 @@ fn view_speaker(a: App, mut v: ui.View<Msg>) {
             let box_ = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(4.0, 4.0) })
             v.col("all", ui.Box { style: box_ }) { mut v =>
                 for s in speakers() {
-                    if a.performs() && !speaks_english(s.id) { continue }
                     let on = s.id == now
                     v.row(s.id, ui.Box { align: .Center, gap: 4.0 }) { mut v =>
                         let row = v.style(ui.Style { bg: if on { .Some(k.tint) } else { .None }, hover_bg: .Some(if on { k.tint } else { k.chrome }), radius: 4.0, pad: ui.Insets.xy(7.0, 5.0) })

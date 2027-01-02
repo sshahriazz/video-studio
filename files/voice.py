@@ -7,10 +7,12 @@ import contextlib, json, os, re, select, socket, sys, threading, time, warnings
 
 warnings.filterwarnings("ignore")
 import numpy as np, soundfile as sf
+sys.dont_write_bytecode = True  # a file more inside the app would break its signature
+import indic
 
 SR = 24000
 MOST = 4 << 30  # it ends itself above this much memory, as every command of the app does
-_pipes, _chat, _align = {}, None, None
+_pipes, _writers, _chat = {}, {}, None
 
 
 @contextlib.contextmanager
@@ -74,8 +76,65 @@ def kokoro(voice):
     return _pipes[lang]
 
 
+def writer(lang):
+    """Writes words of a language as sounds, with espeak-ng."""
+    if lang not in _writers:
+        from misaki import espeak
+        if lang == "en":
+            class Token:
+                pass
+            e = espeak.EspeakFallback(british=False)
+
+            def write(text):
+                t = Token()
+                t.text = text
+                return e(t)[0] or ""
+        else:
+            e = espeak.EspeakG2P(language=lang)
+            write = lambda text: e(text)[0]
+        _writers[lang] = write
+    return _writers[lang]
+
+
+def say_indic(text, voice, speed, lang):
+    """Bangla and Hindi in the Fast voice: the sounds come from indic.py, and the voice tells how long it stays on each."""
+    import torch
+    pipe = kokoro(voice)
+    m, pack = pipe.model, pipe.load_voice(asset(f"voices/{voice}.pt"))
+    audio, words, base = [], [], 0.0
+    for part in pieces(text, 220):
+        said = indic.sounds(part, lang, writer("hi"), writer("en"))
+        ps = " ".join(s for _, s in said)[:500]
+        if not ps.strip():
+            continue
+        o = m(ps, pack[len(ps) - 1], speed, return_output=True)
+        # One time for each sound the voice knows, with one more at both ends. A frame is a fortieth of a second.
+        ends, at, i = [], float(o.pred_dur[0]) / 40, 1
+        for c in ps:
+            if c in m.vocab:
+                at += float(o.pred_dur[i]) / 40
+                i += 1
+            ends.append(at)
+        k = 0
+        for w, s in said:
+            if s and k + len(s) <= len(ends):
+                n = len(s.rstrip(".,!?;:…— "))
+                words.append([w, base + (ends[k - 1] if k else float(o.pred_dur[0]) / 40), base + ends[k + max(n, 1) - 1]])
+            else:
+                words.append([w, None, None])
+            k += len(s) + 1
+        audio.append(o.audio.numpy())
+        base += len(audio[-1]) / SR
+    if not audio:
+        raise ValueError("The voice engine returned no sound for this line.")
+    return np.concatenate(audio), SR, fill(words, base)
+
+
 def say_fast(text, voice, speed):
-    """Kokoro gives word times for English; other languages return none."""
+    """Kokoro gives word times for English, Bangla and Hindi; other languages return none."""
+    lang = indic.language(text) or ("hi" if voice[0] == "h" else "")
+    if lang:
+        return say_indic(text, voice, speed, lang)
     audio, toks, base = [], [], 0.0
     for r in kokoro(voice)(text, voice=asset(f"voices/{voice}.pt"), speed=speed):
         a = r.audio.cpu().numpy() if hasattr(r.audio, "cpu") else np.asarray(r.audio)
@@ -135,51 +194,182 @@ def fill(words, end):
     return [dict(w=w, s=round(s, 3), e=round(max(e, s + 0.05), 3)) for w, s, e in words]
 
 
-def chatterbox(voice):
+class Words:
+    """Text as the numbers that Chatterbox reads, and which written word each number belongs to."""
+
+    def __init__(self, file):
+        from tokenizers import Tokenizer
+        self.t = Tokenizer.from_file(str(file))
+
+    def read(self, said, lang):
+        """`said` is [(written word, how it is spoken)]. A number outside every word belongs to the one before."""
+        import unicodedata
+        text, owner = f"[{lang}]", []
+        owner += [0] * len(text)
+        for n, (_, s) in enumerate(said):
+            s = unicodedata.normalize("NFKD", s.lower()).replace(" ", "[SPACE]") + ("[SPACE]" if n + 1 < len(said) else "")
+            text += s
+            owner += [n] * len(s)
+        e = self.t.encode(text)
+        return e.ids, [owner[a] for a, _ in e.offsets]
+
+
+def chatterbox(voice, lang):
     """Chatterbox in the memory the Mac can spare. Its own loader holds every weight twice and ends above 4 GB.
 
-    Only the large speech model goes to the graphics card, in half precision. Everything else stays on the processor and
-    is read straight from its file, which takes no memory of its own. On the graphics card each weight above 10 MB would
-    make PyTorch set aside another gigabyte."""
-    import torch
+    One model speaks all languages. Only the large speech model goes to the graphics card, in half precision. Everything
+    else stays on the processor and is read straight from its file, which takes no memory of its own. On the graphics
+    card each weight above 10 MB would make PyTorch set aside another gigabyte."""
+    import copy, torch
     from pathlib import Path
     from safetensors.torch import load_file
     light_imports()
     from chatterbox.models.s3gen import S3Gen
     from chatterbox.models.t3 import T3
-    from chatterbox.models.tokenizers import EnTokenizer
+    from chatterbox.models.t3.modules.t3_config import T3Config
     from chatterbox.models.voice_encoder import VoiceEncoder
     from chatterbox.tts import ChatterboxTTS
     at = Path(os.environ["EXPRESSIVE_DIR"])
     with lean():
-        ve, t3, gen = VoiceEncoder(), T3(), S3Gen()
+        ve, t3, gen = VoiceEncoder(), T3(T3Config.multilingual()), S3Gen()
         ve.load_state_dict(load_file(at / "ve.safetensors"))
-        t3.load_state_dict(load_file(at / "t3_cfg.safetensors"))
+        t3.load_state_dict(load_file(at / "t3_mtl23ls_v3.safetensors"))
         gen.load_state_dict(load_file(at / "s3gen.safetensors"), strict=False)
-    m = ChatterboxTTS(t3.eval(), gen.eval(), ve.eval(), EnTokenizer(str(at / "tokenizer.json")), "cpu")
-    # A new voice is heard first, while the large model is not there yet.
-    timbre(m, voice)
+    m = ChatterboxTTS(t3.eval(), gen.eval(), ve.eval(), Words(at / "grapheme_mtl_merged_expanded_v1.json"), "cpu")
+    timbre(m, voice, lang)
+    big = t3.tfmr
+    for x in big.parameters():
+        x.requires_grad_(False)
     if torch.backends.mps.is_available():
-        big = t3.tfmr
         for x in big.parameters():  # one at a time; tables such as the positions keep full precision
-            x.requires_grad_(False)
             x.data = x.data.to("mps", torch.float16)
         big.to("mps")
+    # Three places in the model look at the letter being said. They show when a line is done, and when each word is.
+    m.looks = [None] * len(LOOKS)
+    for n, (layer, head) in enumerate(LOOKS):
+        part = big.layers[layer].self_attn
+        part.config = copy.copy(part.config)
+        part.config._attn_implementation = "eager"
 
-        def there(m, a, k):
-            # The attention tables and the layers in between are never read, and without them it is faster.
-            k = {**k, "inputs_embeds": k["inputs_embeds"].to("mps", torch.float16), "output_attentions": False, "output_hidden_states": False}
-            if k.get("past_key_values") is None:
-                k["past_key_values"] = roomy_cache(len(m.layers))
+        def causal(mod, a, k):
+            x = k.get("hidden_states", a[0] if a else None)
+            if k.get("attention_mask") is None and x.shape[1] > 1:
+                size = x.shape[1]
+                k = {**k, "attention_mask": torch.full((size, size), torch.finfo(x.dtype).min, dtype=x.dtype, device=x.device).triu(1)[None, None]}
             return a, k
 
-        def back(m, a, out):
-            out.hidden_states = (out.last_hidden_state.float().cpu(),)
-            return out
-        big.register_forward_pre_hook(there, with_kwargs=True)
-        big.register_forward_hook(back)
+        def seen(mod, a, out, n=n, head=head):
+            m.looks[n] = out[1][0, head].float().cpu()
+        part.register_forward_pre_hook(causal, with_kwargs=True)
+        part.register_forward_hook(seen)
     give_back()
     return m
+
+
+LOOKS = [(12, 15), (13, 11), (9, 2)]
+# How a line is performed: how strong the feeling is, how closely it keeps to the voice, and how freely it varies.
+TONES = {"calm": (0.3, 0.5, 0.6), "natural": (0.5, 0.5, 0.7), "lively": (0.65, 0.4, 0.8), "dramatic": (0.95, 0.3, 0.85)}
+
+
+def perform(m, said, lang, tone, steady=False):
+    """Speaks one piece. Returns the sound and, for each word, when it is said. `steady` keeps it from wandering off."""
+    import torch
+    from chatterbox.models.s3tokenizer import drop_invalid_tokens
+    from chatterbox.models.t3.inference.alignment_stream_analyzer import AlignmentStreamAnalyzer
+    from chatterbox.models.t3.modules.cond_enc import T3Cond
+    from transformers.generation.logits_process import MinPLogitsWarper, RepetitionPenaltyLogitsProcessor
+    t3, hp, (feeling, close, free) = m.t3, m.t3.hp, TONES.get(tone, TONES["lively"])
+    if steady:
+        close, free = close + 0.2, free - 0.2
+    big = t3.tfmr
+    where = next(big.parameters())
+    ids, owner = m.tokenizer.read(said, lang)
+    ids = [hp.start_text_token, *ids, hp.stop_text_token]
+    with torch.inference_mode():
+        c = m.conds.t3
+        cond = T3Cond(speaker_emb=c.speaker_emb, cond_prompt_speech_tokens=c.cond_prompt_speech_tokens, emotion_adv=feeling * torch.ones(1, 1, 1))
+        start = torch.tensor([[hp.start_speech_token]])
+        x, skip = t3.prepare_input_embeds(t3_cond=cond, text_tokens=torch.tensor([ids, ids]), speech_tokens=torch.cat([start, start]), cfg_weight=close)
+        first = t3.speech_emb(start) + t3.speech_pos_emb.get_fixed_embedding(0)
+        x = torch.cat([x, torch.cat([first, first])], dim=1)
+        # The checks of Chatterbox itself, without the part that changes the whole model for each line.
+        watch = AlignmentStreamAnalyzer.__new__(AlignmentStreamAnalyzer)
+        watch.__dict__.update(text_tokens_slice=(skip, skip + len(ids)), eos_idx=hp.stop_speech_token, alignment=torch.zeros(0, len(ids)), curr_frame_pos=0,
+                              text_position=0, started=False, started_at=None, complete=False, completed_at=None, generated_tokens=[], last_aligned_attns=m.looks)
+        again, rare = RepetitionPenaltyLogitsProcessor(penalty=2.0), MinPLogitsWarper(min_p=0.05)
+        kept, done = roomy_cache(len(big.layers)), start
+        for i in range(1000):
+            out = big(inputs_embeds=x.to(where.device, where.dtype), past_key_values=kept, use_cache=True, return_dict=True)
+            both = t3.speech_head(out.last_hidden_state[:, -1].float().cpu())
+            s = both[:1] + close * (both[:1] - both[1:])
+            # Its own rule against repeats ends a line at any short pause, so it is not told the sounds. Half a second of one sound is a fault.
+            s = watch.step(s)
+            if i > 12 and len(set(done[0, -12:].tolist())) == 1:
+                break
+            s = rare(done, again(done, s) / free)
+            new = torch.multinomial(torch.softmax(s, dim=-1), 1)
+            done = torch.cat([done, new], dim=1)
+            if new.item() == hp.stop_speech_token:
+                break
+            x = t3.speech_emb(new) + t3.speech_pos_emb.get_fixed_embedding(i + 1)
+            x = torch.cat([x, x])
+        del kept, out
+        sounds = drop_invalid_tokens(done[0, 1:])
+        sounds = sounds[sounds < 6561]
+        wav, _ = m.s3gen.inference(speech_tokens=sounds, ref_dict=m.conds.gen)
+        wav = wav.squeeze(0).numpy()
+        words = when(watch.alignment[1:, 1:-1].numpy(), owner, [w for w, _ in said], len(wav) / m.sr)
+        wav = nothing_after(wav, m.sr, words)
+        wav = m.watermarker.apply_watermark(wav, sample_rate=m.sr)
+    return wav, words
+
+
+def nothing_after(x, sr, words):
+    """Now and then Chatterbox goes on after the last word: a breath, or a word of its own. Cuts at the first pause in there."""
+    at = next((w[1] for w in reversed(words) if w[1] is not None), None)
+    if at is None:
+        return x
+    n = sr // 100
+    loud = np.array([np.sqrt(np.mean(x[i:i + n] ** 2)) for i in range(0, max(1, len(x) - n), n)])
+    on, heard, quiet = loud > loud.max() * 0.04, 0, 0
+    for i in range(int(at * 100), len(on)):
+        heard, quiet = heard + on[i], 0 if on[i] else quiet + 1
+        if heard > 8 and quiet >= 22:
+            x = x[:(i - 12) * n]
+            break
+    for w in words:
+        if w[2] is not None:
+            w[2] = min(w[2], len(x) / sr)
+    return x
+
+
+def when(look, owner, words, dur):
+    """The steadiest way through what the model looked at: it only goes forward, from the first letter to the last."""
+    T, N = look.shape
+    if T < 2 or N < 1:
+        return [[w, None, None] for w in words]
+    cost = -np.log(look / np.maximum(look.sum(1, keepdims=True), 1e-6) + 1e-3)
+    best, came = np.full((T, N), np.inf), np.zeros((T, N), int)
+    best[0, :3] = cost[0, :3]
+    for i in range(1, T):
+        for step in range(5):  # a sound may pass over silent letters
+            old = np.full(N, np.inf)
+            old[step:] = best[i - 1, : N - step] + (0.0 if step < 2 else 0.5 * step)
+            better = old < best[i]
+            best[i][better], came[i][better] = old[better], step
+        best[i] += cost[i]
+    at, path = int(best[-1].argmin()), []
+    for i in range(T - 1, -1, -1):
+        path.append(at)
+        at -= came[i, at]
+    path.reverse()
+    frame, spans = dur / T, {}
+    for i, n in enumerate(path):
+        a, _ = spans.get(owner[n], (i, i))
+        spans[owner[n]] = (a, i + 1)
+    # It looks at a word about a tenth of a second before it says it.
+    late = lambda s: min(s + 0.1, dur)
+    return [[w, late(spans[n][0] * frame), late(spans[n][1] * frame)] if n in spans else [w, None, None] for n, w in enumerate(words)]
 
 
 def roomy_cache(layers):
@@ -210,9 +400,9 @@ def roomy_cache(layers):
     return c
 
 
-def known(voice):
+def known(voice, lang):
     from pathlib import Path
-    return Path(os.environ["EXPRESSIVE_DIR"]) / "voices" / f"{voice}-1.pt"
+    return Path(os.environ["EXPRESSIVE_DIR"]) / "voices" / f"{voice}-{lang}-2.pt"
 
 
 def give_back():
@@ -224,89 +414,94 @@ def give_back():
     ctypes.CDLL(None).malloc_zone_pressure_relief(None, ctypes.c_size_t(0))
 
 
-def timbre(m, voice):
+# What a voice says so that Chatterbox can get to know it, in the language it will speak.
+HELLO = {
+    "en": "Oh, I love this place! You have to see it for yourself. The water is so clear, the food is amazing, and honestly, I didn't want to come home. Let's plan something fun together, okay?",
+    "hi": "वाह, यह जगह तो कमाल की है! आपको भी यहाँ ज़रूर आना चाहिए। पानी इतना साफ़ है, खाना इतना अच्छा है, और सच कहूँ, तो मेरा घर लौटने का मन ही नहीं था।",
+    "bn": "বাহ, এই জায়গাটা সত্যিই দারুণ! আপনাকে এখানে আসতেই হবে। পানি এত পরিষ্কার, খাবার এত মজার, আর সত্যি বলতে, আমার বাড়ি ফিরতে ইচ্ছেই করছিল না।",
+}
+
+
+def learn(voice, lang):
     """What Chatterbox has to know about a voice. Worked out once and kept, so a voice always sounds the same."""
     import tempfile
-    from chatterbox.tts import Conditionals
-    kept = known(voice)
-    try:
-        m.conds = Conditionals.load(kept)
-        return
-    except Exception:
-        pass
-    ref, _, _ = say_fast("Oh, I love this place! You have to see it for yourself. The water is so clear, the food is amazing, and honestly, I didn't want to come home. Let's plan something fun together, okay?", voice, 1.0)
+    from pathlib import Path
+    from safetensors.torch import load_file
+    ref = say_fast(HELLO.get(lang, HELLO["en"]), voice, 1.0)[0]
     _pipes.clear()
     give_back()
+    light_imports()
+    from chatterbox.models.s3gen import S3Gen
+    from chatterbox.models.t3.modules.t3_config import T3Config
+    from chatterbox.models.voice_encoder import VoiceEncoder
+    from chatterbox.tts import ChatterboxTTS
+    at = Path(os.environ["EXPRESSIVE_DIR"])
+    with lean():
+        ve, gen = VoiceEncoder(), S3Gen()
+        ve.load_state_dict(load_file(at / "ve.safetensors"))
+        gen.load_state_dict(load_file(at / "s3gen.safetensors"), strict=False)
+
+    class Large:  # only its measures are needed here
+        hp = T3Config.multilingual()
+    m = ChatterboxTTS(Large(), gen.eval(), ve.eval(), None, "cpu")
     with tempfile.NamedTemporaryFile(suffix=".wav") as f:
         sf.write(f.name, ref, SR, format="WAV")
-        m.prepare_conditionals(f.name, exaggeration=0.65)
+        m.prepare_conditionals(f.name, exaggeration=0.5)
+    kept = known(voice, lang)
     kept.parent.mkdir(exist_ok=True)
     m.conds.save(kept.with_suffix(".new"))
     kept.with_suffix(".new").replace(kept)
 
 
+def timbre(m, voice, lang):
+    from chatterbox.tts import Conditionals
+    m.conds = Conditionals.load(known(voice, lang))
+
+
 def pieces(text, most=300):
     """Whole sentences together up to `most` letters. Chatterbox stops after 40 seconds, and a long piece takes more memory."""
     out = [""]
-    for s in re.split(r"(?<=[.!?…])\s+", text.strip()):
+    for s in re.split(r"(?<=[.!?…।])\s+", text.strip()):
         if out[-1] and len(out[-1]) + len(s) > most:
             out.append("")
         out[-1] = f"{out[-1]} {s}".strip()
     return out
 
 
-def say_expressive(text, voice, seed):
+LATIN = {"e": "es", "f": "fr", "i": "it", "p": "pt"}
+
+
+def say_expressive(text, voice, seed, tone):
     """Chatterbox performs the line in the timbre of a synthetic Kokoro voice, so nobody's voice is cloned."""
     global _chat
     import torch
-    if _chat and _chat[1] != voice:
-        if known(voice).exists():
-            timbre(_chat[0], voice)
-            _chat[1] = voice
-        else:  # hearing a new voice and the large model do not fit together
-            _chat = None
-            give_back()
+    lang = indic.language(text) or LATIN.get(voice[0], "en")
+    who = (voice, lang)
+    if not known(*who).exists():
+        # A program of its own gets to know a new voice, and gives all its memory back. Both do not fit together.
+        import subprocess
+        _chat = None
+        give_back()
+        subprocess.run([sys.executable, "-u", os.path.abspath(__file__), "learn", *who], check=True, stdin=subprocess.DEVNULL, stdout=sys.stderr)
+    if _chat and _chat[1] != who:
+        timbre(_chat[0], *who)
+        _chat[1] = who
     if _chat is None:
-        _chat = [chatterbox(voice), voice]
+        _chat = [chatterbox(*who), who]
     m = _chat[0]
     torch.manual_seed(seed)
-    parts = []
-    for p in pieces(text):
-        parts.append(m.generate(p, exaggeration=0.65, cfg_weight=0.4, temperature=0.8).squeeze().cpu().numpy())
+    parts, words, base = [], [], 0.0
+    for p in pieces(text, 300 if lang == "en" else 180):
+        # Chatterbox reads Hindi letters but not Bangla ones, so Bangla is written down in Hindi letters by its sound.
+        p = re.sub(r"\s*[—–]\s*", ", ", p.replace("…", ",")).strip()
+        p = p if p[-1:] in ".!?।" else p.rstrip(",;:") + "."
+        said = indic.in_hindi(p, writer("en")) if lang == "bn" else indic.spoken(p, lang) if lang == "hi" else [(w, w) for w in p.split()]
+        x, at = perform(m, said, "hi" if lang == "bn" else lang, tone, lang == "bn")
+        parts.append(x)
+        words += [[w, None if a is None else base + a, None if b is None else base + b] for w, a, b in at]
+        base += len(x) / m.sr
         give_back()
-    x = np.concatenate(parts)
-    try:
-        words = align(x, m.sr, text)
-    except Exception as e:
-        print("align:", e, file=sys.stderr)
-        words = []
-    return x, m.sr, words
-
-
-def align(x, sr, text):
-    global _align
-    import torch, torchaudio
-    if _align is None:
-        b = torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H
-        with lean():
-            _align = (b.get_model(), b.get_labels())
-    am, lab = _align
-    y = torchaudio.functional.resample(torch.tensor(x, dtype=torch.float32)[None], sr, 16000)
-    with torch.inference_mode():
-        em = torch.log_softmax(am(y)[0], -1)
-    ws = text.split()
-    ch = [re.sub(r"[^A-Z']", "", w.upper().replace("’", "'")) for w in ws]
-    tok = [lab.index(c) for c in "|".join(c for c in ch if c)]
-    a, s = torchaudio.functional.forced_align(em, torch.tensor([tok]), blank=0)
-    sp = torchaudio.functional.merge_tokens(a[0], s[0])
-    r, i, out = y.shape[1] / em.shape[1] / 16000, 0, []
-    for w, c in zip(ws, ch):
-        if not c:
-            out.append([w, None, None])
-            continue
-        out.append([w, float(sp[i].start * r), float(sp[i + len(c) - 1].end * r)])
-        i += len(c) + 1
-    return fill(out, len(x) / sr)
+    return np.concatenate(parts), m.sr, fill(words, base)
 
 
 def trim(x, sr, words):
@@ -338,7 +533,7 @@ def handle(m):
         say_fast("Ready.", "af_heart", 1.0)
         return {}
     if m["engine"] == "expressive":
-        x, sr, words = say_expressive(m["text"], m["voice"], int(m["seed"]))
+        x, sr, words = say_expressive(m["text"], m["voice"], int(m["seed"]), m.get("tone") or "lively")
     else:
         x, sr, words = say_fast(m["text"], m["voice"], float(m["speed"]))
     x, words = trim(x, sr, words)
@@ -349,11 +544,19 @@ def handle(m):
 def get_expressive():
     """Download everything the expressive voice needs into its own folder."""
     from huggingface_hub import snapshot_download
-    import torchaudio
-    snapshot_download("ResembleAI/chatterbox", local_dir=os.environ["EXPRESSIVE_DIR"], allow_patterns=["ve.safetensors", "t3_cfg.safetensors", "s3gen.safetensors", "tokenizer.json", "conds.pt"])
-    torchaudio.pipelines.WAV2VEC2_ASR_BASE_960H.get_model()
+    from pathlib import Path
+    import shutil
+    at = Path(os.environ["EXPRESSIVE_DIR"])
+    # What the English-only voice of earlier versions needed. The model that is there now does all of it.
+    for old in ("t3_cfg.safetensors", "tokenizer.json", "conds.pt"):
+        (at / old).unlink(missing_ok=True)
+    shutil.rmtree(at / "torch", ignore_errors=True)
+    snapshot_download("ResembleAI/chatterbox", local_dir=os.environ["EXPRESSIVE_DIR"], allow_patterns=["ve.safetensors", "t3_mtl23ls_v3.safetensors", "s3gen.safetensors", "grapheme_mtl_merged_expanded_v1.json"])
 
 
+if sys.argv[1:2] == ["learn"]:
+    learn(*sys.argv[2:4])
+    sys.exit()
 if sys.argv[1:] == ["get-expressive"]:
     get_expressive()
     sys.exit()
