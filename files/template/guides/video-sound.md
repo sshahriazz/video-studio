@@ -7,9 +7,9 @@ description: Music, sound effects, voices and loudness of this video. Read it be
 
 ## Voices
 
-`engine: "fast"` takes seconds. `engine: "expressive"` performs English lines with more emotion and takes about a minute per line; use it when the person asks for a more lively voice. Its first use downloads about 3.6 GB; `./studio status` says whether it is ready, so if it is not, tell the person and get on with other work while it runs in the background.
+`engine: "fast"` takes seconds. `engine: "expressive"` performs each line with feeling, in every language below, and takes about ten seconds a line; use it when the person asks for a more lively voice. With it, `voice.tone` is `calm`, `natural`, `lively` or `dramatic`. Its first use downloads about 3.2 GB; `./studio status` says whether it is ready, so if it is not, tell the person and get on with other work while it runs in the background.
 
-English: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george`. Hindi: `hf_alpha`, `hm_omega`. Spanish: `ef_dora`, `em_alex`. French: `ff_siwis`. Italian: `if_sara`. Portuguese: `pf_dora`. There is no Bangla voice; ask for a recording and use `./studio own-voice SCENE FILE`.
+English: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_george`. Hindi and Bangla: `hf_alpha`, `hf_beta`, `hm_omega`, `hm_psi`. Spanish: `ef_dora`, `em_alex`. French: `ff_siwis`. Italian: `if_sara`. Portuguese: `pf_dora`. The English voices speak Hindi and Bangla too, but only as `expressive`. Write Hindi and Bangla in their own letters, never in Latin ones, and write numbers and prices as digits (`৳৪৯৯`): the voice reads them out. When the person wants their own voice, ask for a recording and use `./studio own-voice SCENE FILE`.
 
 ## Music
 
@@ -17,6 +17,7 @@ English: `af_heart`, `af_bella`, `am_michael`, `am_fenrir`, `bf_emma`, `bm_georg
 
 - Write the description in English from the brief and the look of the video: the style, three to five instruments, the feeling, and the speed in BPM. Such as "Elegant deep house, soft Rhodes chords, smooth bass, crisp minimal percussion, sophisticated, 118 BPM". Say what should be heard, not what should not. Name no artists, songs or brands.
 - Fast cuts ask for 110 to 130 BPM, calm ones for 70 to 100. Under a voice, ask for few instruments and no busy melody.
+- `./studio beats` finds the beat of the music, and `./studio beats --cut` lets each scene change on one, on the first of a bar where it is near. Use it for fast videos with little speech, after the voice and the music are final. `"stay": "beat"` on an element moves with the music.
 - Or use a mood: `warm`, `upbeat`, `energetic`, `luxury`, `cinematic`, `corporate`, `tech`, `playful`, `lofi`, `calm`, `trap`, `festive`.
 - You cannot hear it. Never say that a take sounds good: say what you asked for, and that the person can choose a take in the Sound tab.
 - `./studio check` says when the video became longer or shorter than its music. Compose again then, or leave it when the person already chose a take, and tell them.

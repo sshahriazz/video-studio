@@ -152,7 +152,7 @@ orbit.addEventListener('pointermove', e => { if (e.target === mo || (e.pointerTy
 addEventListener('scroll', () => { if (touched || calm) return; const b = orbit.getBoundingClientRect(); if (b.top < innerHeight && b.bottom > 0) moment(1 - (b.bottom) / (innerHeight + b.height)) }, { passive: true })
 
 /* ---- Close-ups ---- */
-const VOICES = [['af_heart', 'Heart'], ['af_bella', 'Bella'], ['am_michael', 'Michael'], ['am_fenrir', 'Fenrir'], ['bf_emma', 'Emma, British'], ['bm_george', 'George, British'], ['hf_alpha', 'Alpha, Hindi'], ['ef_dora', 'Dora, Spanish'], ['ff_siwis', 'Siwis, French'], ['if_sara', 'Sara, Italian'], ['pf_dora', 'Dora, Portuguese']]
+const VOICES = [['af_heart', 'Heart'], ['af_bella', 'Bella'], ['am_michael', 'Michael'], ['am_fenrir', 'Fenrir'], ['bf_emma', 'Emma, British'], ['bm_george', 'George, British'], ['bn_omega', 'Omega, Bangla'], ['bn_alpha', 'Alpha, Bangla'], ['hf_alpha', 'Alpha, Hindi'], ['ef_dora', 'Dora, Spanish'], ['ff_siwis', 'Siwis, French'], ['if_sara', 'Sara, Italian'], ['pf_dora', 'Dora, Portuguese']]
 const chips = (id, dir, all) => { $(id).innerHTML = all.map(v => `<button data-v="${dir}/${v[0]}"><i><b></b></i>${v[1]}</button>`).join('') }
 chips('#voices', 'voice', VOICES)
 chips('#tunes', 'music', [['warm', 'Warm'], ['upbeat', 'Upbeat'], ['luxury', 'Luxury'], ['cinematic', 'Cinematic'], ['tech', 'Tech'], ['lofi', 'Lo-fi']])

@@ -11,6 +11,8 @@ You see this video for the first time, as someone who scrolls past a hundred oth
 2. Run `./studio status`, for the scenes, their times and what is said. Then `./studio check`.
 3. Run `./studio stills --motion` and look at every `.studio/motion-N.jpg` it names. Each row is one scene from its first picture to its last. Look closer at a moment with `./studio stills 3.2 8.5` and `.studio/sheet.jpg`.
 
+Run one command at a time, exactly as written here, without `cd`, pipes or anything after it. Look at pictures with Read.
+
 Give each of these 1 to 5, with the scene and the second that made you decide. 3 is an ordinary video. Be strict: a score without a reason you can point at is worth nothing.
 
 - **Hook**: would someone stop in the first two seconds? Is something there from the first picture, and does it raise a question or name a wish?

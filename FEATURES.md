@@ -130,6 +130,10 @@ Claude Code can do the same: ask it, for example, to "make this video again as a
 Claude Code runs in the terminal on the right, in your video's folder, with your own account. You can type to it at any time.
 
 - **Write the first draft:** in **Brief**, describe the video in a few plain sentences: who it is for, what they should do, what it must say. Add your pictures, videos, logo and sound with **Add files**. Then press **Write it with Claude**.
+- **See the plan first:** with **Show me the plan first** on, Claude writes the scenes and stops. You see what each scene shows and says before anything is recorded or drawn, and say yes or what should be different.
+- **Get a second opinion:** **Review the video** asks a second Claude that has not seen the work. It looks at every scene in movement and gives points for the opening, how well it reads, the pace, the variety, the look and how clear it is. It cannot hear, so judge the voice and the music yourself.
+- **What Claude remembers**, in **Brand**, holds what you like in all your videos, such as "short headlines, no emoji". Claude adds to it when you correct something that holds for the next video too. Write one yourself and press **Add**, or press **Forget this** to take one out.
+- **Claude checks its own work:** when it ends a turn in which the video changed, the app runs the check and sends it back while something is wrong or was never looked at.
 - **Change one thing:** click it in the picture and press **Ask Claude**. Say what should change and press **Send to Claude**. Claude gets the exact scene, moment and element, and is told to leave the rest alone.
 - **Change one scene:** with nothing picked, press **Ask Claude** under the picture.
 - **Fix a problem:** when the picture, a 3D shot or a job fails, press **Ask Claude to fix it**.
@@ -203,7 +207,7 @@ Rows: scenes, voice, music, effects, and the sound of videos.
 - **Small dots** on a picked scene are the points of the picked element's [movement](#movement).
 - Things snap to each other while you drag. Hold Command to stop that.
 
-**How a scene comes in:** Cut, Fade, Slide, Rise, Zoom or Wipe. **Takes** sets how long that lasts. **Use for all** gives every scene the same one.
+**How a scene comes in:** Cut, Fade, Slide, Rise, Zoom, Wipe, Push, Push up, Whip, Fly through, Blur or Circle. **Takes** sets how long that lasts. **Use for all** gives every scene the same one.
 
 ## 7. Scenes
 
@@ -300,6 +304,10 @@ Click something in the picture, or pick it from the list in the **Element** tab.
 - **Position:** **Left or right**, **Up or down**, **Size** and **Turn**.
 - **Framing**, for a picture that fills the frame: **Zoom**, **Aim left or right** and **Aim up or down**.
 - **Picture:** **Brightness**, **Contrast**, **Colour** and **Cool or warm**. **More** adds **Green or pink**, and **Less** hides it again.
+- **Cut out without a green screen:** under **Show**, **Only the people** or **Only what stands in front** (a product, an animal, a plant) leaves the rest of a picture or video away. No green screen needed. **The whole picture** brings it back. Your Mac does this by itself, once for each file.
+- **Words behind people:** for words and objects, **In the picture of the scene** is **In front of everything**, **Behind the people** or **Behind what stands in front**.
+- **Keep faces in view** is on by default: when a picture is cut to another shape, the people in it stay in the frame, also when they walk.
+- **Colour look:** **As filmed**, **Warm film**, **Cool**, **Faded**, **Strong colours**, **Teal and orange** or **Black and white**, and **How much of it**. Your own `.cube` files are in the list too, marked **From your files**. **None** leaves out the look of the whole video for this picture.
 - **Green screen:** **Take out the colour** sets how much goes, **Screen colour** which colour, and **Soft edge** how soft the border is.
 - **Ready looks, outlines, lettering, effects and how it arrives** work for every element, not only for objects. They are under [Objects and looks](#9-objects-and-looks).
 - **Look:**
@@ -332,6 +340,7 @@ Hold Shift and click things in the picture, or press **Pick it in every scene** 
 
 - **Ready-made:** Slow zoom in, Slow zoom out, Drift left, Drift right, Fade in, Fade out, and under **More moves** In from the left, In from the right, Drop in, Out to the right, Pulse here and Turn once. You can put several together, such as one to come in and one to leave.
 - **Your own:** go to a moment and press **Add a point**. Set **Left or right**, **Up or down**, **Size**, **Turn** and **Opacity** for that moment. Go to another moment and add the next point. The element moves from one to the other.
+- **Stop here for a moment** lets the element rest at a point. Without it, it flows through the point to the next one.
 - **Time** moves a point, **Even speed up to here** takes away the soft start and stop, and **Take out this point** removes it.
 - **Stand still** takes the movement away.
 - A picture that fills the frame never shows its edges, so zoom in a little when you want it to drift.
@@ -434,7 +443,7 @@ Neon `neon`, Neon pink `neon-pink`, Chrome `chrome`, Gold `gold`, Sticker `stick
 
 - **Arrives:** **Rise**, **Fall**, **From the left**, **From the right**, **Pop**, **From close up**, **Bounce**, **Spin in**, **Swing in**, **Out of a blur**, **Fly together**, **Fade**, **Typed** (**Letter by letter**), or **Drawn** for lines and icons: **the line draws itself**. **As designed** keeps what the layout does.
 - **One after another** chooses **Words**, **Letters** or **All at once**. **Arrives at**, **Arriving takes** and **Wait between two** set the time. **When the voice says this word** lets it arrive at that word.
-- **While it is there:** **Stands still**, **Floats**, **Pulses**, **Beats**, **Waves**, **Swings**, **Wiggles**, **Keeps turning** or **Blinks**, with **How strongly** and **One round takes**.
+- **While it is there:** **Stands still**, **Floats**, **Pulses**, **Beats**, **Waves**, **Swings**, **Wiggles**, **Keeps turning** or **Blinks**, with **How strongly** and **One round takes**. **Beats** goes with the music when the video has some.
 - **Leaves** has the same ways, and **Leaves at** the moment. **Stays to the end** is usual.
 
 For a path of your own, use [Movement](#movement).
@@ -447,6 +456,7 @@ These settings are for the whole video.
 - **Add font** brings in your own `.ttf` or `.otf` file, and **Use in titles** applies it. In lists it is marked **Your font**. The app tells you when a font has no shape for a letter your video uses.
 - **Colours:** **Background**, **Text** and **Accent**.
 - **Behind scenes without a picture:** **Plain colour**, or a pattern in the brand's colours that moves slowly: **Rays**, **Dots**, **Grid**, **Rings**, **Blobs** or **Stripes**.
+- **Colour look of all pictures:** one look for every picture and video, with **How much of it**. One picture can have another, in **Element**.
 - **Logo:** pick a picture, **Add files**, or **Take out** the one that is there.
 - **Saved brands:** give this video's brand a name and press **Save**. It keeps the colours, fonts, logo and caption style, with their files. In any other video press **Use** to put it on. **Undo** brings the old one back. With the same name the button says **Replace**. The bin moves a saved brand to the Trash. Videos that use it stay as they are.
 
@@ -481,6 +491,8 @@ Your Mac composes instrumental music for the video, as long as the video is. It 
 2. Press **Compose three takes**. On an M3 Pro three takes for a 30 second video take about 20 seconds.
 3. Press **1**, **2** or **3** beside **Take** to hear the video with each. **Three more takes** makes others from the same words. The last twelve are kept, and **Undo** goes back to the one before.
 
+**Change scenes on the beat** lets each scene change on a beat of the music, on the first of a bar where one is near. A scene never becomes shorter than its voice. **Undo** takes it back.
+
 When there is a voice, the music leaves room for it. When the video becomes longer or shorter, the panel says that the music no longer fits. Compose again then.
 
 The first time, the panel asks for the composer, a download of 5.2 GB that takes 3.3 GB on the disk. It is Stable Audio 3, powered by Stability AI. It is free for people and companies that earn less than 1 million US dollars a year, and companies register once at [stability.ai/community-license](https://stability.ai/community-license). What you make with it is yours. **Read the licence** opens the terms, and **Accept and download** starts.
@@ -498,7 +510,8 @@ The same composer makes effects. In **Effects**, go to the moment where you want
 
 **Choosing a voice:** the **Voice** part of this tab is for the whole video.
 
-- **How it speaks:** **Fast** is clear and even and takes a second or two. **Expressive** performs English lines with feeling. It is a separate 3.6 GB download, and takes about 4 seconds for each second of speech on an M3 Pro, longer the first time a voice is used.
+- **How it speaks:** **Fast** is clear and even and takes a second or two. **Expressive** performs each line with feeling, in every language of the list. It is a separate 3.2 GB download, takes about ten seconds a line on an M3 Pro, and longer the first time a voice is used.
+- **Tone** is there with **Expressive**: **Calm**, **Natural**, **Lively** or **Dramatic**.
 - **Voice:** open the list and press **Hear this voice** beside a name to listen first. That works before anything is installed.
 - **Speed of speech** is for **Fast** only.
 
@@ -506,13 +519,15 @@ The same composer makes effects. In **Effects**, go to the moment where you want
 |---|---|
 | English, American | Heart `af_heart`, Bella `af_bella`, Michael `am_michael`, Fenrir `am_fenrir` |
 | English, British | Emma `bf_emma`, George `bm_george` |
-| Hindi | Alpha `hf_alpha`, Omega `hm_omega` |
+| Hindi and Bangla | Alpha `hf_alpha`, Beta `hf_beta`, Omega `hm_omega`, Psi `hm_psi` |
 | Spanish | Dora `ef_dora`, Alex `em_alex` |
 | French, Italian, Portuguese | Siwis `ff_siwis`, Sara `if_sara`, Dora `pf_dora` |
 
 **Recording the voice:** write what each scene says, then press **Record voice**. Only lines that changed are recorded again. Another voice, way of speaking or speed makes every line count as changed. **Undo** takes that back, and the recordings fit again.
 
-There is no Bangla voice. For Bangla, or to use your own voice, [record yourself](#talking-videos-and-your-own-voice) in the scene.
+**Hindi and Bangla:** write the lines in their own letters. With **Fast**, choose one of the four voices above. With **Expressive**, the English voices speak them too. Numbers, prices, phone numbers and English words in a line are read out in that language.
+
+To use your own voice, [record yourself](#talking-videos-and-your-own-voice) in the scene.
 
 ## 12. 3D shots
 
@@ -559,7 +574,7 @@ Press **Export**. Finished videos go to the `exports` folder of your video, or t
 | Frames a second | 24, 30 or 60 |
 | File type | H.264 plays everywhere. HEVC makes smaller files. ProRes 422 HQ is for more editing and makes very large files |
 | Quality | Small file, High or Best. Not for ProRes |
-| Motion blur, takes longer | On or off. Not for ProRes |
+| Motion blur | **None**, **Where it is fast** or **Everywhere**, which takes much longer. Not for ProRes |
 | Show in Finder when done | On or off |
 
 - The window shows how many videos it makes, about how big they are together and how much space is free. The files are named after the format and the version, such as `Summer sale 16x9 Hook 2.mp4`.
@@ -591,7 +606,7 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 | Claude Code | Writes and changes your video. It runs in the terminal with your own Claude account. |  |
 | Picture and video engine | Draws every frame, mixes the sound and writes the finished file. It comes inside the app. |  |
 | Voice | Speaks your lines on this Mac. Nothing you write is sent to a voice service. | 1.5 GB |
-| Expressive voice | Performs English lines with more emotion. Only needed when you choose the Expressive delivery. | 3.6 GB |
+| Expressive voice | Performs each line with feeling, in every language of the voices. Only needed when you choose the Expressive delivery. | 3.2 GB |
 | Music and effects | Composes music and makes sound effects on this Mac. Powered by Stability AI. Stable Audio 3 is free for people and companies that earn less than 1 million US dollars a year. Companies register once at stability.ai/community-license. What you make with it is yours. | 5.3 GB |
 | Apple Command Line Tools | Bloodshot needs them to build 3D shots and your own scene layouts. Free, from Apple, and shared with other apps. |  |
 | Bloodshot 3D | Builds 3D shots such as products, glass and liquid, and scene layouts made for one video. | 1.3 GB |
@@ -659,6 +674,8 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
                                     cut words out or put them back, cut um and uh, words said twice, shorten pauses
 ./studio music MOOD | \"WORDS\" [--takes N]   compose music as long as the video, three takes by default
 ./studio music --take N             use another take
+./studio beats [--cut]              the beat of the music; --cut lets the scenes change on it
+./studio pictures [FILE ...]        which pictures and videos look best, and how many faces they show
 ./studio sound NAME | \"WORDS\" [--seconds N] [--takes N] [--scene SCENE --at SECONDS]
                                     make a sound effect, and put it in a scene
 ./studio stills [SECONDS ...] [--format 16:9] [--with SCENE]
@@ -676,13 +693,15 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio template new ID NAME [\"Fact=words\" ...]           make another video from it
 ./studio template save NAME [--ask \"words=Fact\" ...]       keep this video as a template
 ./studio template [rename|copy|remove|export|import|preview] ...
+./studio plan                       show the scenes as a plan that waits for a yes
+./studio taste [add TEXT|remove N]  what the person likes, kept for all videos
 ./studio clip NAME                  build a 3D shot from clips/NAME.blood
 ./studio clip-check NAME FRAMES     look at frames of a 3D shot
 ./studio catalog [WORDS]            find things for 3D shots
 ./studio bloodshot ARGS             run Bloodshot itself
 ./studio update                     get the newest version of the app
 ./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
-                [--quality small|high|best] [--name NAME] [--blur]
+                [--quality small|high|best] [--name NAME] [--blur | --no-blur]
                 [--to FOLDER]           save there and not in the chosen folder
                 [--formats 9:16,16:9]   a video in each format, or all
                 [--versions hook,hook-2]  a video with each of these scenes, or all

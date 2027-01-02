@@ -45,7 +45,7 @@ You also need:
 - **[Claude Code](https://code.claude.com/docs/en/setup)** and your own Claude account. It writes the scenes. Without it you can still edit by hand.
 - **Apple's Command Line Tools**, free, only for 3D shots and for layouts made for one video. To install them, run `xcode-select --install` in Terminal.
 
-The app downloads the rest when you ask for it in its **System** window: the voice (about 1.5 GB), music and effects (5.2 GB to download, 3.3 GB on the disk), 3D (about 1.8 GB) and the Expressive voice (about 3.6 GB). Only the voice is needed for most videos.
+The app downloads the rest when you ask for it in its **System** window: the voice (about 1.5 GB), music and effects (5.2 GB to download, 3.3 GB on the disk), 3D (about 1.8 GB) and the Expressive voice (about 3.2 GB). Only the voice is needed for most videos.
 
 ### Install
 

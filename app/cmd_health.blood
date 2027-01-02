@@ -70,7 +70,7 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     let more = Need { id: "expressive", name: "Expressive voice", why: "Performs each line with feeling, in every language of the voices. Only needed when you choose the Expressive delivery.", expect: 3200000000, size: disk_size(below(root, ["models/expressive"])) }
     let whole = true
     for f in ["ve.safetensors", "t3_mtl23ls_v3.safetensors", "s3gen.safetensors", "grapheme_mtl_merged_expanded_v1.json"] { if !is_there("$root/models/expressive/$f") { whole = false } }
-    if whole { more.act = "remove" } else if more.size > 1000000 { more.state = "broken"; more.note = "The download is not complete."; more.act = "repair" } else { more.state = "optional"; more.act = "install" }
+    if whole { more.act = "remove" } else if more.size > 1000000 { more.state = "broken"; more.note = if is_there("$root/models/expressive/t3_cfg.safetensors") { "There is a new one that speaks every language. Press Repair to get it, about 2.1 GB." } else { "The download is not complete." }; more.act = "repair" } else { more.state = "optional"; more.act = "install" }
     c.needs_of.push(more)
 
     let song = Need { id: "music", name: "Music and effects", why: "Composes music and makes sound effects on this Mac. Powered by Stability AI. $COMPOSER_TERMS", expect: 5300000000, size: disk_size(below(root, ["models/music", "music"])) }

@@ -76,7 +76,7 @@ The person sees each scene you change before and after, and can put it back. So 
 - `say`: what the voice says. Write numbers the way they are spoken. Leave empty for a silent scene.
 - `duration`: optional seconds. Without it a scene lasts as long as its voice line, or 3 seconds when silent. A scene is never shorter than its voice.
 - `media`: image or video in `assets/`. For video, `mediaStart` skips seconds, and `mediaSound: true` keeps its sound at `mediaVolume` (0 to 1).
-- `transition`: `cut`, `fade`, `slide`, `rise`, `zoom` or `wipe`. Set it for the whole video or on one scene. `transitionLen` is its length in seconds (0.45).
+- `transition`: `cut`, `fade`, `slide`, `rise`, `zoom`, `wipe`, `push`, `lift`, `whip`, `through`, `blur` or `circle`. Set it for the whole video or on one scene. `transitionLen` is its length in seconds (0.45).
 - `captions/style`: `box`, `plain`, `bold`, `word` (one large word at a time) or `brand`. `captions/lit` is the colour of the word being spoken, and `captions/upper: true` writes in capitals.
 - `captions: false` on a scene hides them there.
 - `place/KEY`, `fx/KEY` and `move/KEY` on a scene: where an element is, how it looks, and how it moves. `objects`: things on top of the layout. Leave the ones the person made as they are. `./studio set` and `./studio object` write them and check the values.
@@ -126,6 +126,8 @@ Text shrinks to fit, but short headlines look better: aim for 2 to 6 words.
 | `./studio words SCENE` | what is said in the scene's recording. `--cut 12-18,25`, `--keep`, `--fillers`, `--repeats`, `--pauses`, `--all`, `--listen`, `--lang` |
 | `./studio own-voice SCENE FILE` | a recording as the scene's voice. `--clean` for a raw microphone recording, `--remove` for the made voice |
 | `./studio music MOOD` or `"DESCRIPTION"` | compose three takes as long as the video, and use the first. `--takes 1` makes one, `--take 2` uses another, and without words it uses `music/about` |
+| `./studio beats` | the beat of the music. `--cut` lets the scenes change on it |
+| `./studio pictures [FILE ...]` | which pictures and videos look best, and how many faces they show |
 | `./studio sound NAME` or `"DESCRIPTION"` | make three takes of a sound effect, and with `--scene SCENE --at SECONDS` put the first in the video. `--seconds 4`, `--takes 1` |
 | `./studio stills [SECONDS ...]` | pictures side by side in `.studio/sheet.jpg`. `--motion [SCENE ...]` shows how each scene comes in, stands and goes out, in `.studio/motion-1.jpg` and so on. `--format 16:9` and `--with SCENE` show another format or version |
 | `./studio layouts` | build `scenes.blood` |
@@ -134,7 +136,7 @@ Text shrinks to fit, but short headlines look better: aim for 2 to 6 words.
 | `./studio template` | `list` and `show ID`; `use ID "Fact=words" ...` fills this video, with `--replace` when it has scenes; `new ID NAME "Fact=words" ...` makes another video from it; `save NAME --ask "words on screen=Fact"` keeps this video as a template, only when asked |
 | `./studio clip NAME`, `clip-check NAME f0,f30` | 3D shots |
 | `./studio brand` | the brands the person keeps for all videos. `brand use NAME` puts one on this video: colours, fonts, logo and caption style. `brand save NAME` keeps this one; only when asked |
-| `./studio export` | the finished video. `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores`. It is saved where the person chose; `--to FOLDER` is for another place, when they ask for it |
+| `./studio export` | the finished video. `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores`, `--blur` or `--no-blur`. It is saved where the person chose; `--to FOLDER` is for another place, when they ask for it |
 | `./studio export --formats all --versions all` | a video for each format and each version, named such as `Summer sale 16x9 Hook price.mp4`. Or name them: `--formats 9:16,1:1 --versions hook,hook-price` |
 | `./studio export --continue` | goes on with an export that was stopped, without making finished parts again |
 | `./studio update` | gets the newest version of the app, only when the person asks. They press **Restart to update** in the app. `update look` only says whether there is one |
