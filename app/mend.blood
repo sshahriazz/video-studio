@@ -26,11 +26,20 @@ fn App.mend(a: App) -> Option<(str, Msg)> {
     if !a.bad { return .None }
     for j in a.jobs.all { if j.state == "failed" && t.starts_with(j.title) { return .Some(("See why", act("jobs.open", "${j.id}"))) } }
     if t.starts_with("The system check") { return .Some(("Check again", act("health.check", ""))) }
+    if t.starts_with("The update could not start") { return .Some(("Try again", act("update.restart", ""))) }
     if t.ends_with("needs attention.") { return .Some(("See what to do", act("health.open", ""))) }
     if t.contains("disk has room") { return .Some(("See what takes room", act("health.open", ""))) }
+    if t.starts_with("There is no video in that folder") || t.starts_with("That video is no longer there") { return .Some(("Open a video", act("place.open", ""))) }
+    if t.contains("window could not be opened") || t.contains("could not start") || t.contains("could not be saved") || t.contains("could not be written") { return .Some(("Check this Mac", act("health.open", ""))) }
+    if !a.dir.is_empty() {
+        if t.starts_with("That file ") || t.contains("finished video") { return .Some(("Export again", act("jobs.export", ""))) }
+        if t.starts_with("That take ") || t.starts_with("That sound ") || t.starts_with("The recording ") { return .Some(("Go to Sound", act("app.tab", "4"))) }
+        if !a.hist.opened && t.starts_with("That version ") { return .Some(("See the history", act("hist.open", ""))) }
+        if t.starts_with("Finder could not show it") { return .Some(("Show files", act("side.shelf", ""))) }
+        if t.starts_with("This scene has no 3D shot") { return .Some(("Ask Claude", act("stage.ask", ""))) }
+    }
     if t.starts_with("The folder for your videos is not there") { return .Some(("Choose folder", act("place.videos", ""))) }
-    if t.starts_with("The update could not start") { return .Some(("Try again", act("update.restart", ""))) }
-    if t.contains("You can download it from the website") { return .Some(("What is new", act("update.notes", ""))) }
+    if t.contains("You can download it from the website") { return .Some(("Open the page", act("update.notes", ""))) }
     if !a.dir.is_empty() { return place_to(a.doc, t) }
     .None
 }

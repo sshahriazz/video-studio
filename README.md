@@ -16,8 +16,9 @@ Inhouse is a Mac app for small marketing teams, agencies and shop owners who nee
 - **Voices in seven languages**, English, Bangla, Hindi, Spanish, French, Italian and Portuguese, that can speak calmly, naturally, lively or dramatically.
 - **Talking videos cut by their words.** Film yourself, or record your voice in the app. It writes down what you say, and when you delete a word, picture, sound and captions leave it out.
 - **Music and sound effects composed on your Mac** from a mood or your own words, as long as the video, in three takes to choose from.
-- **One video in four formats**, and several openings to try, exported together.
-- **Every step is kept.** Look at the video as it was, and bring back all of it, one scene, or only its words, look, voice or music.
+- **One press for TikTok, Reels, Shorts, YouTube or a client.** Or one video in four formats, with several openings to try, exported together.
+- **Earlier versions, kept by themselves.** Look at the video as it was, and bring back all of it, one scene, or only its words, look, voice or music.
+- **It says what comes next.** Each video shows how far it is, with a button for the next step. Any setting can be found by its name.
 - **Everything works by hand and with Claude Code**, with the same settings and the same undo.
 
 Voice, music, 3D and the finished video are all made on your Mac.
@@ -82,12 +83,13 @@ shasum -a 256 ~/Downloads/Inhouse-*.zip
 ### Your first video
 
 1. Press **System** and install **Voice**. Sign in to Claude Code there if it asks.
-2. Press **Templates**, pick one, fill in your facts and press **Make this video**. Or press **New video** under **Your videos**, give it a name, choose 9:16 for a reel and start blank.
+2. Press **Templates**, pick one, fill in your facts and press **Make this video**. Or press **New video**, give it a name, say what it is about and choose 9:16 for a reel.
 3. In **Brief**, write who the video is for, what they should do and what it must say. Press **Add files** for your pictures and logo.
-4. Press **Write it with Claude** and watch the scenes appear, or fill up.
+4. Press **Write it with Claude**, say yes to its plan, and watch the scenes appear, or fill up.
 5. Click anything in the picture to change it, or press **Ask Claude** and say what you want.
 6. In **Sound**, pick a mood under **Music** and press **Compose three takes**. The app asks for the composer the first time.
-7. Press **Export**. The finished video is in the `exports` folder of your video, or in the folder you choose there.
+7. Made a mistake? Press **History** and go back to how it was.
+8. Press **Export** and say where the video goes, such as **TikTok**. The finished video is in the `exports` folder of your video, or in the folder you choose there.
 
 [FEATURES.md](FEATURES.md) explains the rest.
 
@@ -125,7 +127,7 @@ Reading the code is welcome. Copying, changing, building or reusing it needs wri
 
 A video is a folder, and its `project.json` holds everything. The window, Claude Code and the commands all change that one file. Long work runs as a job: the app starts itself again with a command, so a button and the terminal run the same code. The preview and the export use the same engine, so what you see is what you get.
 
-`app/` has one file for each part of the window: `home` (videos), `templates`, `stage` (picture), `line` (timeline), `side` (left panel), `thing` and `dress` (objects and how they look), `paint` (gradients and patterns), `styles` (ready looks), `layouts`, `versions` (formats and versions), `sound`, `music`, `noise` (sound effects), `look3` (3D editor), `words` and `cuts` (editing by words), `own` (recording a voice), `update` (new versions), `jobs`, `health` (System). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
+`app/` has one file for each part of the window: `home` and `cards` (videos), `bar` (the top, and Claude's panel), `templates`, `stage` (picture), `line` (timeline), `side` (left panel), `find` (finding a setting), `shelf` (files), `history` and `history_view` (earlier versions), `thing` and `dress` (objects and how they look), `paint` (gradients and patterns), `styles` (ready looks), `layouts`, `versions` (formats and versions), `sound`, `music`, `noise` (sound effects), `look3` (3D editor), `words` and `cuts` (editing by words), `own` (recording a voice), `update` (new versions), `jobs`, `health` (System), `mend` (the button beside a problem). `core` has what they share, `film` turns the project into what the engine reads, and the `cmd_` files are the commands.
 
 ### Build it
 
@@ -151,6 +153,7 @@ export BLOOD=$(echo "$PWD"/../bloodshot/.toolchain/blood*/bin/blood)
 ./pack.sh
 ./tools/smoke.sh "build/Inhouse.app"
 python3 tools/golden.py "build/Inhouse.app"   # compares small videos with the approved ones in tests/golden
+python3 tools/history.py "build/Inhouse.app"  # stops the app in the middle of its work, and looks for lost versions
 ```
 
 The result is `build/Inhouse.app`. An app you build yourself opens without these steps.

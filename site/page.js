@@ -177,6 +177,10 @@ $('#guides .mini').onclick = e => { const on = $('.phone').classList.toggle('on'
 $$('#ways button').forEach(b => b.onclick = () => { const c = $('#cuts'); c.className = 'cuts'; void c.offsetWidth; c.classList.add(b.textContent.toLowerCase()); $$('#ways button').forEach(x => x.classList.toggle('on', x === b)) })
 const see = $$('#see button'), seeing = $$('#see img')
 see.forEach((b, i) => b.onclick = () => see.forEach((x, n) => { x.setAttribute('aria-pressed', n === i); seeing[n].classList.toggle('on', n === i) }))
+const past = $$('#past button'), pasts = $$('#past img')
+// The picked version stands in front, the others wait beside it in their order.
+function goTo(i) { past.forEach((b, n) => b.setAttribute('aria-pressed', n === i)); pasts.forEach((im, n) => { im.classList.toggle('on', n === i); im.style.setProperty('--o', n - i); im.style.setProperty('--p', (i - 2) / 2); im.style.zIndex = 9 - Math.abs(n - i) }) }
+past.forEach((b, i) => b.onclick = () => goTo(i)); pasts.forEach((im, i) => im.onclick = () => goTo(i)); goTo(4)
 const SAY = { ' ': 'Play or pause', z: 'Undo', b: 'Split at the playhead', d: 'Duplicate', e: 'Export' }, ks = $('#keysay'), ks0 = ks.textContent
 $$('#keys kbd').forEach(k => { const a = () => { k.classList.add('on'); ks.textContent = SAY[k.dataset.k] }, z = () => { k.classList.remove('on'); ks.textContent = ks0 }; k.addEventListener('pointerenter', a); k.addEventListener('pointerleave', z) })
 
