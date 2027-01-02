@@ -26,6 +26,23 @@ fn hear(file: str) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     is_there(file) && sound_shell(HEAR, ["${engines_dir()}/cache/heard.pid", file.clone()])
 }
 fn App.performs(a: App) -> bool { a.doc.text("voice/engine") == "expressive" }
+/// Why a voice cannot say this text, or nothing. A voice reads letters it never learned as noise, and says nothing about it.
+pub fn voice_cannot(voice: str, engine: str, text: str) -> str {
+    for ch in text.chars() {
+        let c: u32 = ch + 0u32
+        if c >= 0x985u32 && c <= 0x9b9u32 { return "There is no voice for Bangla yet. Record this line yourself, or add a recording." }
+        if c >= 0x904u32 && c <= 0x939u32 { if engine == "expressive" || !voice.starts_with("h") { return "This voice does not speak Hindi. Choose Alpha (hf_alpha) or Omega (hm_omega), and Fast." } }
+        // Cyrillic to Arabic, the other scripts of India to Korean, and Chinese and Japanese.
+        else if (c >= 0x400u32 && c < 0x900u32) || (c >= 0xa00u32 && c < 0x1200u32) || (c >= 0x3040u32 && c < 0xd7a4u32) { return "No voice here can read these letters. Record this line yourself, or add a recording." }
+    }
+    ""
+}
+test "a voice is not given letters it cannot read" {
+    assert voice_cannot("af_heart", "fast", "Fresh basil, $24. Café – naïve!").is_empty()
+    assert voice_cannot("hf_alpha", "fast", "বাংলা").contains("Bangla") && voice_cannot("af_heart", "fast", "हिन्दी").contains("Hindi")
+    assert voice_cannot("hf_alpha", "fast", "हिन्दी app।").is_empty() && !voice_cannot("hf_alpha", "expressive", "हिन्दी").is_empty()
+    assert !voice_cannot("af_heart", "fast", "привет").is_empty() && !voice_cannot("af_heart", "fast", "こんにちは").is_empty()
+}
 fn speaks_english(id: str) -> bool { id.starts_with("a") || id.starts_with("b") }
 
 /// The voice of the whole video. Changing it makes every recorded line out of date, which Undo takes back.
@@ -38,6 +55,11 @@ fn view_speaker(a: App, mut v: ui.View<Msg>) {
     if a.performs() {
         if !speaks_english(now) { wrapped(a.look, mut v, "english", "Expressive speaks English only. Pick an English voice, or go back to Fast.", w, true) }
         if a.health.seen is .Some(c) { for x in c.needs_of { if x.id == "expressive" && x.state != "ready" { wrapped(a.look, mut v, "need", "The first recording downloads this voice, ${gb(x.expect)}. That can take a while.", w, false) } } }
+    }
+    for s in a.doc.scenes() {
+        if !a.doc.text("scenes/$s/voiceFile").is_empty() { continue }
+        let why = voice_cannot(now, a.doc.text("voice/engine"), a.doc.text("scenes/$s/say"))
+        if !why.is_empty() { wrapped(a.look, mut v, "cannot", why, w, true); break }
     }
     let open = a.side.list == "voice/name"
     let shown = now.clone()

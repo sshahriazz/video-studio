@@ -140,8 +140,12 @@ pub fn voice_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
         voice_json([], dir, d)
         return
     }
-    if !is_there(voice_home()) { install_command(res, "voice")? }
     let engine = voice_or(d, "engine", "fast")
+    for id in todo {
+        let why = voice_cannot(voice_or(d, "name", "af_heart"), engine, d.text("scenes/$id/say"))
+        if !why.is_empty() { fail Trouble { why: "$id: $why", code: "voice_language", scene: id.clone() } }
+    }
+    if !is_there(voice_home()) { install_command(res, "voice")? }
     if engine == "expressive" && !is_there("${engines_dir()}/models/expressive/.ready-1") { install_command(res, "expressive")? }
     let _ = try { std.sys.Fs.make_dir_all("$dir/voice")?; std.sys.Fs.make_dir_all("$dir/.studio")?; true } catch { _ => false }
     let log = "$dir/.studio/voice-error.txt"

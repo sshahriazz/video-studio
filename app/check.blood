@@ -97,6 +97,8 @@ pub fn doc_issues(res: str, d: Doc) -> Vec<Issue> needs { std.sys.Fs } {
     let rules = try { std.json.Value.parse(std.sys.Fs.read_text("$res/template/project.schema.json")?)? } catch { _ => return out }
     schema_look(rules, rules, d.root, "", mut out)
     for id in d.all_scenes() {
+        let why = if d.text("scenes/$id/voiceFile").is_empty() { voice_cannot(voice_or(d, "name", "af_heart"), voice_or(d, "engine", "fast"), d.text("scenes/$id/say")) } else { "" }
+        if !why.is_empty() { out.push(schema_issue("voice_language", "problem", "scenes/$id/say", "$id: the voice cannot say this line.", why)) }
         let all = d.things(id)
         if all.len() > MOST_THINGS { out.push(schema_issue("too_many_objects", "problem", "scenes/$id/objects", "Scene $id has ${all.len()} objects, and $MOST_THINGS is the most a scene shows.", "Take some out, or put them in another scene.")) }
         for i in 0..all.len() {
