@@ -18,7 +18,9 @@ pub struct Update {
     /// Look once a day and download by itself.
     auto: bool = true, looked: i64 = 0
     /// When to think about it next, and whether the app should close now.
-    due: u64 = 0, leave: bool = false }
+    due: u64 = 0, leave: bool = false
+    /// When this version opened its window, until it has said that it works.
+    born: u64 = 0 }
 
 fn update_dir() -> str needs { std.sys.Env } { "${data_dir()}/update" }
 /// Where versions are published. Another place can be named to try an update; it still needs our key.
@@ -110,7 +112,13 @@ fn update_command(res: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process,
     if what == "look" { tell("Inhouse $v is there. You have ${u.mine}. Run ./studio update to get it"); return }
     // By itself the app does not try one again that did not open here.
     if what == "auto" && u.failed == v { return }
-    if u.ready != v { get_update(v, u.mine)?; u.ready = v.clone(); keep_update(u) }
+    if u.ready != v {
+        get_update(v, u.mine)?
+        // The switch may have been turned while it was downloading.
+        u.auto = read_update(contents_of(res)).auto
+        u.ready = v.clone()
+        keep_update(u)
+    }
     tell_part(1.0, "Inhouse $v is ready")
     tell("Inhouse $v is ready. Press Restart to update in the app")
 }
@@ -118,23 +126,22 @@ fn update_command(res: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process,
 // ---------- in the app
 
 /// Waits until the app $1 is gone, puts the new app $3 in the place of $2, and opens it. The old one waits beside it. When
-/// the new one has not written $4/started after 40 seconds, the old one comes back.
+/// the new one has not written $4/started after 90 seconds, the old one comes back.
 const CHANGE: str = "app=$$1; here=$$2; new=$$3; at=$$4; v=$$5; side=$${here%/*}; old=$$side/.inhouse-old.app; next=$$side/.inhouse-new.app
 n=0; while kill -0 $$app 2>/dev/null && [ $$n -lt 300 ]; do sleep 0.1; n=$$((n + 1)); done
 rm -rf \"$$old\" \"$$next\"; rm -f \"$$at/started\"
 /usr/bin/ditto \"$$new\" \"$$next\" && mv \"$$here\" \"$$old\" || { rm -rf \"$$next\"; printf %s \"$$v\" > \"$$at/failed\"; /usr/bin/open -n \"$$here\"; exit; }
 mv \"$$next\" \"$$here\" || { mv \"$$old\" \"$$here\"; printf %s \"$$v\" > \"$$at/failed\"; /usr/bin/open -n \"$$here\"; exit; }
 /usr/bin/open -n \"$$here\"
-n=0; while [ ! -f \"$$at/started\" ] && [ $$n -lt 80 ]; do sleep 0.5; n=$$((n + 1)); done
+n=0; while [ ! -f \"$$at/started\" ] && [ $$n -lt 180 ]; do sleep 0.5; n=$$((n + 1)); done
 if [ -f \"$$at/started\" ]; then rm -rf \"$$old\" \"$$at/new\"; exit; fi
 mv \"$$here\" \"$$next\" && mv \"$$old\" \"$$here\" && rm -rf \"$$next\" \"$$at/new\"; printf %s \"$$v\" > \"$$at/failed\"; /usr/bin/open -n \"$$here\""
 
-/// The window is open: says so to what may have put this version here, and takes in how that went.
+/// Takes in how the last update went. That this version works is said later, by `tick_update`.
 fn update_started(mut a: App) needs { std.sys.Fs, std.sys.Env } {
     a.update = read_update(contents_of(a.res))
     let at = update_dir()
     if !is_there(at) { return }
-    let _ = try { std.sys.Fs.write_atomic("$at/started", std.bytes.of_str(a.update.mine).view_of())?; true } catch { _ => false }
     let bad = home_read("$at/failed").trim().clone()
     if bad.is_empty() { return }
     let _ = try { std.sys.Fs.remove("$at/failed")?; true } catch { _ => false }
@@ -145,7 +152,12 @@ fn update_started(mut a: App) needs { std.sys.Fs, std.sys.Env } {
 }
 /// Looks once a day, while nothing else works. The app itself is never closed without the person.
 fn tick_update(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
-    if a.update.due == 0 { a.update.due = a.now + 20000000000; return }
+    if a.update.due == 0 { a.update.due = a.now + 20000000000; a.update.born = a.now; return }
+    // It has drawn its window and worked for a while. Now what put this version here may throw the old one away.
+    if a.update.born > 0 && a.now > a.update.born + 8000000000 {
+        a.update.born = 0
+        if is_there(update_dir()) { let _ = try { std.sys.Fs.write_atomic("${update_dir()}/started", std.bytes.of_str(a.update.mine).view_of())?; true } catch { _ => false } }
+    }
     if a.now < a.update.due { return }
     a.update.due = a.now + 600000000000
     if !a.update.auto || a.update.mine.is_empty() || !a.update.ready.is_empty() { return }
@@ -157,7 +169,7 @@ fn tick_update(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
 }
 fn update_ended(mut a: App, j: Job) needs { std.sys.Fs, std.sys.Env } {
     let was = a.update.ready.clone()
-    a.update = Update { due: a.update.due, ..read_update(contents_of(a.res)) }
+    a.update = Update { due: a.update.due, born: a.update.born, ..read_update(contents_of(a.res)) }
     a.dirty = true
     if j.kind == "newer" && !a.update.ready.is_empty() && was != a.update.ready && a.note.is_empty() { a.say("Inhouse ${a.update.ready} is ready. Restart to update when it suits you.") }
 }
@@ -174,6 +186,7 @@ pub fn do_update(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost,
             // macOS runs an app that was never moved out of Downloads from a place that nobody can write to.
             if !here.ends_with(".app") || here.contains("/AppTranslocation/") { a.warn("Move Inhouse to your Applications folder first. Then open it there and update."); return true }
             if !ask_tool("/bin/sh", ["-c", "[ -w \"$$1\" ] && [ -w \"$$2\" ]", "sh", here.clone(), side], "", [], 5).ok { a.warn("This Mac does not let you change $here. Ask whoever looks after it, or move Inhouse to a folder of your own."); return true }
+            if !save_to_leave(mut a) { return true }
             let said = home_run("/bin/sh", ["-c", "(/bin/sh -c \"$$0\" change \"$$@\") >/dev/null 2>&1 </dev/null &", CHANGE, "${std.sys.Process.pid()}", here, "${update_dir()}/new/Inhouse.app", update_dir(), a.update.ready.clone()])
             if !said.ok { a.warn("The update could not start. Try again."); return true }
             a.update.leave = true

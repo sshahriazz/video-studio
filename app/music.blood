@@ -100,7 +100,7 @@ pub fn music_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, 
     if about.len() < 4 { fail Trouble { why: "\"$about\" is too short. Name the style, the instruments, the feeling and the speed." } }
     compose_music(res, dir, about, takes)?
 }
-fn use_song(dir: str, n: u64) needs { std.sys.Fs } fails { Trouble } {
+fn use_song(dir: str, n: u64) needs { std.sys.Clock, std.sys.Fs } fails { Trouble } {
     if !is_there("$dir/music/$n.wav") {
         let all = ""
         for s in songs_of(dir) { if !all.is_empty() { all.push(", ") }; all.push("${s.n}") }
@@ -110,7 +110,6 @@ fn use_song(dir: str, n: u64) needs { std.sys.Fs } fails { Trouble } {
     d.set("music/file", json_text("music/$n.wav"), 1)
     save_doc(dir, d)?
 }
-fn save_doc(dir: str, d: Doc) needs { std.sys.Fs } fails { Trouble } { try { std.sys.Fs.write_atomic("$dir/project.json", std.bytes.of_str(home_pretty(d.root)).view_of())? } catch { _ => fail Trouble { why: "The music could not be saved in this project." } } }
 fn compose_music(res: str, dir: str, about: str, takes: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
     if !composer_there() { fail no_composer("Composing") }
     let d = load_doc(dir)?

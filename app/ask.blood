@@ -1,0 +1,100 @@
+/// What the app asks Claude Code for. A request is pasted into the terminal, so it must only go there while Claude Code is
+/// the program that reads it. A shell would run the words of a brief as commands, and a question that Claude is asking
+/// would take the Enter for a yes.
+namespace studio
+
+pub struct Asks {
+    /// Requests that wait for their turn, the next one first.
+    all: Vec<str> = []
+    /// When the terminal was last looked at, when Claude Code was last started in it, and what the person was told.
+    looked: u64 = 0, begun: u64 = 0, told: str = ""
+}
+/// Claude Code needs a few seconds to read what it is given at its start.
+const ASK_START: u64 = 8000000000
+/// Where a request waits for a Claude Code that is started with it.
+const ASK_FILE: str = ".studio/request.txt"
+
+/// What runs in the front of the terminal below this app: `claude`, `shell`, another program's name, or nothing when it cannot
+/// be told. `list` has a line for each program: its number, its parent's, its group's, the group in front, and its command.
+fn in_front(list: str, me: u32) -> str {
+    let rows: Vec<(u32, u32, u32, u32, str)> = []
+    for l in list.split("\n") {
+        let n: Vec<u32> = []
+        let words: Vec<str> = []
+        for w in l.split(" ") { if w.is_empty() { continue }; if n.len() < 4 { n.push(std.num.parse_u32(w) ?? 0u32) } else { words.push(w.clone()) } }
+        if n.len() == 4 && !words.is_empty() { rows.push((n[0], n[1], n[2], n[3], std.text.join(words, " "))) }
+    }
+    for i in 0..rows.len() {
+        let s = rows[i].clone()
+        // The jobs of the app have no terminal, so nothing is in front of them.
+        if s.1 != me || s.3 == 0u32 || s.3 == 4294967295u32 || !ask_leaf(s.4).ends_with("zsh") { continue }
+        if s.3 == s.2 { return "shell" }
+        let name = ""
+        for k in 0..rows.len() { let x = rows[k].clone(); if x.2 == s.3 {
+            if is_claude(x.4) { return "claude" }
+            if name.is_empty() || x.0 == s.3 { name = ask_leaf(x.4) }
+        } }
+        return name
+    }
+    ""
+}
+/// The name of the program in a command, without its folder and the sign of a login shell.
+fn ask_leaf(cmd: str) -> str { let first = cmd.split(" ")[0].clone(); let l = side_leaf(first); if l.starts_with("-") { l[1..l.len()].clone() } else { l } }
+fn is_claude(cmd: str) -> bool {
+    let w = cmd.split(" ")
+    if ask_leaf(cmd) == "claude" { return true }
+    // Installed with npm, it is a script that node runs.
+    (ask_leaf(cmd) == "node" || ask_leaf(cmd) == "bun") && w.len() > 1 && (w[1].ends_with("/claude") || w[1].contains("claude-code"))
+}
+/// True when Claude Code waits for the person to choose something, such as whether it may run a command.
+fn asks_back(screen: str) -> bool { screen.contains("❯ 1.") || screen.contains("Do you want to proceed?") || screen.contains("Enter to confirm") }
+
+/// Takes in new requests and sends the next one when Claude Code can take it. Runs on every turn of the main loop.
+fn Term.ask(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, pty.PtySys } {
+    for text in [a.stage.ask.clone(), a.side.ask.clone(), a.health.ask.clone()] { if !text.is_empty() { a.asks.all.push(text.clone()); a.asks.looked = 0 } }
+    a.stage.ask = ""; a.side.ask = ""; a.health.ask = ""
+    if a.asks.all.is_empty() || a.now < a.asks.looked + 400000000 { return }
+    a.asks.looked = a.now
+    let who = in_front(ask_tool("/bin/ps", ["-axo", "pid=,ppid=,pgid=,tpgid=,args="], "", [], 5).text, std.sys.Process.pid())
+    // `claude` alone only opens it, for signing in.
+    let (next, open) = (a.asks.all[0].clone(), a.asks.all[0] == "claude")
+    if who == "claude" {
+        if open { ask_sent(mut a); return }
+        let screen = ""
+        for i in 0..a.pane.term.rows() { screen.push(a.pane.term.row_text(i)); screen.push("\n") }
+        if asks_back(screen) { ask_wait(mut a, "Claude is asking you something in the terminal. Answer it, then your request goes next."); return }
+        if !a.pane.term.modes().bracketed_paste { return }
+        t.write(a.pane.term.encode_paste(next).view_of().to_vec())
+        t.type_in("\r")
+        ask_sent(mut a)
+        return
+    }
+    if who != "shell" { if !who.is_empty() { ask_wait(mut a, "The terminal is busy with $who. Your request to Claude goes when that is done.") }; return }
+    // Claude Code is being started, or was there and was closed.
+    if a.now < a.asks.begun + ASK_START { return }
+    a.asks.begun = a.now
+    if !open {
+        if !(try { std.sys.Fs.write_atomic("${t.dir}/$ASK_FILE", std.bytes.of_str(next).view_of())?; true } catch { _ => false }) { a.warn("The request could not be given to Claude. Check that the disk has room."); ask_sent(mut a); return }
+    }
+    // The shell hands the text over as it is: what a command gives inside quotes is not read as a command again.
+    t.type_in("\u{15}cd ${ask_quoted(t.dir)} && ${claude_line(if open { "" } else { "\"$$(cat $ASK_FILE)\"" })}\r")
+    ask_sent(mut a)
+}
+/// Starts Claude Code, or says what to do when it is not there.
+fn claude_line(with_: str) -> str { "if command -v claude >/dev/null; then claude${if with_.is_empty() { "" } else { " $with_" }}; else echo 'Claude Code is not installed. Open System in Inhouse, and press the button next to it.'; fi" }
+fn ask_quoted(path: str) -> str { "'${path.replace("'", "'\\''")}'" }
+fn ask_sent(mut a: App) { let _ = try { let _ = a.asks.all.remove(0)?; true } catch { _ => false }; if !a.asks.told.is_empty() { a.asks.told = ""; a.say("Sent to Claude. Watch the terminal on the right.") }; a.in_term = true }
+fn ask_wait(mut a: App, why: str) { if a.asks.told != why { a.asks.told = why.clone(); a.say(why) } }
+
+test "a request goes to Claude Code and never to a shell" {
+    let me = 10u32
+    let list = "10 1 10 0 /Applications/Inhouse.app/Contents/MacOS/studio\n20 10 20 30 -zsh\n30 20 30 30 claude\n31 30 30 30 node helper.js\n40 10 40 0 /bin/sh -c job"
+    assert in_front(list, me) == "claude"
+    assert in_front("20 10 20 20 /bin/zsh -l\n21 1 21 21 claude", me) == "shell"
+    assert in_front("20 10 20 50 -zsh\n50 20 50 50 vim brief.md", me) == "vim"
+    assert in_front("20 10 20 50 -zsh\n50 20 50 50 node /opt/homebrew/bin/claude", me) == "claude"
+    assert in_front("40 10 40 0 /bin/sh -c job", me) == ""
+    assert asks_back("Do you want to make this edit?\n❯ 1. Yes\n  2. No")
+    assert !asks_back("> Make the title larger")
+    assert ask_quoted("/a/it's here") == "'/a/it'\\''s here'"
+}

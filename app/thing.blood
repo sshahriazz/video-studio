@@ -256,15 +256,15 @@ fn told_scene(d: Doc, args: Vec<str>, at: u64) -> str fails { Trouble } {
     s
 }
 /// Saves what a command changed. What the schema would not take is refused, and nothing is saved then.
-fn told_save(res: str, dir: str, d: Doc, scene: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn told_save(res: str, dir: str, d: Doc, scene: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let before: Vec<str> = []
     for x in doc_issues(res, load_doc(dir)?) { before.push(x.line()) }
     for x in doc_issues(res, d) { if x.scene == scene && x.level == "problem" && !before.contains(x.line()) { fail Trouble { why: "${x.line()} Nothing was changed.", code: x.code.clone(), scene: scene.clone() } } }
-    if !home_write("$dir/project.json", d.root) { fail Trouble { why: "project.json could not be written." } }
+    save_doc(dir, d)?
 }
 fn thing_line(x: std.json.Value) -> str { let what = if fk_str(x, "text").is_empty() { if fk_str(x, "file").is_empty() { fk_str(x, "shape") } else { fk_str(x, "file") } } else { "\"${fk_str(x, "text")}\"" }; "${fk_str(x, "id")}: ${fk_str(x, "type")}${if what.is_empty() { "" } else { " $what" }}, x ${schema_number(fk_num(x, "x", 0.0))}, y ${schema_number(fk_num(x, "y", 0.0))}" }
 /// `object list [SCENE]`, `add SCENE TYPE field=value …`, `set SCENE ID field=value …`, `remove SCENE ID`, `order SCENE ID front`.
-fn object_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn object_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let d = load_doc(dir)?
     let what = if args.is_empty() { "list" } else { args[0].clone() }
     if what == "list" {
@@ -301,7 +301,7 @@ fn object_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sy
 }
 /// `set SCENE KEY field=value … [--format 16:9]`: the place and look of any element, in one format when that is named.
 /// An empty value takes the setting out.
-fn set_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn set_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let d = load_doc(dir)?
     let args = told_cut(args, mut d)?
     let s = told_scene(d, args, 0)?

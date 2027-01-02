@@ -27,6 +27,8 @@ pub fn act(what: str, arg: str) -> Msg { Msg.Do { what: what.clone(), arg: arg.c
 /// name in the film: `scenes/hook/fx/text.title/blur`.
 pub struct Doc {
     root: std.json.Value = std.json.Value.Null
+    /// As a command read it from disk, so that saving can tell what the command changed from what others did meanwhile.
+    from: std.json.Value = std.json.Value.Null
     /// Goes up with every change: compare it to know whether something made from the document is out of date.
     rev: u64 = 0
     saved: u64 = 0
@@ -131,10 +133,13 @@ fn with(v: std.json.Value, ps: Vec<str>, i: u64, new: Option<std.json.Value>) ->
         _ => { let o = std.json.object(); if new is .Some(_) { o.push(ps[i], with(std.json.Value.Null, ps, i + 1, new.clone())) }; o.finish() }
     }
 }
+/// Names the undo step of a change that was read from disk. Its text begins with a space, which means nothing in JSON.
+const FROM_DISK: str = "from disk"
 /// Remember the document as it is, unless the last step was the same change still going on. `now` is in nanoseconds.
 fn Doc.step(mut d: Doc, group: str, now: u64) {
+    if group == FROM_DISK { d.past.push(" ${d.root.encode()}") } else {
     if !group.is_empty() && group == d.group && now < d.touched + 1200000000 { d.touched = now; return }
-    d.past.push(d.root.encode())
+    d.past.push(d.root.encode()) }
     if d.past.len() > 200 { let _ = try { let _ = d.past.remove(0)?; true } catch { _ => false } }
     d.next = []
     d.group = group.clone()
@@ -145,13 +150,16 @@ pub fn Doc.drop(mut d: Doc, path: str, now: u64) { if !d.has(path) { return }; d
 /// Several changes as one undo step.
 pub fn Doc.set_all(mut d: Doc, all: Vec<(str, std.json.Value)>, group: str, now: u64) { d.step(group, now); for x in all { d.put(x.0, x.1) }; d.rev += 1 }
 fn swap(mut d: Doc, text: str) { d.root = try { std.json.Value.parse(text)? } catch { _ => return }; d.group = ""; d.rev += 1 }
-pub fn Doc.undo(mut d: Doc) -> bool { let old = try { d.past.pop()? } catch { _ => return false }; d.next.push(d.root.encode()); swap(mut d, old); true }
-pub fn Doc.redo(mut d: Doc) -> bool { let new = try { d.next.pop()? } catch { _ => return false }; d.past.push(d.root.encode()); swap(mut d, new); true }
+pub fn Doc.undo(mut d: Doc) -> bool { let old = try { d.past.pop()? } catch { _ => return false }; d.next.push("${if old.starts_with(" ") { " " } else { "" }}${d.root.encode()}"); swap(mut d, old); true }
+pub fn Doc.redo(mut d: Doc) -> bool { let new = try { d.next.pop()? } catch { _ => return false }; d.past.push("${if new.starts_with(" ") { " " } else { "" }}${d.root.encode()}"); swap(mut d, new); true }
+/// True when the next Undo, or the next Redo, is about a change that came from outside the window.
+pub fn Doc.undoes_others(d: Doc) -> bool { d.past.len() > 0 && d.past[d.past.len() - 1].starts_with(" ") }
+pub fn Doc.redoes_others(d: Doc) -> bool { d.next.len() > 0 && d.next[d.next.len() - 1].starts_with(" ") }
 /// The file changed on disk, by the AI tool for example: one undo step, unless it is what is already open.
 pub fn Doc.take(mut d: Doc, text: str, now: u64) -> bool {
     let v = try { std.json.Value.parse(text)? } catch { _ => return false }
     if v == d.root { return true }
-    if !d.root.is_null() { d.step("", now) }
+    if !d.root.is_null() { d.step(FROM_DISK, now) }
     d.root = move v
     d.rev += 1
     d.saved = d.rev
@@ -373,7 +381,7 @@ pub struct App {
     look_seen: i64 = -1, look_due: u64 = 0
     pane: ui.terminal.PaneState, in_term: bool = false
     home: Home = Home {}, film: FilmState = FilmState {}, stage: Stage = Stage {}, line: Line = Line {}, side: Side = Side {}
-    sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}, review: Review = Review {}, places: Places = Places {}, temps: Temps = Temps {}, songs: Songs = Songs {}, update: Update = Update {}, talk: Talk = Talk {}, mic: Mic = Mic {}
+    sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}, review: Review = Review {}, places: Places = Places {}, temps: Temps = Temps {}, songs: Songs = Songs {}, update: Update = Update {}, talk: Talk = Talk {}, mic: Mic = Mic {}, asks: Asks = Asks {}
 }
 pub fn App.say(mut a: App, text: str) { a.note = text.clone(); a.bad = false; a.dirty = true }
 pub fn App.warn(mut a: App, text: str) { a.note = text.clone(); a.bad = true; a.dirty = true }

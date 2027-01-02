@@ -76,11 +76,13 @@ fn sound_changed(mut a: App) needs { std.sys.Fs, std.sys.Process } {
     a.sound.voice = p.voice; a.sound.clips = p.clips; a.sound.effects = p.effects
     a.dirty = true
 }
+/// After this long a mix has died without a word. One of 20 minutes takes about ten seconds.
+const SOUND_PATIENCE: u64 = 600000000000
 /// Starts and collects the copies and the mix. One of each at a time, the newest wish next.
 fn sound_make(mut a: App) needs { std.sys.Fs, std.sys.Process, std.os.Libc, std.sys.Env } {
     let folder = "${a.dir}/.studio/sound"
     if a.sound.copying > 0 {
-        if fk_stat("$folder/copy-${a.sound.copying}.end") is .Some(_) {
+        if fk_stat("$folder/copy-${a.sound.copying}.end") is .Some(_) || a.now > a.sound.copying + SOUND_PATIENCE {
             sound_remove("$folder/copy-${a.sound.copying}.end")
             a.sound.copying = 0
             // The film file has to name the new copies, and the notes may have changed.
@@ -97,7 +99,7 @@ fn sound_make(mut a: App) needs { std.sys.Fs, std.sys.Process, std.os.Libc, std.
     }
     if a.sound.mixing > 0 {
         let name = "$folder/mix-${a.sound.mixing}"
-        let said = try { std.sys.Fs.read_text("$name.end")?.trim() } catch { _ => return }
+        let said = try { std.sys.Fs.read_text("$name.end")?.trim() } catch { _ => if a.now > a.sound.mixing + SOUND_PATIENCE { "gone" } else { return } }
         let made = a.sound.mixing
         a.sound.mixing = 0
         a.dirty = true

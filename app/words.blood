@@ -70,7 +70,8 @@ fn long_pauses(h: Heard, out: Vec<bool>, short: Vec<bool>) -> Vec<u64> {
     for k in 0..n + 1 { if !short[k] && !(k > 0 && out[k - 1]) && !(k < n && out[k]) && pause_len(h.words, k, h.dur) >= PAUSE_LONG { all.push(k) } }
     all
 }
-fn none_left(h: Heard, cuts: Vec<Snip>) -> bool { for x in words_out(h.words, cuts) { if !x { return false } }; true }
+/// Whether nothing is left to hear of the part of the recording that the scene uses, which begins at `from`.
+fn none_left(h: Heard, cuts: Vec<Snip>, from: f64) -> bool { let out = words_out(h.words, cuts); for i in 0..out.len() { if !out[i] && h.words[i].e > from { return false } }; true }
 
 /// Where a sentence ends: at its sign, or at a long pause.
 fn ends_here(h: Heard, i: u64) -> bool {
@@ -114,13 +115,18 @@ fn words_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys
         i += 1
     }
     let h = read_heard(dir, r.file)
-    if again || h.words.is_empty() { h = listen_to(res, dir, r.file, lang)?; if in_job() { tell("%%made $s"); tell_part(1.0, "Wrote down ${h.words.len()} words"); return } }
+    if again || h.words.is_empty() { h = listen_to(res, dir, r.file, lang)?; if in_job() { tell("%%made $s"); tell_part(1.0, "Wrote down ${h.words.len()} words"); return }
+        // Listening takes a while. What was changed in the meantime stays.
+        d = load_doc(dir)?
+        sc = d.get("scenes/$s")
+        r = rec_of(sc)
+    }
     let cuts = snips_of(sc, r.field)
     let was = cuts.clone()
     for x in todo {
         let p = Picks { words: if x.1.is_empty() { [] } else { told_numbers(x.1, h.words.len())? } }
         let (new, n) = words_change(h, cuts, x.0, p)
-        if none_left(h, new) { fail Trouble { why: "That would cut every word of $s. Nothing was changed.", code: "nothing_left", scene: s } }
+        if none_left(h, new, r.start) { fail Trouble { why: "That would cut every word of $s. Nothing was changed.", code: "nothing_left", scene: s } }
         cuts = new
         tell(match x.0 { "pauses" => "Shortened $n pauses", "back" | "all" => "Put back $n", _ => "Cut $n words" })
     }
@@ -168,7 +174,7 @@ fn talk_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.
         let all = home_items(d.get("scenes"))
         all.push(o.finish())
         d.put("scenes", json_list(all))
-        if !home_write("$dir/project.json", d.root) { fail Trouble { why: "project.json could not be written." } }
+        save_doc(dir, d)?
         made.push(id)
     }
     for x in bad { tell(x) }
@@ -303,7 +309,7 @@ fn do_words(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.
             let path = "scenes/${a.scene}"
             let sc = a.doc.get(path)
             let (new, k) = words_change(a.talk.heard, snips_of(sc, a.talk.rec.field), what, a.talk.picks())
-            if none_left(a.talk.heard, new) { a.warn("That would cut every word. Delete the scene instead."); return true }
+            if none_left(a.talk.heard, new, a.talk.rec.start) { a.warn("That would cut every word. Delete the scene instead."); return true }
             if k == 0 { return true }
             a.doc.set(path, scene_cut(sc, a.talk.rec, a.talk.heard.dur, new), a.now)
             a.doc.group = ""

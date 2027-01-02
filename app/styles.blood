@@ -141,7 +141,7 @@ pub fn do_look(mut a: App, what: str, arg: str) -> bool needs { std.sys.Fs, std.
 // ---------- the command
 
 /// `look list`, `look use NAME SCENE KEY`, `look save NAME SCENE KEY`, `look remove NAME`. A name of several words goes in quotes.
-fn look_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn look_command(res: str, dir: str, args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let what = if args.is_empty() { "list" } else { args[0].clone() }
     let name = if args.len() > 1 { args[1].clone() } else { "" }
     match what {

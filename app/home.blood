@@ -41,6 +41,8 @@ pub struct Home {
     rev: u64 = 0, rev_at: u64 = 0, first_at: u64 = 0
     /// project.json as it was before each save of the last seconds: what a slow tool may have started from.
     before: Vec<(u64, str)> = []
+    /// Changes that could not be saved the last time were put back when this video was opened.
+    back: bool = false
     /// Files waiting to be brought in, and where in the document the first of each lot goes; then the lot being done.
     waiting: Vec<HomeLot> = [], lot: Option<HomeLot> = .None
 }
@@ -247,7 +249,7 @@ pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys
     let text = home_read(file)
     let bad = project_problem(text)
     if !bad.is_empty() { a.warn("This video cannot be opened. $bad"); return false }
-    if !a.dir.is_empty() { save_project(mut a) }
+    if !save_to_leave(mut a) { return false }
     // The number goes on counting, so nothing made from the last document looks up to date for this one.
     a.doc = Doc { rev: a.doc.rev }
     let _ = a.doc.take(text, a.now)
@@ -265,6 +267,7 @@ pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys
     home_pick_scene(mut a)
     a.home.files = list_assets(dir)
     home_brief(a)
+    home_bring_back(mut a)
     // Told at once, because the picture lacks something the person knows was there.
     a.dirty = true
     true
@@ -280,17 +283,20 @@ fn home_pick_scene(mut a: App) {
     if a.key != "captions" { a.key = "" }
 }
 /// Writes the document now if it has changes. Changes made on disk meanwhile are kept as well.
-pub fn save_project(mut a: App) needs { std.sys.Env, std.sys.Fs } {
-    if a.dir.is_empty() || a.doc.rev == a.doc.saved { return }
+pub fn save_project(mut a: App) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if a.dir.is_empty() || a.doc.rev == a.doc.saved { return true }
     let file = "${a.dir}/project.json"
     let text = ""
-    // Another tool may write while the text is being made: then its change is taken in first.
+    let turn = project_turn(a.dir, 1)
+    // Claude may write while the text is being made, and waits for nobody: then its change is taken in first.
     for _again in 0..4 {
         home_from_disk(mut a, true)
         text = home_pretty(a.doc.root)
         if home_stamp(file) == a.home.stamp { break }
     }
-    if !(try { std.sys.Fs.write_atomic(file, std.bytes.of_str(text))?; true } catch { _ => false }) { a.warn("Your last change could not be saved. Check that the disk has room."); a.home.rev_at = a.now; a.home.first_at = a.now; return }
+    let done = try { std.sys.Fs.write_atomic(file, std.bytes.of_str(text))?; true } catch { _ => false }
+    match move turn { .Some(t) => t.release(), .None => {} }
+    if !done { a.warn("Your last change could not be saved. Check that the disk has room."); a.home.rev_at = a.now; a.home.first_at = a.now; return false }
     a.doc.saved = a.doc.rev
     a.home.before.push((a.now, a.home.disk.clone()))
     a.home.disk = text
@@ -299,6 +305,33 @@ pub fn save_project(mut a: App) needs { std.sys.Env, std.sys.Fs } {
     let stamp = home_stamp(file)
     a.home.stamp = if home_read(file) == a.home.disk { stamp } else { 1 }
     home_brief(a)
+    true
+}
+/// Where changes wait that could not be saved in the folder of their video.
+fn unsaved_file(dir: str) -> str needs { std.sys.Env } { "${data_dir()}/unsaved/${lay_sum(LAY_START, std.bytes.of_str(dir).view_of())}.json" }
+/// Saves before the video is closed. What its folder does not take, on a full or a missing disk, the app keeps itself and
+/// puts back the next time. False when that fails too: then the video has to stay open.
+fn save_to_leave(mut a: App) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    if save_project(mut a) { return true }
+    let o = std.json.object()
+    o.push("dir", json_text(a.dir)); o.push("base", json_text(a.home.disk)); o.push("mine", json_text(a.doc.root.encode()))
+    let kept = try { std.sys.Fs.make_dir_all("${data_dir()}/unsaved")?; std.sys.Fs.write_atomic(unsaved_file(a.dir), std.bytes.of_str(o.finish().encode()).view_of())?; true } catch { _ => false }
+    a.warn(if kept { "Your last changes could not be saved in the folder of this video. Inhouse keeps them and puts them back when you open it again." } else { "Your last changes could not be saved. Make room on the disk first, or they are lost when you close the video." })
+    kept
+}
+/// Puts back what `save_to_leave` kept. Others may have changed the video since.
+fn home_bring_back(mut a: App) needs { std.sys.Env, std.sys.Fs } {
+    let file = unsaved_file(a.dir)
+    if !home_there(file) { return }
+    let kept = json_read(file)
+    let mine = try { std.json.Value.parse(fk_str(kept, "mine"))? } catch { _ => return }
+    let base = try { std.json.Value.parse(fk_str(kept, "base"))? } catch { _ => return }
+    a.doc.step("", a.now)
+    a.doc.root = home_merge(base, mine, a.doc.root)
+    a.doc.rev += 1
+    a.home.back = true
+    let _ = try { std.sys.Fs.make_dir_all("${a.dir}/.studio")?; std.sys.Fs.rename(file, "${a.dir}/.studio/put-back.json")?; true } catch { _ => false }
+    a.say("The changes that could not be saved last time are back.")
 }
 /// How long after a save a tool may still write a copy of the file it had read before that save.
 const HOME_SLOW: u64 = 5000000000
@@ -345,7 +378,8 @@ fn home_from_disk(mut a: App, now: bool) needs { std.sys.Env, std.sys.Fs } {
     } else {
         let base = try { std.json.Value.parse(a.home.disk)? } catch { _ => std.json.Value.Null }
         let theirs = try { std.json.Value.parse(text)? } catch { _ => return }
-        let both = home_merge(base, a.doc.root, theirs)
+        // First what was saved already and a slow tool wrote over, then what is not saved yet.
+        let both = home_merge(base, a.doc.root, home_keep(a.home.before, a.now, base, theirs))
         let _ = a.doc.take(both.encode(), a.now)
         // To be written at once: the file has only the other half.
         a.doc.saved = 0
@@ -412,7 +446,7 @@ pub fn tick_home(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
         home_pick_scene(mut a)
     }
     // Shortly after the last change, and every two seconds during a long drag.
-    if a.doc.rev != a.doc.saved && (a.now > a.home.rev_at + 400000000 || a.now > a.home.first_at + 2000000000) { save_project(mut a); a.home.first_at = 0 }
+    if a.doc.rev != a.doc.saved && (a.now > a.home.rev_at + 400000000 || a.now > a.home.first_at + 2000000000) { let _ = save_project(mut a); a.home.first_at = 0 }
     if a.now > a.home.checked + 250000000 { home_from_disk(mut a, false); a.home.checked = a.now; while a.home.before.len() > 0 && a.now > a.home.before[0].0 + HOME_SLOW { let _ = try { let _ = a.home.before.remove(0)?; true } catch { _ => false } } }
     home_next_lot(mut a)
     if a.now > a.home.walked + 1500000000 {
@@ -683,9 +717,9 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
     match what {
         "open" => {
             if arg.is_empty() || arg.starts_with(".") || (arg.contains("/") && !home_in(a.places.opened, arg)) { a.warn("That video is no longer there."); return true }
-            if open_project(mut a, place_of(a.root, arg)) && !a.bad { a.say("") }
+            if open_project(mut a, place_of(a.root, arg)) && !a.bad && !a.home.back { a.say("") }
         }
-        "close" => { let own = a.temp_open(); save_project(mut a); review_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" }; if !own.is_empty() { temps_read(mut a); a.temps.page = true; a.temps.pick = ""; a.start_job("template", "Making the template's moving picture", ["template", "preview", own]) } }
+        "close" => { let own = a.temp_open(); if !save_to_leave(mut a) { return true }; review_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" }; if !own.is_empty() { temps_read(mut a); a.temps.page = true; a.temps.pick = ""; a.start_job("template", "Making the template's moving picture", ["template", "preview", own]) } }
         // The argument is where to start from: nothing, `template:ID` or `copy:FOLDER`.
         "new" => home_ask(mut a, "", arg)
         "copy" => home_ask(mut a, home_free_name(a.root, home_card(a.root, arg).name), "copy:$arg")
@@ -1060,6 +1094,16 @@ test "home: a tool that saves an old copy does not undo a change by hand" {
     assert home_keep([(1, was.clone())], 2, mine, std.json.Value.parse("{\"title\":\"A\",\"music\":{},\"n\":3}")?).encode() == "{\"title\":\"A\",\"music\":{},\"n\":3}"
     // Long after the save the file is taken as it is.
     assert home_keep([(1, was.clone())], 9000000000, mine, std.json.Value.parse(was)?).encode() == was
+}
+test "home: a change by hand that is not saved yet, and one that a slow tool wrote over" {
+    let was = try { std.json.Value.parse("{\"a\":1,\"b\":1,\"c\":1}")? } catch { _ => std.json.Value.Null }
+    // `a` was changed and saved a second ago. `b` is changed and not saved. The tool read the file before both, and changes `c`.
+    let saved = home_put(was, "a", std.json.Value.from_i64(2))
+    let mine = home_put(saved, "b", std.json.Value.from_i64(2))
+    let theirs = home_put(was, "c", std.json.Value.from_i64(2))
+    let before: Vec<(u64, str)> = [(1000, was.encode())]
+    let both = home_merge(saved, mine, home_keep(before, 2000, saved, theirs))
+    assert both.encode() == "{\"a\":2,\"b\":2,\"c\":2}"
 }
 test "home: a picture is what its first bytes say" {
     let webp: Vec<u8> = [0x52u8, 0x49u8, 0x46u8, 0x46u8, 0u8, 0u8, 0u8, 0u8, 0x57u8, 0x45u8, 0x42u8, 0x50u8, 0x56u8, 0x50u8, 0x38u8, 0x58u8]

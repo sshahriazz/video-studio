@@ -162,15 +162,15 @@ fn time_left(spent: f64, part: f64) -> str {
 // ---------- memory
 
 /// Commands that hold a lot of memory while they work. One of them works at a time on this Mac, whether the app started
-/// it or someone in a terminal. A quick one (`voice`, `import`) may work beside a big one when there is room for both.
-fn is_heavy(cmd: str) -> bool { match cmd { "export" | "clip" | "clip-check" | "layouts" | "import" | "voice" | "voice-expressive" | "music" | "sound" | "setup-3d" => true, _ => false } }
-fn is_quick(cmd: str) -> bool { cmd == "voice" || cmd == "import" }
+/// it or someone in a terminal. A quick one (`voice`, `import`, `talk`) may work beside a big one when there is room for both.
+fn is_heavy(cmd: str) -> bool { match cmd { "export" | "clip" | "clip-check" | "layouts" | "import" | "talk" | "voice" | "voice-expressive" | "music" | "sound" | "setup-3d" => true, _ => false } }
+fn is_quick(cmd: str) -> bool { cmd == "voice" || cmd == "import" || cmd == "talk" }
 fn heavy_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/busy.lock" }
 fn quick_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/quick.lock" }
 /// Held by the 3D shot that is open in the editor.
 fn shot_lock() -> str needs { std.sys.Env } { "${engines_dir()}/cache/shot.lock" }
 /// About how many MB a command takes together with what it starts, as measured. A 3D shot can take all there is.
-fn takes_mb(cmd: str) -> u64 { match cmd { "" => 0, "export" => 2000, "layouts" => 1600, "voice" => 1300, "import" => 1000, _ => 4096 } }
+fn takes_mb(cmd: str) -> u64 { match cmd { "" => 0, "export" => 2000, "layouts" => 1600, "voice" => 1300, "import" | "talk" => 1000, _ => 4096 } }
 /// True when a quick command fits beside the big one that works now.
 fn has_room(cmd: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let other = heavy_now()
@@ -243,9 +243,27 @@ pub fn job_engine(res: str, dir: str) -> str needs { std.sys.Fs } { if own_engin
 /// The project as saved on disk.
 pub fn load_doc(dir: str) -> Doc needs { std.sys.Fs } fails { Trouble } {
     let text = try { std.sys.Fs.read_text("$dir/project.json")? } catch { _ => fail Trouble { why: "project.json could not be read in $dir.", code: "no_project" } }
+    let why = project_problem(text)
+    if !why.is_empty() { fail Trouble { why, code: "bad_project", fix: "Undo the last change to it." } }
     let d = Doc {}
-    if !d.take(text, 1) { let why = project_problem(text); fail Trouble { why: if why.is_empty() { "project.json is not valid JSON." } else { why }, code: "bad_project", fix: "Undo the last change to it." } }
+    let _ = d.take(text, 1)
+    d.from = d.root.clone()
     d
+}
+/// The right to change a project, for the moment that takes. The window, commands and Claude can all do it at once. A disk
+/// that knows no locks, or someone who never lets go, does not keep the person from saving.
+fn project_turn(dir: str, seconds: i64) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock } {
+    try { std.sys.Fs.make_dir_all("$dir/.studio")?; Option.Some(std.sys.Fs.lock_path_within("$dir/.studio/project", std.time.seconds(seconds))?) } catch { _ => Option<std.sys.Fs.Lock>.None }
+}
+/// Saves what a command changed since `load_doc`, and only that: what others saved in the meantime stays.
+pub fn save_doc(dir: str, d: Doc) needs { std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let turn = project_turn(dir, 20)
+    let now = try { std.json.Value.parse(home_read("$dir/project.json"))? } catch { _ => std.json.Value.Null }
+    let root = if d.from.is_null() || now.is_null() || now == d.from { d.root.clone() } else { home_merge(d.from, d.root, now) }
+    let bad = project_problem(root.encode())
+    let ok = bad.is_empty() && home_write("$dir/project.json", root)
+    match move turn { .Some(t) => t.release(), .None => {} }
+    if !ok { fail Trouble { why: if bad.is_empty() { "project.json could not be written. Check that the disk has room." } else { "$bad Nothing was changed." }, code: "not_saved" } }
 }
 
 /// The film engine kept open: gives single pictures without starting again.

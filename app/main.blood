@@ -98,8 +98,8 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
     let rest = ps[1].clone()
     let done = match ps[0] {
         "doc" => match rest {
-            "undo" => { if a.doc.undo() { a.say("Undone") } else { a.say("Nothing to undo") }; true }
-            "redo" => { if a.doc.redo() { a.say("Redone") } else { a.say("Nothing to redo") }; true }
+            "undo" => { let theirs = a.doc.undoes_others(); if a.doc.undo() { a.say(if theirs { "Undone: a change that Claude or a command made" } else { "Undone" }) } else { a.say("Nothing to undo") }; true }
+            "redo" => { let theirs = a.doc.redoes_others(); if a.doc.redo() { a.say(if theirs { "Redone: a change that Claude or a command made" } else { "Redone" }) } else { a.say("Nothing to redo") }; true }
             "drop" => { a.unset(arg); true }
             _ => false
         }
@@ -217,7 +217,8 @@ fn Term.follow(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Env, pty.
     let grid = t.metrics.grid_for(r.w, r.h)
     a.pane = ui.terminal.PaneState.new(grid.rows, grid.cols, .Dark)
     a.pane.set_metrics(t.metrics, 12.5)
-    t.type_in("command -v claude >/dev/null && claude\r")
+    a.asks = Asks { begun: a.now }
+    t.type_in("${claude_line("")}\r")
 }
 fn Term.type_in(mut t: Term, text: str) needs { std.os.Libc, pty.PtySys } { t.write(std.bytes.of_str(text)) }
 fn Term.write(mut t: Term, bytes: Vec<u8>) needs { std.os.Libc, pty.PtySys } { let _ = try { t.shell.send(bytes.view_of())?; true } catch { _ => false } }
@@ -299,11 +300,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
         side_pictures(mut a, mut sh)
         review_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
-        // What the person asked Claude for in a panel goes to the terminal as if it was typed.
-        for text in [a.stage.ask.clone(), a.side.ask.clone(), a.health.ask.clone()] { if !text.is_empty() { term.type_in("\u{1b}[200~$text\u{1b}[201~\r"); a.in_term = true } }
-        a.stage.ask = ""
-        a.side.ask = ""
-        a.health.ask = ""
+        term.ask(mut a)
         term.pump(mut a, mut sh)
         follow_words(a, mut scene)
         if a.dirty { scene.invalidate(); a.dirty = false }

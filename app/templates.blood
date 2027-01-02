@@ -734,7 +734,8 @@ fn template_command(res: str, dir: str, args: Vec<str>) needs { ui.WindowHost, s
             } }
             let root = d.root.clone()
             match p { .Object { keys, values } => { for i in 0..keys.len() { if keys[i] != "name" && keys[i] != "format" { root = json_put(root, [(keys[i].clone(), values[i].clone())]) } } }, _ => {} }
-            if !home_write("$dir/project.json", json_put(root, [("template", json_text(t.id))])) { fail Trouble { why: "project.json could not be written." } }
+            d.root = json_put(root, [("template", json_text(t.id))])
+            save_doc(dir, d)?
             tell("This video now has the scenes of ${t.title}. Replace every word in [brackets] that is left.")
         }
         "new" => {

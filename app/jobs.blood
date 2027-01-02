@@ -12,6 +12,8 @@ pub struct Job { id: u64, kind: str, title: str, args: Vec<str> = []
     file: str = "", data: str = ""
     /// The last plain line: why it stopped, when it failed.
     last: str = ""
+    /// When it last wrote something, and whether it was gone when it was looked for.
+    heard: u64 = 0, missed: bool = false
     /// Not shown in the strip.
     quiet: bool = false }
 pub struct Jobs { all: Vec<Job> = [], opened: bool = false, picked: u64 = 0, last_id: u64 = 0, polled: u64 = 0
@@ -38,12 +40,12 @@ const WATCH: str = "app=$$1; log=$$2; shift 2; \"$$@\" & job=$$!; exec 2>/dev/nu
 
 /// Starts `studio DIR args…` in the background. A running job of the same kind is left alone.
 pub fn App.start_job(mut a: App, kind: str, title: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
-    if a.busy(kind) { return }
+    if a.busy(kind) { if kind == "export" || kind.starts_with("voice") || kind == "music" || kind == "sound" || kind == "import" { a.say("$title is already running. Press it at the foot of the window to see it.") }; return }
     let quiet = kind == "probe" || kind == "review" || kind == "look" || kind == "newer"
     let me = try { std.sys.Process.self_path()? } catch { _ => { a.warn("$title could not start: the app cannot find itself."); return } }
     let (path, id) = try { next_log(a.dir, quiet)? } catch { _ => { a.warn("$title could not start: its log cannot be written."); return } }
     // The command reads the project from disk, so what is on screen is saved first.
-    if !a.dir.is_empty() && a.doc.rev != a.doc.saved { save_project(mut a) }
+    if !a.dir.is_empty() && a.doc.rev != a.doc.saved { if !save_project(mut a) { return } }
     a.jobs.last_id += 1
     let j = Job { id: a.jobs.last_id, kind: kind.clone(), title: title.clone(), args: args.clone(), started: a.now, dir: a.dir.clone(), path: path.clone(), quiet, line: "Starting" }
     // `set -m` gives the job its own process group, so stopping it never touches anything else.
@@ -97,7 +99,20 @@ pub fn tick_jobs(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
     for i in 0..a.jobs.all.len() {
         if a.jobs.all[i].state != "running" { continue }
         let fresh = read_more(a.jobs.all[i].path, a.jobs.all[i].read)
-        if fresh.len() == 0 { continue }
+        if fresh.len() == 0 {
+            // A job that says nothing for long may be gone without a last word, as when the disk was full.
+            let heard = std.num.max<u64>(a.jobs.all[i].heard, a.jobs.all[i].started)
+            if a.now < heard + 20000000000 { continue }
+            a.jobs.all[i].heard = a.now
+            if ask_tool("/bin/kill", ["-0", "${a.jobs.all[i].pid}"], "", [], 2).ok { a.jobs.all[i].missed = false; continue }
+            if !a.jobs.all[i].missed { a.jobs.all[i].missed = true; continue }
+            a.jobs.all[i].state = "failed"
+            a.jobs.all[i].line = "It stopped without saying why. Check that the disk has room, then try again."
+            a.jobs.all[i].ended = a.now
+            ended.push(i)
+            continue
+        }
+        a.jobs.all[i].heard = a.now
         a.jobs.all[i].read += fresh.len()
         let text = "${a.jobs.all[i].rest}${std.text.from_utf8_lossy(fresh.view_of())}"
         let lines: Vec<str> = []

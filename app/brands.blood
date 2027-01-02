@@ -134,7 +134,7 @@ fn do_brand(mut a: App, what: str, name: str) needs { std.sys.Fs, std.sys.Env, s
 @derive(std.Json) struct BrandNow { pub name: str, pub background: str, pub text: str, pub accent: str }
 @derive(std.Json) struct BrandsNow { pub ok: bool, pub brands: Vec<BrandNow> }
 /// `brand`, `brand save NAME`, `brand use NAME`, `brand remove NAME`.
-fn brand_command(dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+fn brand_command(dir: str, args: Vec<str>) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { Trouble } {
     let what = if args.is_empty() { "" } else { args[0].clone() }
     let name = if args.len() > 1 { std.text.join(args.view_of()[1..args.len()].to_vec(), " ") } else { "" }
     if !what.is_empty() {
@@ -144,9 +144,10 @@ fn brand_command(dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.
         if what == "save" { why = save_brand(dir, load_doc(dir)?, name) }
         else if what == "remove" { why = remove_brand(name) }
         else {
-            let done = use_brand(dir, load_doc(dir)?.root, name)
+            let d = load_doc(dir)?
+            let done = use_brand(dir, d.root, name)
             why = done.why.clone()
-            if why.is_empty() && !home_write("$dir/project.json", done.root) { why = "project.json could not be written." }
+            if why.is_empty() { d.root = done.root.clone(); save_doc(dir, d)? }
         }
         if !why.is_empty() { fail Trouble { why, code: "brand" } }
         tell(match what { "save" => "Saved the brand $name.", "use" => "The video now has the brand $name.", _ => "Moved the brand $name to the Trash." })

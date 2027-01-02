@@ -15,3 +15,15 @@ test "document paths, undo and unknown fields" {
     assert d.scenes().len() == 1
     assert d.num("x/y/1", 0.0) == 2.0
 }
+
+test "undo says when it takes back what someone else did" {
+    let d = Doc {}
+    let _ = d.take("{\"a\":1}", 1)
+    d.set("a", std.json.Value.from_i64(2), 2000000000)
+    assert !d.undoes_others()
+    let _ = d.take("{\"a\":3}", 4000000000)
+    assert d.undoes_others()
+    assert d.undo() && d.num("a", 0.0) == 2.0
+    assert d.redoes_others() && !d.undoes_others()
+    assert d.redo() && d.num("a", 0.0) == 3.0
+}
