@@ -45,7 +45,7 @@ const WATCH: str = "app=$$1; log=$$2; shift 2; \"$$@\" & job=$$!; exec 2>/dev/nu
 /// Starts `studio DIR args…` in the background. A running job of the same kind is left alone.
 pub fn App.start_job(mut a: App, kind: str, title: str, args: Vec<str>) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     if a.busy(kind) { if kind == "export" || kind.starts_with("voice") || kind == "music" || kind == "sound" || kind == "import" { a.say("$title is already running. Press it at the foot of the window to see it.") }; return }
-    let quiet = kind == "wake" || kind == "probe" || kind == "review" || kind == "look" || kind == "newer" || kind == "eyes"
+    let quiet = kind == "wake" || kind == "probe" || kind == "review" || kind == "look" || kind == "newer" || kind == "eyes" || kind == "versions"
     let me = try { std.sys.Process.self_path()? } catch { _ => { a.warn("$title could not start: the app cannot find itself."); return } }
     let (path, id) = try { next_log(a.dir, quiet)? } catch { _ => { a.warn("$title could not start: its log cannot be written."); return } }
     // The command reads the project from disk, so what is on screen is saved first.
@@ -214,7 +214,7 @@ fn job_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.Env,
     if j.kind == "probe" || j.kind.starts_with("install:") { health_ended(mut a, j); if j.quiet { return } }
     if j.kind == "update" || j.kind == "newer" { update_ended(mut a, j); if j.quiet { return } }
     // Without its pictures the list of changes is still of use.
-    if j.kind == "review" { return }
+    if j.kind == "review" || j.kind == "versions" { return }
     if j.kind == "look" { a.jobs.found = checked(j.data); return }
     if j.kind == "import" { home_brought(mut a, j) }
     if j.state == "failed" {
@@ -283,7 +283,7 @@ pub fn view_jobs(a: App, mut v: ui.View<Msg>) {
             push_button(a.look, mut v, "on", "Continue export", .Secondary, act("jobs.continue", ""))
             push_button(a.look, mut v, "no", "Forget it", .Ghost, act("jobs.forget", ""))
         } }
-        if !a.busy("voice") { view_voice(a, mut v) }
+        if !a.busy("voice") && a.hist.look == 0 { view_voice(a, mut v) }
     }
 }
 
@@ -653,6 +653,10 @@ const HELP: str = "Commands, all run in this folder:
   ./studio template new ID NAME [\"Fact=words\" ...]           make another video from it
   ./studio template save NAME [--ask \"words=Fact\" ...]       keep this video as a template
   ./studio template [rename|copy|remove|export|import|preview] ...
+  ./studio history [--all]            the kept versions of the video: when, by whom, and what changed
+  ./studio keep \"NAME\"               keep the video as it is now under a name
+  ./studio back N [--scene S] [--only words|look|voice|music]
+                                      go back to version N, or bring back a part of it
   ./studio plan                       show the scenes as a plan that waits for a yes
   ./studio taste [add TEXT|remove N]  what the person likes, kept for all videos
   ./studio clip NAME                  build a 3D shot from clips/NAME.blood
@@ -666,7 +670,7 @@ const HELP: str = "Commands, all run in this folder:
                   [--formats 9:16,16:9]   a video in each format, or all
                   [--versions hook,hook-2]  a video with each of these scenes, or all
   ./studio export --continue          go on with an export that was stopped; --forget gives it up
-status, check, voice, words, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+status, check, voice, words, brand, history and export take --json: one JSON object as the answer, with an error's code, scene and fix.
 What project.json may hold is in .studio/project.schema.json."
 
 /// `studio DIR COMMAND …`, run from a terminal or by a job. Returns the exit code.
@@ -690,8 +694,10 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
     let code: u8 = 0u8
     // A job started without an open project has no folder.
     let dir = if place == "-" { "" } else { place.clone() }
+    let kept: u64 = 0
     let bad: Option<Trouble> = try {
-        if as_json() && cmd != "status" && cmd != "check" && cmd != "voice" && cmd != "brand" && cmd != "export" && cmd != "words" { fail Trouble { why: "--json works with status, check, voice, words, brand and export.", code: "no_json" } }
+        if as_json() && cmd != "history" && cmd != "status" && cmd != "check" && cmd != "voice" && cmd != "brand" && cmd != "export" && cmd != "words" { fail Trouble { why: "--json works with status, check, voice, words, brand, history and export.", code: "no_json" } }
+        kept = hist_before(dir, cmd)
         match cmd {
             "" | "help" | "--help" => tell(HELP)
             "status" => status_command(res, dir, args)?
@@ -716,6 +722,10 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
             "layouts" => layouts_command(res, dir)?
             "clip" | "clip-check" | "catalog" | "bloodshot" => code = clip_command(res, dir, cmd, args)
             "probe" => tell("%%data ${std.json.encode(look_over(res, if args.is_empty() { "" } else { args[0].clone() }))}")
+            "history" => history_command(dir, args)?
+            "keep" => keep_command(dir, args)?
+            "back" => back_command(dir, args)?
+            "version-pics" => version_pics_command(res, dir)?
             "review-pics" => review_pics_command(res, dir)?
             "update" => update_command(res, args)?
             "words" => words_command(res, dir, args)?
@@ -727,6 +737,7 @@ fn command_now(res: str, place: str, cmd: str, args: Vec<str>) -> u8 needs { ui.
         }
         .None
     } catch { e => .Some(e) }
+    hist_after(dir, cmd, kept, bad is .None)
     if bad is .Some(e) {
         if as_json() { tell_json("{\"ok\":false,\"error\":${std.json.encode(FailedNow { code: e.code.clone(), scene: e.scene.clone(), message: e.why.clone(), fix: e.fix.clone() })}}") } else { tell(e.why) }
         return 1u8

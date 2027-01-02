@@ -42,13 +42,34 @@ Changes since v0.10.0:
 
 | Where | What |
 |---|---|
-| Top | **Videos** goes back to your videos. Then the video's name, **Undo**, **Redo**, **Shortcuts**, **System** and **Export** |
+| Top | **Videos** goes back to your videos. Then the video's name, **Undo**, **Redo**, **History**, **Shortcuts**, **System** and **Export** |
 | Left | Five tabs: **Brief**, **Scene**, **Element**, **Brand**, **Sound** |
 | Middle | The picture, with the timeline under it |
 | Right | The terminal, where Claude Code works |
 | Bottom | What just happened, and what is being worked on |
 
-Your changes are saved by themselves, shortly after you make them. **Undo** and **Redo** cover changes by you and by Claude Code. Claude Code can do everything that you can do by hand, because both change the same file. Sliders have a **Reset** that appears once a value was changed.
+Your changes are saved by themselves, shortly after you make them. **Undo** and **Redo** cover changes by you and by Claude Code, also after you closed the video. Claude Code can do everything that you can do by hand, because both change the same file. Sliders have a **Reset** that appears once a value was changed.
+
+### The history
+
+**History** at the top, or Command Y, shows what the video was like before, so a mistake never means starting over and you need not ask Claude.
+
+- **Every step is kept by itself:** when you open the video, before and after Claude works, before each recording, music, sound effect and export, and shortly after your own changes. Each version has a picture, the time, who made it (you, Claude or the app) and what changed.
+- **Look first.** Click a version and the player shows that video, with its own voice, music and files. Play it, and move through it in the timeline. Nothing in your video changes while you look. **Back to now** or Escape returns to it.
+- **Go back to this version** brings all of it back. **Words**, **Look**, **Voice** or **Music** bring back only that part. Choose **Only** and the name of the scene beside **Whole video** to do the same for one scene, and **Bring this scene back** for all of that scene.
+- Going back is a step like any other: **Undo** takes it back, and the version from before is in the list too.
+- **Keep the video as it is now** with a name, such as "Client liked it". **Give it a name** does that for an older version, and **Change its name** with an empty name takes it away again.
+- Versions with a name, and those you exported, stay for ever. The others thin out: all of the last day stay, then one for each hour of the last week, then one for each day. **Show older versions** lists more than the last 60.
+- Files that you delete stay as long as a version needs them. What the versions share with the video takes no room on a Mac disk. On other disks, such as most USB sticks, files of more than 20 MB are listed but not kept.
+
+| Part | What it brings back |
+|---|---|
+| Words | What the voice says, the words on the screen and in objects |
+| Look | Layouts, pictures, colours, fonts, places, sizes, movement, transitions and lengths |
+| Voice | Who speaks and how, the lines and their recordings |
+| Music | The music, the sound effects and the mix |
+
+In the terminal: `./studio history`, `./studio keep "NAME"` and `./studio back 12 --scene hook --only look`.
 
 ## 2. Your videos
 
@@ -149,7 +170,7 @@ When Claude Code, or any other program, changes a video that was already finishe
 - **Keep** accepts one scene, **Put back** returns it to how it was. **Keep everything** and **Put everything back** do all at once.
 - **Later** closes the window. The list waits, also when you close the app.
 - Putting back is one undo step. When the words of a voice line go back, record the line again.
-- Changes to `scenes.blood`, the layouts made for the video, are not in the list. Ask Claude to take those back.
+- Changes to `scenes.blood`, the layouts made for the video, are not in the list. Take those back with the [history](#the-history).
 
 A mistake in the changed file, such as a number in quotes, is shown at the foot of the window. Claude Code is told at once too, so it can correct it.
 
@@ -612,6 +633,7 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 | Bloodshot 3D | Builds 3D shots such as products, glass and liquid, and scene layouts made for one video. | 1.3 GB |
 | 3D shaders | Bloodshot prepares these for this Mac's graphics chip. Without them the first 3D shot takes minutes longer. | 8 MB |
 | Free space | Videos, voices and exports are saved on this Mac. |  |
+| Older versions of your videos | What the videos were like before, for going back to. They thin out by themselves as they get older. |  |
 <!-- /auto -->
 
 - **Install**, **Repair** and **Update** put a part right.
@@ -619,7 +641,7 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 - A new version that is downloaded shows **Restart to update** here, and with its number at the top of your videos and at the foot of the window. Press it when it suits you: the app saves your video, closes, and opens again as the new version. It uses only downloads that carry our signature. If the new version does not open, the one you had comes back by itself.
 - **Update ready** beside Bloodshot 3D means that a new version of the app needs a newer one. Press **Update** before you make a 3D shot or a layout of your own. It takes a few minutes.
 - **Appearance** makes the app light or dark. **Same as this Mac** follows macOS, also when it changes during the day. Your videos look the same in both.
-- **Remove** frees the space of the Expressive voice or the composer, and **Keep** changes your mind. Music and effects you made stay.
+- **Remove** frees the space of the Expressive voice or the composer, and **Keep** changes your mind. Music and effects you made stay. Beside **Older versions of your videos** it clears away what the [history](#the-history) kept, except versions with a name, exported ones and the newest of each video.
 - **Sign in** starts Claude Code in the terminal so you can sign in. **How to install** opens its guide.
 - **Check again** looks at everything once more (**Checking** while it does).
 - **Show folder** opens the folder with the installed parts. Deleting it removes them all.
@@ -634,6 +656,8 @@ Press `?`, or **Shortcuts** at the top, to see this list in the app.
 |---|---|
 | Space | Play or pause |
 | Command Z | Undo. With Shift, redo |
+| Command S | Keep the video as it is now in the history. Saving happens by itself |
+| Command Y | Open or close the history |
 | Command E | Export |
 | Command B | Split the scene at the playhead |
 | Command D | Duplicate the picked object, scene or effect |
@@ -693,6 +717,10 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio template new ID NAME [\"Fact=words\" ...]           make another video from it
 ./studio template save NAME [--ask \"words=Fact\" ...]       keep this video as a template
 ./studio template [rename|copy|remove|export|import|preview] ...
+./studio history [--all]            the kept versions of the video: when, by whom, and what changed
+./studio keep \"NAME\"               keep the video as it is now under a name
+./studio back N [--scene S] [--only words|look|voice|music]
+                                    go back to version N, or bring back a part of it
 ./studio plan                       show the scenes as a plan that waits for a yes
 ./studio taste [add TEXT|remove N]  what the person likes, kept for all videos
 ./studio clip NAME                  build a 3D shot from clips/NAME.blood
@@ -706,7 +734,7 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
                 [--formats 9:16,16:9]   a video in each format, or all
                 [--versions hook,hook-2]  a video with each of these scenes, or all
 ./studio export --continue          go on with an export that was stopped; --forget gives it up
-status, check, voice, words, brand and export take --json: one JSON object as the answer, with an error's code, scene and fix.
+status, check, voice, words, brand, history and export take --json: one JSON object as the answer, with an error's code, scene and fix.
 What project.json may hold is in .studio/project.schema.json.
 ```
 <!-- /auto -->
@@ -734,7 +762,8 @@ Every video is a folder in `~/Movies/Inhouse` (`~/Movies/Video Studio` if you ha
 | `clips/` | The scripts of 3D shots |
 | `exports/` | Finished videos, unless you chose another folder |
 | `brief.md`, `AGENTS.md`, `CLAUDE.md`, `studio` | What Claude Code reads and uses |
-| `.studio/` | Working files. The app makes them again when they are gone |
+| `.studio/history/` | The [older versions](#the-history) of the video |
+| `.studio/`, the rest | Working files. The app makes them again when they are gone |
 
 You and Claude Code can change `project.json` at the same time. When both change the same thing, yours is kept.
 

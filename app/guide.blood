@@ -104,8 +104,9 @@ const ROUNDS: f64 = 3.0
 fn hook_command(res: str, dir: str, args: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     match if args.is_empty() { "" } else { args[0].clone() } {
         "start" => { hook_start(res, dir); 0u8 }
-        "turn" => { write_turn(dir, home_read("$dir/project.json"), 0.0); 0u8 }
+        "turn" => { let _ = hist_add(dir, home_read("$dir/project.json"), "you", "", "Before Claude's next work"); write_turn(dir, home_read("$dir/project.json"), 0.0); 0u8 }
         "stop" => {
+            let _ = hist_add(dir, home_read("$dir/project.json"), "claude", "", "")
             // When the check itself cannot run, Claude is not held up by it.
             let said = try { hook_stop(res, dir)? } catch { _ => "" }
             if said.is_empty() { 0u8 } else { tell(said); 2u8 }

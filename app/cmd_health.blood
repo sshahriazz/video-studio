@@ -30,6 +30,13 @@ fn disk_size(paths: Vec<str>) -> u64 needs { std.sys.Fs, std.sys.Process } {
     for l in ask_tool("/usr/bin/du", a, "", [], 120).text.split("\n") { for w in l.replace("\t", " ").split(" ") { sum += std.num.parse_u64(w) ?? 0; break } }
     sum * 1024
 }
+/// The folders of all videos: those in the person's folder, and those that were opened from elsewhere.
+fn all_videos(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<str> = []
+    for e in try { std.sys.Fs.list(root)? } catch { _ => [] } { if !e.name.starts_with(".") && e.kind is .Dir && is_there("$root/${e.name}/project.json") { out.push("$root/${e.name}") } }
+    for x in read_places().opened { if !out.contains(x) && is_there("$x/project.json") { out.push(x.clone()) } }
+    out
+}
 fn below(root: str, names: [str]) -> Vec<str> { let out: Vec<str> = []; for n in names { out.push("$root/$n") }; out }
 
 /// Looks at everything for real. Takes a few seconds.
@@ -100,8 +107,14 @@ pub fn look_over(res: str, videos: str) -> Check needs { std.sys.Fs, std.sys.Env
     let disk = Need { id: "disk", name: "Free space", why: "Videos, voices and exports are saved on this Mac.", note: "${gb(c.free)} free" }
     if c.free > 0 && c.free < 3000000000 { disk.state = "broken"; disk.note = "Only ${gb(c.free)} is free, so exports and downloads may fail. Free some space on this Mac." }
     c.needs_of.push(disk)
+    if !videos.is_empty() {
+        let past = Need { id: "history", name: "Older versions of your videos", why: "What the videos were like before, for going back to. They thin out by themselves as they get older." }
+        for d in all_videos(videos) { past.size += hist_room(d) }
+        if past.size > 1000000 { past.act = "remove" } else { past.size = 0 }
+        c.needs_of.push(past)
+    }
     c.videos = if videos.is_empty() { 0 } else { disk_size([videos.clone()]) }
-    for x in c.needs_of { if x.id != "film" { c.used += x.size } }
+    for x in c.needs_of { if x.id != "film" && x.id != "history" { c.used += x.size } }
     // What needs the person comes first, so it is never below the fold.
     let order: Vec<Need> = []
     for now in [true, false] { for x in c.needs_of { if (x.state != "ready" && x.state != "optional") == now { order.push(x.clone()) } } }
@@ -220,13 +233,20 @@ fn prepare_shaders(res: str, root: str) needs { std.sys.Fs, std.sys.Env, std.sys
     run_tool("$root/bloodshot/scripts/bloodshot", ["verify", "copper_relay"], "$root/bloodshot", tool_env(res, []), .Quiet)?
 }
 /// Frees the space of a part that is a choice.
-pub fn remove_command(part: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Trouble } {
+pub fn remove_command(part: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
+    if part == "history" {
+        let kept = read_places().videos
+        let n: u64 = 0
+        for d in all_videos(if !kept.is_empty() && is_folder(kept) { kept } else { usual_place() }) { n += hist_clear(d) }
+        tell(if n == 1 { "Cleared away 1 older version" } else { "Cleared away $n older versions" })
+        return
+    }
     if part == "music" {
         for p in ["models/music", "music"] { if is_there("${engines_dir()}/$p") { try { std.sys.Fs.remove_tree("${engines_dir()}/$p")? } catch { _ => fail Trouble { why: "The composer could not be removed." } } } }
         tell("Removed the composer. Music that was made stays in your videos")
         return
     }
-    if part != "expressive" { fail Trouble { why: "Only the Expressive voice and Music can be removed." } }
+    if part != "expressive" { fail Trouble { why: "Only the Expressive voice, Music and the history can be removed." } }
     try { std.sys.Fs.remove_tree("${engines_dir()}/models/expressive")? } catch { _ => fail Trouble { why: "The Expressive voice could not be removed." } }
     tell("Removed the Expressive voice")
 }

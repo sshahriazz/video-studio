@@ -6,7 +6,7 @@ const FOOT: f32 = 28.0
 const BAR: f32 = 34.0
 
 /// Where the picture may go, in window points.
-pub fn App.stage_rect(a: App) -> ui.Rect { ui.Rect.new(a.left_w, TOP, a.w - a.left_w - a.term_w, a.h - TOP - FOOT - a.line_h) }
+pub fn App.stage_rect(a: App) -> ui.Rect { ui.Rect.new(a.left_w, TOP + a.hist_bar(), a.w - a.left_w - a.term_w, a.h - TOP - FOOT - a.line_h - a.hist_bar()) }
 pub fn App.pane_rect(a: App) -> ui.Rect { ui.Rect.new(a.w - a.term_w, TOP + BAR, a.term_w, a.h - TOP - BAR - FOOT) }
 
 fn draw(a: App, mut v: ui.View<Msg>) {
@@ -26,25 +26,29 @@ fn draw(a: App, mut v: ui.View<Msg>) {
             }
             v.key(.Char { ch: '/' }, ui.Mods { cmd: true }, act("app.keys", ""))
             v.key(.Char { ch: 101u32 }, ui.Mods { cmd: true }, act("jobs.export", ""))
+            v.key(.Char { ch: 's' }, ui.Mods { cmd: true }, act("hist.mark", ""))
+            v.key(.Char { ch: 'y' }, ui.Mods { cmd: true }, act("hist.open", ""))
             v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 8.0, pad: ui.Insets { left: 88.0, right: 14.0, top: 0.0, bottom: 0.0 } }) { mut v =>
                 push_button(a.look, mut v, "back", "Videos", .Ghost, act("home.close", ""))
                 head(a.look, mut v, "name", short_name(a.doc.text("name")))
                 v.spacer("s", .Fill, .Fixed { pt: 1.0 })
                 view_shapes(a, mut v)
                 v.spacer("s2", .Fill, .Fixed { pt: 1.0 })
-                view_review_button(a, mut v)
+                if a.hist.look == 0 { view_review_button(a, mut v) }
                 push_button(a.look, mut v, "undo", "Undo", .Ghost, act("doc.undo", ""))
                 push_button(a.look, mut v, "redo", "Redo", .Ghost, act("doc.redo", ""))
+                push_button(a.look, mut v, "history", "History", .Ghost, act("hist.open", ""))
                 push_button(a.look, mut v, "keys", "Shortcuts", .Ghost, act("app.keys", ""))
                 push_button(a.look, mut v, "check", "System", .Ghost, act("health.open", ""))
                 push_button(a.look, mut v, "export", "Export", .Primary, act("jobs.export", ""))
             }
             v.row("mid", ui.Box.fill()) { mut v =>
                 let panel = v.style(ui.Style { bg: .Some(k.panel) })
-                v.col("left", ui.Box { w: .Fixed { pt: a.left_w }, h: .Fill, style: panel }) { mut v => view_side(a, mut v) }
+                v.col("left", ui.Box { w: .Fixed { pt: a.left_w }, h: .Fill, style: panel }) { mut v => if a.hist.opened { view_hist(a, mut v) } else { view_side(a, mut v) } }
                 v.col("main", ui.Box.fill()) { mut v =>
                     let r = a.stage_rect()
                     let st = v.style(ui.Style { bg: .Some(k.stage) })
+                    if a.hist.look > 0 { view_hist_bar(a, mut v) }
                     v.stack("stage", ui.Box { w: .Fill, h: .Fixed { pt: r.h }, style: st }) { mut v => if a.look3.opened { view_look3(a, mut v) } else { view_stage(a, mut v) } }
                     v.col("line", ui.Box { w: .Fill, h: .Fixed { pt: a.line_h } }) { mut v => view_line(a, mut v) }
                 }
@@ -80,6 +84,10 @@ fn short_name(s: str) -> str {
 fn char_of(c: u32) -> str { std.text.from_scalar(c) }
 /// Edits happen here at once; everything that needs files or programs waits for the main loop.
 fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    if a.hist.look > 0 {
+        let free = match msg { .Do { what, .. } => hist_allows(what), .Num { .. } | .Text { .. } | .Flag { .. } => false, _ => true }
+        if !free { a.say(HIST_LOOKING); return cmds }
+    }
     match msg {
         .None => {}
         .Num { path, v } => a.edit(path, std.json.Value.from_f64(std.f64.round(v * 1000.0) / 1000.0))
@@ -95,11 +103,12 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
     let ps: Vec<str> = []
     for p in what.split(".") { ps.push(p.clone()) }
     if ps.len() < 2 { return }
+    if a.hist.look > 0 && !hist_allows(what) { a.say(HIST_LOOKING); return }
     let rest = ps[1].clone()
     let done = match ps[0] {
         "doc" => match rest {
-            "undo" => { let theirs = a.doc.undoes_others(); if a.doc.undo() { a.say(if theirs { "Undone: a change that Claude or a command made" } else { "Undone" }) } else { a.say("Nothing to undo") }; true }
-            "redo" => { let theirs = a.doc.redoes_others(); if a.doc.redo() { a.say(if theirs { "Redone: a change that Claude or a command made" } else { "Redone" }) } else { a.say("Nothing to redo") }; true }
+            "undo" => { let (theirs, old) = (a.doc.undoes_others(), a.doc.root.clone()); if a.doc.undo() { hist_follow(mut a, old, true); a.say(if theirs { "Undone: a change that Claude or a command made" } else { "Undone" }) } else { a.say("Nothing to undo") }; true }
+            "redo" => { let (theirs, old) = (a.doc.redoes_others(), a.doc.root.clone()); if a.doc.redo() { hist_follow(mut a, old, false); a.say(if theirs { "Redone: a change that Claude or a command made" } else { "Redone" }) } else { a.say("Nothing to redo") }; true }
             "drop" => { a.unset(arg); true }
             _ => false
         }
@@ -112,7 +121,7 @@ fn carry_out(mut a: App, what: str, arg: str) needs { ui.WindowHost, std.sys.Fs,
             _ => false
         }
         "home" => do_home(mut a, rest, arg), "place" => do_place(mut a, rest, arg), "stage" => do_stage(mut a, rest, arg), "line" => do_line(mut a, rest, arg), "side" => do_side(mut a, rest, arg), "thing" => if rest == "addfile" { do_thing(mut a, "add", "picture|$arg") } else if rest == "file" { a.edit(a.of_key("file"), json_text(arg)); true } else { do_thing(mut a, rest, arg) }, "paint" => do_paint(mut a, rest, arg), "look" => do_look(mut a, rest, arg), "temp" => do_temp(mut a, rest, arg), "dress" => do_dress(mut a, rest, arg), "pick" => do_pick(mut a, rest, arg), "view" => do_view(mut a, rest, arg)
-        "sound" => do_sound(mut a, rest, arg), "music" => do_music(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg), "update" => do_update(mut a, rest, arg), "words" => do_words(mut a, rest, arg), "mic" => do_mic(mut a, rest, arg)
+        "sound" => do_sound(mut a, rest, arg), "music" => do_music(mut a, rest, arg), "look3" => do_look3(mut a, rest, arg), "jobs" => do_jobs(mut a, rest, arg), "health" => do_health(mut a, rest, arg), "review" => do_review(mut a, rest, arg), "hist" => do_hist(mut a, rest, arg), "update" => do_update(mut a, rest, arg), "words" => do_words(mut a, rest, arg), "mic" => do_mic(mut a, rest, arg)
         _ => false
     }
     if !done { a.warn("Nothing answers to $what") }
@@ -129,7 +138,7 @@ fn turn(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Cloc
     tick_sound(mut a)
     if a.dir.is_empty() { return }
     if a.film.rev != a.doc.rev { let _ = build_film(mut a) }
-    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_takes(mut a); tick_words(mut a); tick_mic(mut a); tick_music(mut a); tick_review(mut a); tick_look3(mut a)
+    tick_stage(mut a); tick_line(mut a); tick_side(mut a); tick_takes(mut a); tick_words(mut a); tick_mic(mut a); tick_music(mut a); tick_review(mut a); tick_look3(mut a); tick_hist(mut a)
 }
 /// Opens the app without a window, does what it is told, and saves a picture: how the interface is checked.
 /// `studio --shot OUT.png RES ROOT SECONDS [WxH] what|arg …`
@@ -177,6 +186,7 @@ fn shot(g: Vec<str>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
         temp_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
         review_pictures(mut a, mut sh)
+        hist_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
         follow_words(a, mut scene)
         if a.dirty { scene.invalidate(); a.dirty = false }
@@ -208,9 +218,9 @@ fn shell_in(a: App, dir: str, metrics: ui.terminal.CellMetrics) -> ui.terminal.L
 }
 /// Moves the terminal to the open project's folder and opens Claude Code there.
 fn Term.follow(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, pty.PtySys, std.os.Libc } {
-    if a.dir.is_empty() || t.dir == a.dir { return }
-    t.dir = a.dir.clone()
-    let next = try { shell_in(a, a.dir, t.metrics)? } catch { _ => { a.warn("The terminal could not start in this video's folder."); return } }
+    if a.dir.is_empty() || t.dir == a.real_dir() { return }
+    t.dir = a.real_dir()
+    let next = try { shell_in(a, t.dir, t.metrics)? } catch { _ => { a.warn("The terminal could not start in this video's folder."); return } }
     let old = std.mem.replace(mut t.shell, move next)
     let _ = old.kill_and_close()
     let r = a.pane_rect()
@@ -299,6 +309,7 @@ fn run(res: str, root: str, first: str) -> u8 needs { ui.WindowHost, std.sys.Fs,
         temp_pictures(mut a, mut sh)
         side_pictures(mut a, mut sh)
         review_pictures(mut a, mut sh)
+        hist_pictures(mut a, mut sh)
         look3_pictures(mut a, mut sh)
         term.ask(mut a)
         term.pump(mut a, mut sh)

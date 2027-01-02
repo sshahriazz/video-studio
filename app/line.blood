@@ -397,10 +397,12 @@ pub fn view_line(a: App, mut v: ui.View<Msg>) {
             if !more.is_empty() { small(a.look, mut v, "in", more) }
         }
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        if a.hist.look == 0 {
         push_button(a.look, mut v, "add", "Add scene", .Secondary, act("line.menu", if l.menu == "add" { "" } else { "add" }))
         line_icon(a.look, mut v, "split", "scissors", "Split at the playhead", some, act("line.split", ""))
         line_icon(a.look, mut v, "dup", "plus.square.on.square", "Duplicate", some, act("line.duplicate", ""))
         line_icon(a.look, mut v, "del", "trash", "Delete", some, act("line.delete", ""))
+        }
         v.spacer("s2", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
         line_icon(a.look, mut v, "out", "minus.magnifyingglass", "Zoom out", l.zoom > 0.0, act("line.zoom", "0.667"))
         line_icon(a.look, mut v, "in", "plus.magnifyingglass", "Zoom in", some, act("line.zoom", "1.5"))

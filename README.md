@@ -17,6 +17,7 @@ Inhouse is a Mac app for small marketing teams, agencies and shop owners who nee
 - **Talking videos cut by their words.** Film yourself, or record your voice in the app. It writes down what you say, and when you delete a word, picture, sound and captions leave it out.
 - **Music and sound effects composed on your Mac** from a mood or your own words, as long as the video, in three takes to choose from.
 - **One video in four formats**, and several openings to try, exported together.
+- **Every step is kept.** Look at the video as it was, and bring back all of it, one scene, or only its words, look, voice or music.
 - **Everything works by hand and with Claude Code**, with the same settings and the same undo.
 
 Voice, music, 3D and the finished video are all made on your Mac.

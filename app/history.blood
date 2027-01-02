@@ -1,0 +1,531 @@
+/// The versions of a video: what it was like before and after each piece of work, so a mistake can be put right without
+/// starting again and without asking Claude.
+///
+/// They are in `.studio/history` of the video. `N.json` lists the files of version N, and `files/` holds each file once,
+/// however many versions have it. On the disks of a Mac a copy takes no room until the original changes. `N.json` is written
+/// last, so a version is either complete or not there.
+namespace studio
+
+@derive(std.Json, Eq) pub struct KeptFile { pub path: str, pub key: str, pub len: u64 }
+/// One version. `who` is `you`, `claude` or `app`. `name` is the person's own; such a version is never cleared away.
+@derive(std.Json) pub struct Version {
+    pub n: u64 = 0, pub at: i64 = 0, pub who: str = "you", pub name: str = "", pub lines: Vec<str> = []
+    /// Why it was kept, such as `Before recording the voice`. `exported` when a video was made from it, which is kept too.
+    pub note: str = "", pub exported: bool = false
+    /// The scene whose picture says most about it.
+    pub scene: str = "", pub files: Vec<KeptFile> = [] }
+
+const HIST: str = ".studio/history"
+/// The folders whose files belong to a version. `exports` are results, and the rest of `.studio` can be made again.
+const HIST_FOLDERS: [str; 7] = ["assets", "voice", "words", "music", "sounds", "clips", ".studio/masters"]
+/// The layouts of a video and the engine built from them. Together they spare building them again after going back.
+const HIST_LAYOUTS: [str; 3] = ["scenes.blood", ".studio/film/film", ".studio/film/source"]
+/// Larger files are only listed on a disk that cannot share the room between copies.
+const HIST_LARGE: u64 = 20000000
+
+fn hist_dir(dir: str) -> str { "$dir/$HIST" }
+fn hist_store(dir: str, f: KeptFile) -> str { let e = side_ext(f.path); "$dir/$HIST/files/${f.key}${if e.is_empty() || e.contains("/") { "" } else { ".$e" }}" }
+fn hist_parts(path: str) -> bool { path.starts_with(".studio/") }
+
+// ---------- what a version is made of
+
+/// A file is the same as long as its name, size and date are. The two that decide most are known by what is in them.
+fn hist_mark(dir: str, path: str) -> Option<KeptFile> needs { std.sys.Fs } {
+    let Some(s) = fk_stat("$dir/$path") else { return .None }
+    if path == "scenes.blood" { return .Some(KeptFile { path: path.clone(), key: key_of(home_read("$dir/$path")), len: s.0 }) }
+    .Some(KeptFile { path: path.clone(), key: key_of("$path|${s.0}|${s.1}"), len: s.0 })
+}
+fn hist_walk(dir: str, at: str, depth: u64, mut out: Vec<KeptFile>) needs { std.sys.Fs } {
+    for e in try { std.sys.Fs.list("$dir/$at")? } catch { _ => [] } {
+        // Half written files have names of their own.
+        if e.name.starts_with(".") || e.name.ends_with(".part") || e.name.ends_with(".tmp") { continue }
+        if e.kind is .Dir { if depth < 4 { hist_walk(dir, "$at/${e.name}", depth + 1, mut out) }; continue }
+        if !(e.kind is .File) { continue }
+        if hist_mark(dir, "$at/${e.name}") is .Some(f) { out.push(f) }
+    }
+}
+/// The files of the video as they are now, without project.json.
+fn hist_files(dir: str) -> Vec<KeptFile> needs { std.sys.Fs } {
+    let out: Vec<KeptFile> = []
+    for p in HIST_LAYOUTS { if hist_mark(dir, p) is .Some(f) { out.push(f) } }
+    for p in HIST_FOLDERS { hist_walk(dir, p, 0, mut out) }
+    out
+}
+fn hist_numbers(dir: str) -> Vec<u64> needs { std.sys.Fs } {
+    let out: Vec<u64> = []
+    for e in try { std.sys.Fs.list(hist_dir(dir))? } catch { _ => [] } { if e.name.ends_with(".json") { let n = std.num.parse_u64(e.name.replace(".json", "")) ?? 0; if n > 0 { out.push(n) } } }
+    out.sort()
+    out
+}
+fn hist_read(dir: str, n: u64) -> Option<Version> needs { std.sys.Fs } { try { Option.Some(std.json.decode<Version>(std.sys.Fs.read_text("${hist_dir(dir)}/$n.json")?)?) } catch { _ => Option.None } }
+fn hist_write(dir: str, v: Version) -> bool needs { std.sys.Fs } { try { std.sys.Fs.write_atomic("${hist_dir(dir)}/${v.n}.json", std.bytes.of_str(std.json.encode(v)).view_of())?; true } catch { _ => false } }
+/// The newest version that can be read.
+fn hist_last(dir: str) -> Option<Version> needs { std.sys.Fs } {
+    let all = hist_numbers(dir)
+    let i = all.len()
+    while i > 0 { i -= 1; if hist_read(dir, all[i]) is .Some(v) { return .Some(v) } }
+    .None
+}
+fn Version.file(v: Version, path: str) -> Option<KeptFile> { for f in v.files { if f.path == path { return .Some(f.clone()) } }; .None }
+/// project.json as it was.
+fn hist_text(dir: str, v: Version) -> str needs { std.sys.Fs } { if v.file("project.json") is .Some(f) { home_read(hist_store(dir, f)) } else { "" } }
+fn hist_lock(dir: str) -> Option<std.sys.Fs.Lock> needs { std.sys.Fs, std.sys.Clock } {
+    try { std.sys.Fs.make_dir_all("${hist_dir(dir)}/files")?; Option.Some(std.sys.Fs.lock_path_within("${hist_dir(dir)}/.lock", std.time.seconds(5))?) } catch { _ => Option<std.sys.Fs.Lock>.None }
+}
+/// Whether copies on this disk share their room. Asked once for each video.
+fn hist_shares(dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let file = "${hist_dir(dir)}/disk"
+    let said = home_read(file)
+    if said.is_empty() {
+        said = "plain"
+        for l in ask_tool("/bin/df", ["-P", dir.clone()], "", [], 5).text.lines() { if l.starts_with("/dev/") {
+            let name = l.split(" ")[0].clone()
+            for m in ask_tool("/sbin/mount", [], "", [], 5).text.lines() { if m.starts_with("$name on ") && m.contains("(apfs") { said = "apfs" } }
+        } }
+        let _ = try { std.sys.Fs.write_atomic(file, std.bytes.of_str(said))?; true } catch { _ => false }
+    }
+    said == "apfs"
+}
+
+/// Keeps the video as it is now. `text` is project.json, which the window may know better than the disk. Without a change
+/// since the last version there is no new one: a name or a note then goes to the last. Returns the number, or 0 when it
+/// could not be kept.
+pub fn hist_add(dir: str, text: str, who: str, name: str, note: str) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let root = try { std.json.Value.parse(text)? } catch { _ => return 0 }
+    let Some(turn) = hist_lock(dir) else { return 0 }
+    let n = hist_make(dir, root, who, name, note)
+    turn.release()
+    n
+}
+fn hist_make(dir: str, root: std.json.Value, who: str, name: str, note: str) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let body = home_pretty(root)
+    let files: Vec<KeptFile> = [KeptFile { path: "project.json", key: key_of(body), len: body.len() }]
+    for f in hist_files(dir) { files.push(f.clone()) }
+    let last = hist_last(dir)
+    if last is .Some(old) {
+        if hist_same(old.files, files) {
+            let new = old.clone()
+            // What was only built since belongs to the same version.
+            if old.files != files { if !hist_keep(dir, mut files) { return old.n }; new.files = files.clone() }
+            if !name.is_empty() { new.name = name.clone() }
+            if note.starts_with("Before") { new.note = note.clone() }
+            if new.files != old.files || new.name != old.name || new.note != old.note { let _ = hist_write(dir, new) }
+            return old.n
+        }
+    }
+    if !hist_keep(dir, mut files) { return 0 }
+    let store = hist_store(dir, files[0])
+    if !is_there(store) && !(try { std.sys.Fs.write_atomic(store, std.bytes.of_str(body))?; true } catch { _ => false }) { return 0 }
+    let v = Version { n: 1, at: std.time.wall_ns(), who: who.clone(), name: name.clone(), note: if note.starts_with("Before") { note.clone() } else { "" }, files }
+    let was = std.json.Value.Null
+    let had: Vec<KeptFile> = []
+    if last is .Some(old) { v.n = old.n + 1; had = old.files.clone(); was = json_read_text(hist_text(dir, old)) }
+    for n in hist_numbers(dir) { if n >= v.n { v.n = n + 1 } }
+    let (lines, scene) = hist_lines(was, root, had, v.files)
+    v.lines = lines
+    // Going back says so first, and then what that changed.
+    if !note.is_empty() && !note.starts_with("Before") { let _ = try { v.lines.insert(0, note.clone())?; true } catch { _ => false } }
+    v.scene = scene
+    if !hist_write(dir, v) { return 0 }
+    if v.n % 25 == 0 { hist_thin(dir, std.time.wall_ns()) }
+    v.n
+}
+fn json_read_text(text: str) -> std.json.Value { try { std.json.Value.parse(text)? } catch { _ => std.json.Value.Null } }
+/// The same video, whatever was built from it since.
+fn hist_same(a: Vec<KeptFile>, b: Vec<KeptFile>) -> bool {
+    let (x, y): (Vec<KeptFile>, Vec<KeptFile>) = ([], [])
+    for f in a { if !hist_parts(f.path) { x.push(f.clone()) } }
+    for f in b { if !hist_parts(f.path) { y.push(f.clone()) } }
+    x == y
+}
+/// Puts the files that are not there yet into the store. A file that changes while it is copied is copied again.
+fn hist_keep(dir: str, mut files: Vec<KeptFile>) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let shares = false
+    let asked = false
+    for i in 0..files.len() {
+        if files[i].path == "project.json" || is_there(hist_store(dir, files[i])) { continue }
+        if files[i].len > HIST_LARGE { if !asked { shares = hist_shares(dir); asked = true }; if !shares { continue } }
+        let done = false
+        for _again in 0..3 {
+            let ok = try { let _ = std.sys.Fs.copy_file("$dir/${files[i].path}", hist_store(dir, files[i]))?; true } catch { _ => false }
+            let Some(now) = hist_mark(dir, files[i].path) else { break }
+            if ok && now == files[i] { done = true; break }
+            let _ = try { std.sys.Fs.remove(hist_store(dir, files[i]))?; true } catch { _ => false }
+            files[i] = now
+        }
+        if !done { return false }
+    }
+    true
+}
+
+// ---------- what it says
+
+fn hist_key(files: Vec<KeptFile>, path: str) -> str { for f in files { if f.path == path { return f.key.clone() } }; "" }
+/// A few names, or how many there are.
+fn hist_names(all: Vec<str>, many: str) -> str { if all.len() > 3 { "${all.len()} $many" } else if all.len() > 1 { "${std.text.join(all.view_of()[0..all.len() - 1].to_vec(), ", ")} and ${all[all.len() - 1]}" } else { std.text.join(all, "") } }
+/// What changed from one version to the next, in plain words, and the scene that shows it.
+fn hist_lines(was: std.json.Value, now: std.json.Value, had: Vec<KeptFile>, has: Vec<KeptFile>) -> (Vec<str>, str) {
+    let out: Vec<str> = []
+    let ids = home_ids(fk_sub(now, "scenes"))
+    let scene = if ids.is_empty() { "" } else { ids[0].clone() }
+    if was.is_null() { return (["The beginning"], scene) }
+    let all = review_changes(was, now)
+    let (new, gone): (Vec<str>, Vec<str>) = ([], [])
+    let shown = false
+    for c in all {
+        if c.kind != "gone" && !c.id.is_empty() && !shown { scene = c.id.clone(); shown = true }
+        if c.kind == "new" { new.push(side_title(c.id)); continue }
+        if c.kind == "gone" { gone.push(side_title(c.id)); continue }
+        let words: Vec<str> = []
+        for l in c.lines { words.push(if words.is_empty() { l.label.replace(", ", " ") } else { std.text.lower(l.label.replace(", ", " ")) }) }
+        let more = if words.len() > 3 { " and ${words.len() - 2} more" } else { "" }
+        let few = if words.len() > 3 { words.view_of()[0..2].to_vec() } else { words }
+        out.push("${if c.id.is_empty() { "Whole video" } else { side_title(c.id) }}: ${std.text.join(few, ", ")}$more")
+    }
+    if !gone.is_empty() { let _ = try { out.insert(0, "Took out ${hist_names(gone, "scenes")}")?; true } catch { _ => false } }
+    if !new.is_empty() { let _ = try { out.insert(0, if new.len() == 1 { "New scene: ${new[0]}" } else { "New scenes: ${hist_names(new, "scenes")}" })?; true } catch { _ => false } }
+    let said: Vec<str> = []
+    for s in ids { let key = hist_key(has, "voice/$s.wav"); if !key.is_empty() && key != hist_key(had, "voice/$s.wav") { said.push(side_title(s)); if !shown { scene = s.clone(); shown = true } } }
+    if !said.is_empty() { out.push("Recorded the voice of ${hist_names(said, "scenes")}") }
+    let hushed: Vec<str> = []
+    for s in ids { if !hist_key(had, "voice/$s.wav").is_empty() && hist_key(has, "voice/$s.wav").is_empty() { hushed.push(side_title(s)) } }
+    if !hushed.is_empty() { out.push("Took out the recording of ${hist_names(hushed, "scenes")}") }
+    let (came, left, other): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    let (song, effect) = (false, false)
+    for f in has {
+        let old = hist_key(had, f.path)
+        if old == f.key { continue }
+        if f.path.starts_with("assets/") { if old.is_empty() { came.push(side_leaf(f.path)) } else { other.push(side_leaf(f.path)) } }
+        else if f.path.starts_with("music/") { song = true }
+        else if f.path.starts_with("sounds/") { effect = true }
+        else if f.path == "scenes.blood" && !old.is_empty() { out.push("Layouts made for this video") }
+        else if f.path.starts_with("clips/") && f.path.ends_with(".blood") { out.push("3D shot ${side_leaf(f.path).replace(".blood", "")}") }
+    }
+    for f in had { if f.path.starts_with("assets/") && hist_key(has, f.path).is_empty() { left.push(side_leaf(f.path)) } }
+    if song { out.push("Composed music") }
+    if effect { out.push("Made a sound effect") }
+    if !came.is_empty() { out.push("Added ${hist_names(came, "files")}") }
+    if !other.is_empty() { out.push("Changed ${hist_names(other, "files")}") }
+    if !left.is_empty() { out.push("Took out ${hist_names(left, "files")}") }
+    if out.is_empty() { out.push("Small changes") }
+    (out, scene)
+}
+/// The name of a version in one line.
+pub fn Version.title(v: Version) -> str { if !v.name.is_empty() { v.name.clone() } else if v.lines.is_empty() { "Version ${v.n}" } else { v.lines[0].clone() } }
+fn hist_who(who: str) -> str { match who { "claude" => "Claude", "app" => "App", _ => "You" } }
+
+// ---------- clearing away
+
+/// Which versions may go: all of the last day stay, then the last of each hour for a week, then the last of each day. What
+/// the person named, what was exported, the first and the newest always stay. `all` is sorted, the oldest first.
+fn hist_spare(all: Vec<Version>, now: i64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let day: i64 = 86400000000000
+    for i in 1..all.len() {
+        if i + 1 >= all.len() { break }
+        let v = all[i].clone()
+        let age = now - v.at
+        if !v.name.is_empty() || v.exported || age < day { continue }
+        let step = if age < 7 * day { 3600000000000i64 } else { day }
+        // The next one is from the same hour or day, and says the same and more.
+        if all[i + 1].at / step == v.at / step { out.push(v.n) }
+    }
+    out
+}
+fn hist_all(dir: str) -> Vec<Version> needs { std.sys.Fs } { let out: Vec<Version> = []; for n in hist_numbers(dir) { if hist_read(dir, n) is .Some(v) { out.push(v) } }; out }
+/// Takes away what is not needed, and the files that no version has any more. The lock is held by the caller.
+fn hist_thin(dir: str, now: i64) needs { std.sys.Fs } {
+    let all = hist_all(dir)
+    let spare = hist_spare(all, now)
+    for n in spare { for p in ["$n.json", "pics/$n.raw"] { sound_remove("${hist_dir(dir)}/$p") } }
+    let used = ""
+    for v in all { if !spare.contains(v.n) { for f in v.files { used.push("${f.key}\n") } } }
+    // A version that cannot be read may still need its files.
+    if all.len() != hist_numbers(dir).len() + spare.len() { return }
+    hist_sweep(dir, used)
+}
+fn hist_sweep(dir: str, used: str) needs { std.sys.Fs } {
+    let keys: Vec<str> = []
+    for k in used.split("\n") { keys.push(k.clone()) }
+    keys.sort()
+    for e in try { std.sys.Fs.list("${hist_dir(dir)}/files")? } catch { _ => [] } {
+        let key = e.name.split(".")[0].clone()
+        let (a, b): (u64, u64) = (0, keys.len())
+        while a < b { let m = (a + b) / 2; if keys[m] < key { a = m + 1 } else { b = m } }
+        if a >= keys.len() || keys[a] != key { sound_remove("${hist_dir(dir)}/files/${e.name}") }
+    }
+}
+/// How much room the versions take that the video itself does not need. What they share with it costs nothing.
+pub fn hist_room(dir: str) -> u64 needs { std.sys.Fs } {
+    let now: Vec<str> = []
+    for f in hist_files(dir) { now.push(f.key.clone()) }
+    let sum: u64 = 0
+    for e in try { std.sys.Fs.list("${hist_dir(dir)}/files")? } catch { _ => [] } { if !now.contains(e.name.split(".")[0]) { sum += file_len("${hist_dir(dir)}/files/${e.name}") } }
+    sum
+}
+/// Clears away all automatic versions but the newest. Returns how many went.
+fn hist_clear(dir: str) -> u64 needs { std.sys.Fs, std.sys.Clock } {
+    let Some(turn) = hist_lock(dir) else { return 0 }
+    let all = hist_all(dir)
+    let (used, gone): (str, u64) = ("", 0)
+    for i in 0..all.len() {
+        if all[i].name.is_empty() && !all[i].exported && i + 1 < all.len() { sound_remove("${hist_dir(dir)}/${all[i].n}.json"); sound_remove("${hist_dir(dir)}/pics/${all[i].n}.raw"); gone += 1 }
+        else { for f in all[i].files { used.push("${f.key}\n") } }
+    }
+    if hist_numbers(dir).len() + gone == all.len() { hist_sweep(dir, used) }
+    turn.release()
+    gone
+}
+
+// ---------- going back
+
+/// What can go back by itself. `words` is what is said and what is on the screen, `voice` who says it and how with the
+/// recordings, `music` all that is heard beside it, and `look` the rest.
+const HIST_PARTS: [str; 4] = ["words", "look", "voice", "music"]
+const HIST_WORDS: [str; 3] = ["say", "text", "items"]
+const HIST_VOICE: [str; 3] = ["say", "voiceFile", "voiceCuts"]
+/// What a scene has that is not its look.
+const HIST_NOT_LOOK: [str; 11] = ["id", "say", "text", "items", "voiceFile", "voiceCuts", "voiceVolume", "voiceFadeIn", "voiceFadeOut", "sounds", "instead"]
+/// What the whole video has that is not its look.
+const HIST_NOT_LOOK_ALL: [str; 9] = ["name", "brief", "template", "voice", "music", "mix", "speech", "plan", "scenes"]
+
+/// `now` with the fields of `names` as they are in `old`.
+fn hist_fields(now: std.json.Value, old: std.json.Value, names: Vec<str>) -> std.json.Value {
+    let out = now.clone()
+    for k in names { if home_got(now, k) != home_got(old, k) { out = with(out, [k.clone()], 0, home_got(old, k)) } }
+    out
+}
+fn hist_both(a: std.json.Value, b: std.json.Value, without: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for v in [a.clone(), b.clone()] { if v is .Object { keys, .. } { for i in 0..keys.len() { if !out.contains(keys[i]) && !without.contains(keys[i]) { out.push(keys[i].clone()) } } } }
+    out
+}
+/// The words inside the objects of a scene. Objects that only one side has stay as they are.
+fn hist_object_words(now: std.json.Value, old: std.json.Value) -> std.json.Value {
+    let had = fk_sub(old, "objects")
+    let out: Vec<std.json.Value> = []
+    let all = home_items(fk_sub(now, "objects"))
+    for x in all { out.push(if home_by_id(had, home_word(x, "id")) is .Some(y) { hist_fields(x, y, ["text"]) } else { x.clone() }) }
+    if all.is_empty() { now.clone() } else { with(now, ["objects"], 0, .Some(json_list(out))) }
+}
+/// The document as it is after going back. `scene` is empty for all of them, and `part` for everything.
+fn hist_back(now: std.json.Value, old: std.json.Value, scene: str, part: str) -> std.json.Value {
+    if part.is_empty() { return if scene.is_empty() { old.clone() } else { review_copy(now, old, scene) } }
+    let out = now.clone()
+    if scene.is_empty() {
+        out = match part {
+            "voice" => hist_fields(now, old, ["voice"])
+            "music" => hist_fields(now, old, ["music", "mix"])
+            "look" => hist_fields(now, old, hist_both(now, old, HIST_NOT_LOOK_ALL.to_vec()))
+            _ => now.clone()
+        }
+    }
+    let had = fk_sub(old, "scenes")
+    let list: Vec<std.json.Value> = []
+    for s in home_items(fk_sub(now, "scenes")) {
+        let id = home_word(s, "id")
+        let was = home_by_id(had, id)
+        if (!scene.is_empty() && scene != id) || was is .None { list.push(s.clone()); continue }
+        let w = was ?? std.json.Value.Null
+        list.push(match part {
+            "words" => hist_object_words(hist_fields(s, w, HIST_WORDS.to_vec()), w)
+            "voice" => hist_fields(s, w, HIST_VOICE.to_vec())
+            "music" => hist_fields(s, w, ["sounds"])
+            _ => hist_object_words(hist_fields(s, w, hist_both(s, w, HIST_NOT_LOOK.to_vec())), s)
+        })
+    }
+    if home_items(fk_sub(now, "scenes")).is_empty() { out } else { with(out, ["scenes"], 0, .Some(json_list(list))) }
+}
+/// Whether a file goes back with the chosen part. Pictures and videos go back with the look, and in any case when the
+/// project needs one that is no longer there.
+fn hist_takes(path: str, scene: str, part: str) -> bool {
+    if path == "project.json" { return false }
+    if path.starts_with("voice/") { return (part.is_empty() || part == "voice") && (scene.is_empty() || path == "voice/$scene.wav" || path == "voice/$scene.json") }
+    if path.starts_with("music/") || path.starts_with("sounds/") { return part.is_empty() || part == "music" }
+    scene.is_empty() && (part.is_empty() || part == (if path.starts_with("words/") { "words" } else { "look" }))
+}
+/// Puts the files of a version back. Files that came later stay, because nothing in the older version shows them; only
+/// recordings that it did not have go, or the video would speak where it did not. Returns what is missing in the store.
+fn hist_put(dir: str, v: Version, root: std.json.Value, scene: str, part: str) -> Vec<str> needs { std.sys.Fs } {
+    let lost: Vec<str> = []
+    let text = root.encode()
+    let built = false
+    for f in v.files {
+        if f.path == ".studio/film/film" { built = true }
+        let own = hist_takes(f.path, scene, part)
+        if !own && !(f.path != "project.json" && text.contains("\"${f.path}\"") && !is_there("$dir/${f.path}")) { continue }
+        if hist_mark(dir, f.path) is .Some(now) { if now == f { continue } }
+        let to = "$dir/${f.path}"
+        let ok = try { std.sys.Fs.make_dir_all(place_above(to))?; let _ = std.sys.Fs.copy_file(hist_store(dir, f), to)?; true } catch { _ => false }
+        if !ok { lost.push(f.path.clone()) }
+        // Without the engine that was built from them, older layouts must look new, or nobody builds them.
+        else if f.path == "scenes.blood" { hist_now(to) }
+    }
+    if built && v.file("scenes.blood") is .Some(_) && hist_takes("scenes.blood", scene, part) { hist_now("$dir/.studio/film/film") }
+    if part.is_empty() || part == "voice" { for s in home_ids(fk_sub(root, "scenes")) { if scene.is_empty() || s == scene { for e in ["wav", "json"] {
+        if v.file("voice/$s.$e") is .None { sound_remove("$dir/voice/$s.$e") }
+    } } } }
+    lost
+}
+fn hist_now(path: str) needs { std.sys.Fs } { let _ = try { std.sys.Fs.set_times(path, .Now, .Now)?; true } catch { _ => false } }
+/// What went back, for the history and for the person.
+fn hist_said(scene: str, part: str) -> str {
+    let what = match part { "words" => "words", "look" => "look", "voice" => "voice", "music" => "music and sounds", _ => "" }
+    if scene.is_empty() { if what.is_empty() { "The whole video" } else { "The $what of the whole video" } } else if what.is_empty() { side_title(scene) } else { "The $what of ${side_title(scene)}" }
+}
+
+// ---------- commands
+
+/// Who is at work: a job of the app, Claude Code, or a person in a terminal.
+fn hist_me() -> str needs { std.sys.Env } { if in_job() { "app" } else if std.sys.Env.var("CLAUDECODE") is .Some(_) { "claude" } else { "you" } }
+/// Keeps the video before a command that makes something which cannot be undone in the document. Returns the version.
+fn hist_before(dir: str, cmd: str) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    let note = match cmd { "voice" => "Before recording the voice", "music" => "Before composing music", "sound" => "Before making a sound", "export" => "Before the export", "template" => "Before the template", _ => return 0 }
+    if dir.is_empty() || !is_there("$dir/project.json") { return 0 }
+    hist_add(dir, home_read("$dir/project.json"), if in_job() { "you" } else { hist_me() }, "", note)
+}
+/// And after it. `n` is the version from before, which an export was made of.
+fn hist_after(dir: str, cmd: str, n: u64, ok: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } {
+    if cmd == "export" && ok && n > 0 {
+        if hist_lock(dir) is .Some(turn) { if hist_read(dir, n) is .Some(v) { let _ = hist_write(dir, Version { exported: true, note: "", ..v }) }; turn.release() }
+        return
+    }
+    if cmd == "export" || !["voice", "music", "sound", "template"].to_vec().contains(cmd) || dir.is_empty() || !is_there("$dir/project.json") { return }
+    let _ = hist_add(dir, home_read("$dir/project.json"), hist_me(), "", "")
+}
+/// `2 Jan, 14:05`, in the time of this Mac. `zone` is its distance from Greenwich in seconds.
+fn hist_clock(at: i64, zone: i64) -> str { let s = (at / 1000000000 + zone) % 86400; let (h, m) = (s / 3600, s % 3600 / 60); "${if h < 10 { "0" } else { "" }}$h:${if m < 10 { "0" } else { "" }}$m" }
+fn hist_day(at: i64, now: i64, zone: i64) -> str {
+    let (a, b) = ((at / 1000000000 + zone) / 86400, (now / 1000000000 + zone) / 86400)
+    if a == b { return "Today" }
+    if a + 1 == b { return "Yesterday" }
+    // Days since 1 March of the year 0, which puts the leap day at the end of a year.
+    let z = a + 719468
+    let era = z / 146097
+    let d = z - era * 146097
+    let y = (d - d / 1460 + d / 36524 - d / 146096) / 365
+    let n = d - (365 * y + y / 4 - y / 100)
+    let m = (5 * n + 2) / 153
+    let names = ["Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb"]
+    "${n - (153 * m + 2) / 5 + 1} ${names[m.to_u64()]}"
+}
+fn hist_zone() -> i64 needs { std.sys.Process } {
+    let s = ask_tool("/bin/date", ["+%z"], "", [], 3).text.trim()
+    if s.len() != 5 { return 0 }
+    let n = (std.num.parse_i64(s[1..3]) ?? 0) * 3600 + (std.num.parse_i64(s[3..5]) ?? 0) * 60
+    if s.starts_with("-") { -n } else { n }
+}
+@derive(std.Json) struct VersionNow { pub n: u64, pub when: str, pub who: str, pub name: str, pub changed: Vec<str>, pub note: str, pub exported: bool }
+/// `history`, `keep "NAME"` and `back N [--scene S] [--only words|look|voice|music]`.
+fn history_command(dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
+    let _ = load_doc(dir)?
+    let _ = hist_add(dir, home_read("$dir/project.json"), hist_me(), "", "")
+    let all = hist_all(dir)
+    let many = args.contains("--all")
+    for a in args { if a != "--all" { fail Trouble { why: "history knows --all, not $a.", code: "bad_arguments" } } }
+    let (zone, now) = (hist_zone(), std.time.wall_ns())
+    let from = if many || all.len() <= 30 { 0 } else { all.len() - 30 }
+    if as_json() {
+        let out: Vec<VersionNow> = []
+        for i in from..all.len() { let v = all[i].clone(); out.push(VersionNow { n: v.n, when: "${hist_day(v.at, now, zone)}, ${hist_clock(v.at, zone)}", who: v.who.clone(), name: v.name.clone(), changed: v.lines.clone(), note: v.note.clone(), exported: v.exported }) }
+        tell_json("{\"ok\":true,\"versions\":${std.json.encode(out)}}")
+        return
+    }
+    if from > 0 { tell("$from older versions are not listed. ./studio history --all shows them.") }
+    for i in from..all.len() {
+        let v = all[i].clone()
+        tell("${v.n}  ${hist_day(v.at, now, zone)} ${hist_clock(v.at, zone)}, ${hist_who(v.who)}${if v.name.is_empty() { "" } else { ", \"${v.name}\"" }}: ${std.text.join(v.lines, "; ")}${if v.note.is_empty() { "" } else { " (${v.note})" }}")
+    }
+    tell("The last one is the video as it is now. ./studio back N goes back to one, and that can be undone in the same way.")
+}
+fn keep_command(dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
+    let _ = load_doc(dir)?
+    let name = std.text.join(args, " ").replace("\n", " ").trim()
+    if name.is_empty() { fail Trouble { why: "Say what to call this version, such as: keep \"Client liked this one\"", code: "bad_arguments" } }
+    let n = hist_add(dir, home_read("$dir/project.json"), hist_me(), name, "")
+    if n == 0 { fail Trouble { why: "This version could not be kept. Check that the disk has room.", code: "not_saved" } }
+    tell("Kept as version $n, \"$name\"")
+}
+fn back_command(dir: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
+    let (n, scene, part, i): (u64, str, str, u64) = (0, "", "", 0)
+    while i < args.len() {
+        if (args[i] == "--scene" || args[i] == "--only") && i + 1 < args.len() { if args[i] == "--scene" { scene = args[i + 1].clone() } else { part = args[i + 1].clone() }; i += 2; continue }
+        n = std.num.parse_u64(args[i]) ?? 0
+        if n == 0 { fail Trouble { why: "Write the number of a version, such as: back 12 --scene hook --only words", code: "bad_arguments" } }
+        i += 1
+    }
+    if n == 0 { fail Trouble { why: "Write the number of a version, such as: back 12. ./studio history lists them.", code: "bad_arguments" } }
+    if !part.is_empty() && !HIST_PARTS.to_vec().contains(part) { fail Trouble { why: "--only takes words, look, voice or music.", code: "bad_arguments" } }
+    let d = load_doc(dir)?
+    let Some(v) = hist_read(dir, n) else { fail Trouble { why: "There is no version $n. ./studio history lists them.", code: "no_such_version" } }
+    let old = json_read_text(hist_text(dir, v))
+    if old.is_null() { fail Trouble { why: "Version $n cannot be read any more.", code: "no_such_version" } }
+    if !scene.is_empty() && !home_ids(fk_sub(old, "scenes")).contains(scene) { fail Trouble { why: "Version $n has no scene called $scene.", code: "no_such_scene", scene: scene.clone() } }
+    let was = hist_add(dir, home_read("$dir/project.json"), hist_me(), "", "Before going back")
+    if was == 0 { fail Trouble { why: "The video as it is now could not be kept, so nothing was changed. Check that the disk has room.", code: "not_saved" } }
+    d.root = hist_back(d.root, old, scene, part)
+    save_doc(dir, d)?
+    let lost = hist_put(dir, v, d.root, scene, part)
+    let new = hist_add(dir, home_read("$dir/project.json"), hist_me(), "", "${hist_said(scene, part)}, back to version $n")
+    tell(if new == was { "Nothing to change: ${hist_said(scene, part).replace("The ", "the ")} is the same in version $n" } else { "${hist_said(scene, part)} is as in version $n. ./studio back $was takes that back" })
+    if !lost.is_empty() { tell("Not kept and so not put back: ${std.text.join(lost, ", ")}") }
+}
+
+// ---------- undo that outlives the window
+
+/// A text as what differs from the one before it: how much of both ends is the same, and the middle. `other` is set for a
+/// change that did not come from the window.
+@derive(std.Json) struct UndoStep { pub a: u64, pub b: u64, pub m: str, pub other: bool }
+@derive(std.Json) struct UndoFile { pub now: str = "", pub past: Vec<UndoStep> = [], pub next: Vec<UndoStep> = [], pub jumps: Vec<Jump> = [] }
+/// Going back changes files too. Undo finds here which version has the files that belong to the document it brings back.
+@derive(std.Json, Eq) pub struct Jump { pub from: u64, pub to: u64, pub was: str, pub new: str }
+const UNDO_FILE: str = ".studio/undo.json"
+
+fn undo_pack(near: str, text: str) -> UndoStep {
+    let other = text.starts_with(" ")
+    let t = if other { text[1..text.len()].clone() } else { text.clone() }
+    let most = std.num.min<u64>(near.len(), t.len())
+    let a: u64 = 0
+    while a < most && near.byte(a) == t.byte(a) { a += 1 }
+    let b: u64 = 0
+    while b < most - a && near.byte(near.len() - 1 - b) == t.byte(t.len() - 1 - b) { b += 1 }
+    // Never in the middle of a letter.
+    while a > 0 && a < t.len() && (t.byte(a) & 192u8) == 128u8 { a -= 1 }
+    while b > 0 && (t.byte(t.len() - b) & 192u8) == 128u8 { b -= 1 }
+    UndoStep { a, b, m: t[a..t.len() - b].clone(), other }
+}
+fn undo_open(near: str, s: UndoStep) -> Option<str> { if s.a + s.b > near.len() { .None } else { .Some("${near[0..s.a]}${s.m}${near[near.len() - s.b..near.len()]}") } }
+/// A list of texts, the last of which is next to `now`.
+fn undo_chain(now: str, all: Vec<str>) -> Vec<UndoStep> {
+    let out: Vec<UndoStep> = []
+    let near = now.clone()
+    let i = all.len()
+    while i > 0 { i -= 1; out.push(undo_pack(near, all[i])); near = if all[i].starts_with(" ") { all[i][1..all[i].len()].clone() } else { all[i].clone() } }
+    out
+}
+fn undo_unchain(now: str, all: Vec<UndoStep>) -> Vec<str> {
+    let out: Vec<str> = []
+    let near = now.clone()
+    for s in all { let Some(t) = undo_open(near, s) else { break }; out.push(if s.other { " $t" } else { t.clone() }); near = t }
+    let back: Vec<str> = []
+    let i = out.len()
+    while i > 0 { i -= 1; back.push(out[i].clone()) }
+    back
+}
+fn undo_keep(dir: str, d: Doc, jumps: Vec<Jump>) needs { std.sys.Fs } {
+    let now = d.root.encode()
+    let f = UndoFile { now: key_of(now), past: undo_chain(now, d.past), next: undo_chain(now, d.next), jumps: jumps.clone() }
+    let _ = try { std.sys.Fs.write_atomic("$dir/$UNDO_FILE", std.bytes.of_str(std.json.encode(f)).view_of())?; true } catch { _ => false }
+}
+/// Brings the steps back. `good` is the file as this app last knew it: when the video was changed since, that change is the
+/// newest step.
+fn undo_bring(dir: str, mut d: Doc, good: str) -> Vec<Jump> needs { std.sys.Fs } {
+    let f = try { std.json.decode<UndoFile>(std.sys.Fs.read_text("$dir/$UNDO_FILE")?)? } catch { _ => return [] }
+    let now = d.root.encode()
+    if key_of(now) == f.now { d.past = undo_unchain(now, f.past); d.next = undo_unchain(now, f.next); return f.jumps.clone() }
+    let old = json_read_text(good).encode()
+    if key_of(old) != f.now { return [] }
+    d.past = undo_unchain(old, f.past)
+    d.past.push(" $old")
+    f.jumps.clone()
+}

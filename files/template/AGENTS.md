@@ -20,6 +20,14 @@ Use only facts from the brief, their files or their website. Never invent prices
 
 When the person corrects something that would hold for their next video too, or says "always" or "never", keep it: `./studio taste add "Headlines without a full stop"`. One short note, and say in a few words that you did. What is only about this video does not belong there.
 
+## Going back
+
+Every step of the video is kept: before and after your work, a recording, music and an export. So a mistake never means starting over, and you never rebuild by hand what was there before.
+
+- `./studio history` lists the versions with their numbers, who made them and what changed.
+- When the person says "like it was before" or "undo that", find the version in the list and run `./studio back 12`. `--scene hook` brings back one scene, and `--only words`, `look`, `voice` or `music` one part. That can be undone in the same way.
+- Before a large change that the person may not like, such as a new look for everything, run `./studio keep "Before the new look"` and tell them that name.
+
 ## Read before you do it
 
 | for | skill |

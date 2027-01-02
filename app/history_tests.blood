@@ -1,0 +1,140 @@
+/// The versions of a video: that each comes back exactly, that parts go back alone, and that undo outlives the window.
+namespace studio
+
+const HT_A: str = "{\"name\":\"A\",\"voice\":{\"name\":\"af_heart\"},\"music\":{\"file\":\"music/1.wav\"},\"brand\":{\"accent\":\"#112233\"},\"scenes\":[{\"id\":\"one\",\"say\":\"Hello\",\"text\":{\"title\":\"Hi\"},\"vignette\":1,\"objects\":[{\"id\":\"o1\",\"text\":\"Old\",\"x\":1}]},{\"id\":\"two\",\"media\":\"assets/a.jpg\"}]}"
+const HT_B: str = "{\"name\":\"B\",\"voice\":{\"name\":\"am_adam\"},\"music\":{\"file\":\"music/2.wav\"},\"brand\":{\"accent\":\"#445566\"},\"scenes\":[{\"id\":\"one\",\"say\":\"Bye\",\"text\":{\"title\":\"Yo\"},\"vignette\":2,\"sounds\":[{\"file\":\"x\"}],\"objects\":[{\"id\":\"o1\",\"text\":\"New\",\"x\":9}]},{\"id\":\"two\",\"media\":\"assets/b.jpg\"},{\"id\":\"three\"}]}"
+
+fn ht_dir(name: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let dir = "/tmp/inhouse-history-test-$name-${std.time.wall_ns()}"
+    let _ = try { for d in ["assets", "voice", "music", ".studio"] { std.sys.Fs.make_dir_all("$dir/$d")? }; true } catch { _ => false }
+    dir
+}
+fn ht_put(path: str, text: str) needs { std.sys.Fs } { let _ = try { std.sys.Fs.write_atomic(path, std.bytes.of_str(text))?; true } catch { _ => false } }
+/// Every file that belongs to the video, with what is in it.
+fn ht_all(dir: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+    let out: Vec<(str, str)> = []
+    for d in ["assets", "voice", "music"] { for e in try { std.sys.Fs.list("$dir/$d")? } catch { _ => [] } { out.push(("$d/${e.name}", home_read("$dir/$d/${e.name}"))) } }
+    for f in ["project.json", "scenes.blood"] { out.push((f.clone(), home_read("$dir/$f"))) }
+    out
+}
+
+test "two hundred versions come back exactly" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live } {
+        let dir = ht_dir("many")
+        ht_put("$dir/scenes.blood", "// 0")
+        let was: Vec<Vec<(str, str)>> = []
+        let root = rt_doc(HT_A)
+        let x: u64 = 7
+        for i in 0..200u64 {
+            x = (x * 1103515245 + 12345) % 2147483648
+            let k = x / 65536 % 7
+            let n = x / 1024 % 5
+            match k {
+                0 | 1 => root = with(root, ["scenes", "one", "text", "title"], 0, .Some(json_text("Title $i")))
+                2 => ht_put("$dir/assets/pic$n.jpg", "picture $i")
+                3 => { ht_put("$dir/voice/one.wav", "sound $i"); ht_put("$dir/voice/one.json", "{\"dur\":$n}") }
+                4 => sound_remove("$dir/assets/pic$n.jpg")
+                5 => ht_put("$dir/scenes.blood", "// $i")
+                _ => { sound_remove("$dir/voice/one.wav"); sound_remove("$dir/voice/one.json"); ht_put("$dir/music/$n.wav", "song $i") }
+            }
+            root = with(root, ["brief"], 0, .Some(json_text("Change $i")))
+            ht_put("$dir/project.json", home_pretty(root))
+            let v = hist_add(dir, home_read("$dir/project.json"), "you", "", "")
+            assert v == i + 1
+            was.push(ht_all(dir))
+        }
+        assert hist_numbers(dir).len() == 200
+        for n in [200u64, 1, 57, 199, 3, 120, 121, 88, 34, 200] {
+            let Some(v) = hist_read(dir, n) else { assert false; return }
+            let old = json_read_text(hist_text(dir, v))
+            ht_put("$dir/project.json", home_pretty(hist_back(root, old, "", "")))
+            assert hist_put(dir, v, old, "", "").is_empty()
+            for f in was[n - 1] { assert home_read("$dir/${f.0}") == f.1 }
+            // A recording that the version did not have must not speak in it.
+            let spoke = false
+            for f in was[n - 1] { if f.0 == "voice/one.wav" { spoke = true } }
+            assert is_there("$dir/voice/one.wav") == spoke
+        }
+        let _ = try { std.sys.Fs.remove_tree(dir)?; true } catch { _ => false }
+    }
+}
+test "the same video is not kept twice, and a name goes to the one that is there" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live } {
+        let dir = ht_dir("same")
+        ht_put("$dir/project.json", HT_A)
+        assert hist_add(dir, HT_A, "you", "", "") == 1
+        assert hist_add(dir, HT_A, "claude", "", "") == 1
+        assert hist_add(dir, HT_A, "you", "Client liked this one", "") == 1
+        assert hist_add(dir, HT_A, "app", "", "Before the export") == 1
+        let v = hist_read(dir, 1) ?? Version {}
+        assert v.name == "Client liked this one" && v.note == "Before the export" && v.title() == v.name && v.lines == ["The beginning"]
+        // A version that stopped half way is not one.
+        ht_put("$dir/$HIST/2.json", "{\"n\":2,\"fil")
+        assert hist_add(dir, HT_B, "claude", "", "") == 3
+        let w = hist_read(dir, 3) ?? Version {}
+        assert w.who == "claude" && w.lines[0] == "New scene: Three" && w.scene == "one"
+        let _ = try { std.sys.Fs.remove_tree(dir)?; true } catch { _ => false }
+    }
+}
+test "one part goes back and the rest stays" {
+    let (a, b) = (rt_doc(HT_A), rt_doc(HT_B))
+    let d = Doc { root: hist_back(b, a, "", "words") }
+    assert d.text("scenes/one/say") == "Hello" && d.text("scenes/one/text/title") == "Hi" && d.num("scenes/one/vignette", 0.0) == 2.0
+    assert d.text("scenes/one/objects/0/text") == "Old" && d.num("scenes/one/objects/0/x", 0.0) == 9.0 && d.text("voice/name") == "am_adam" && d.scenes().len() == 3
+    d = Doc { root: hist_back(b, a, "", "look") }
+    assert d.text("scenes/one/say") == "Bye" && d.num("scenes/one/vignette", 0.0) == 1.0 && d.text("brand/accent") == "#112233" && d.text("name") == "B"
+    assert d.text("scenes/one/objects/0/text") == "New" && d.num("scenes/one/objects/0/x", 0.0) == 1.0 && d.text("scenes/two/media") == "assets/a.jpg"
+    assert d.count("scenes/one/sounds") == 1 && d.text("music/file") == "music/2.wav"
+    d = Doc { root: hist_back(b, a, "", "voice") }
+    assert d.text("voice/name") == "af_heart" && d.text("scenes/one/say") == "Hello" && d.text("scenes/one/text/title") == "Yo"
+    d = Doc { root: hist_back(b, a, "", "music") }
+    assert d.text("music/file") == "music/1.wav" && !d.has("scenes/one/sounds") && d.text("scenes/one/say") == "Bye"
+    d = Doc { root: hist_back(b, a, "one", "words") }
+    assert d.text("scenes/one/say") == "Hello" && d.num("scenes/one/vignette", 0.0) == 2.0 && d.text("scenes/two/media") == "assets/b.jpg"
+    d = Doc { root: hist_back(b, a, "one", "") }
+    assert d.num("scenes/one/vignette", 0.0) == 1.0 && d.text("scenes/two/media") == "assets/b.jpg" && d.text("brand/accent") == "#445566"
+    assert hist_back(b, a, "", "") == a
+}
+fn ht_version(n: u64, at: i64, name: str) -> Version { Version { n, at, name: name.clone() } }
+test "old versions thin out, and the named ones stay" {
+    let (hour, day): (i64, i64) = (3600000000000, 86400000000000)
+    let now = 100 * day + hour / 2
+    let all: Vec<Version> = [ht_version(1, now - 30 * day, ""), ht_version(2, now - 20 * day, ""), ht_version(3, now - 20 * day + hour, ""), ht_version(4, now - 20 * day + 2 * hour, "Client"), ht_version(5, now - 20 * day + 3 * hour, ""),
+        ht_version(6, now - 2 * day, ""), ht_version(7, now - 2 * day + 1, ""), ht_version(8, now - 2 * day + hour, ""), ht_version(9, now - hour, ""), ht_version(10, now - hour + 1, ""), ht_version(11, now, "")]
+    assert hist_spare(all, now) == [2, 3, 6]
+    assert hist_spare([], now).is_empty() && hist_spare([all[0].clone()], now).is_empty()
+}
+test "undo comes back after the window was closed" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live } {
+        let dir = ht_dir("undo")
+        let d = Doc { root: rt_doc(HT_A) }
+        d.set("name", json_text("Überschrift ä"), 1)
+        d.set("scenes/one/text/title", json_text("হ্যালো"), 2)
+        let _ = d.take(HT_B, 3)
+        d.set("name", json_text("Überschrift ö"), 4)
+        let _ = d.undo()
+        undo_keep(dir, d, [Jump { from: 1, to: 2, was: "x", new: "y" }])
+        let e = Doc { root: d.root.clone() }
+        assert undo_bring(dir, mut e, "") == [Jump { from: 1, to: 2, was: "x", new: "y" }]
+        assert e.past == d.past && e.next == d.next && e.undoes_others()
+        // Somebody changed the video while it was closed: that is one more step.
+        let f = Doc { root: rt_doc(HT_A) }
+        let _ = undo_bring(dir, mut f, d.root.encode())
+        assert f.past.len() == d.past.len() + 1 && f.undoes_others()
+        let _ = f.undo()
+        assert f.root == d.root
+        // Nobody knows what it was before.
+        let g = Doc { root: rt_doc(HT_A) }
+        let _ = undo_bring(dir, mut g, "")
+        assert g.past.is_empty()
+        let _ = try { std.sys.Fs.remove_tree(dir)?; true } catch { _ => false }
+    }
+}
+test "times are said as people say them" {
+    let day: i64 = 86400000000000
+    // 2 January 2027, 13:05 in Greenwich.
+    let at: i64 = 1798895100000000000
+    assert hist_clock(at, 0) == "13:05" && hist_clock(at, 21600) == "19:05"
+    assert hist_day(at, at, 0) == "Today" && hist_day(at, at + day, 0) == "Yesterday" && hist_day(at, at + 9 * day, 0) == "2 Jan"
+    assert hist_day(at - 3 * day, at, 0) == "30 Dec"
+}

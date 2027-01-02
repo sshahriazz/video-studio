@@ -163,7 +163,7 @@ pub fn view_stage(a: App, mut v: ui.View<Msg>) {
         v.stack("area", ui.Box { w: .Fill, h: .Fixed { pt: g.h }, style: clip }) { mut v =>
             v.stack("pic", ui.Box.fill()) { mut v => sg_picture(a, g, mut v) }
             v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> { sg_input(a, e) })
-            if a.film.has_pic && !a.playing {
+            if a.film.has_pic && !a.playing && a.hist.look == 0 {
                 if a.key.is_empty() { if a.stage.asking { sg_ask(a, g, mut v) } }
                 else if a.stage.asking { sg_ask(a, g, mut v) }
                 else if g.side { sg_card(a, g, mut v) } else { sg_strip(a, g, mut v) }
@@ -424,7 +424,7 @@ fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
             v.text("big", big, t)
             let m = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(13.0, ui.FACE_REGULAR), text_align: .Some(ui.TextAlign.Center) })
             v.text_box("more", more, .Fixed { pt: std.num.min<f32>(g.w - 80.0, 420.0) }, .Hug, m)
-            if !a.film.error.is_empty() { push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
+            if !a.film.error.is_empty() && a.hist.look == 0 { push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
         }
         return
     }
@@ -437,7 +437,7 @@ fn sg_notes(a: App, g: StageView, mut v: ui.View<Msg>) {
         v.row("note", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(12.0, 6.0), style: st }) { mut v =>
             let m = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
             v.text_box("t", text, .Fill, .Hug, m)
-            push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", ""))
+            if a.hist.look == 0 { push_button(a.look, mut v, "fix", "Ask Claude to fix it", .Secondary, act("stage.fix", "")) }
         }
     }
 }
@@ -461,9 +461,9 @@ fn sg_tools(a: App, mut v: ui.View<Msg>) {
         if a.film.resting { small(a.look, mut v, "rests", "Preview paused while the video is exported") }
         else if a.film.small { small(a.look, mut v, "less", "Less sharp while playing, sharp again when paused") }
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-        if sg_hidden_keys(a).len() > 0 { push_button(a.look, mut v, "hidden", "Show hidden (${sg_hidden_keys(a).len()})", .Ghost, act("stage.unhide", "")) }
-        if a.film.has_pic && !a.playing { push_button(a.look, mut v, "add", "Add object", .Ghost, act("thing.open", "")) }
-        if a.key.is_empty() && a.film.has_pic && !a.playing { push_button(a.look, mut v, "askscene", "Ask Claude", .Ghost, act("stage.ask", "")) }
+        if sg_hidden_keys(a).len() > 0 && a.hist.look == 0 { push_button(a.look, mut v, "hidden", "Show hidden (${sg_hidden_keys(a).len()})", .Ghost, act("stage.unhide", "")) }
+        if a.film.has_pic && !a.playing && a.hist.look == 0 { push_button(a.look, mut v, "add", "Add object", .Ghost, act("thing.open", "")) }
+        if a.key.is_empty() && a.film.has_pic && !a.playing && a.hist.look == 0 { push_button(a.look, mut v, "askscene", "Ask Claude", .Ghost, act("stage.ask", "")) }
         push_button(a.look, mut v, "phone", if a.stage.phone { "Hide phone guides" } else { "Phone guides" }, if a.stage.phone { .Secondary } else { .Ghost }, act("stage.phone", ""))
         push_button(a.look, mut v, "zoom", if a.stage.full { "Fit" } else { "100%" }, .Ghost, act("stage.zoom", ""))
     }
@@ -631,7 +631,7 @@ fn stage_follow(mut a: App) {
 }
 /// Takes a message that cannot wait for the main loop: letters typed faster than it turns would be lost. `what` is the
 /// whole name. False when it is any other message.
-pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what == "side.taste" { a.side.taste = arg.clone(); return true }; if what == "side.brandname" { a.side.brand_name = arg.clone(); return true }; if what == "look.name" { a.side.look_name = arg.clone(); return true }; if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
+pub fn stage_now(mut a: App, what: str, arg: str) -> bool { if what == "side.taste" { a.side.taste = arg.clone(); return true }; if what == "side.brandname" { a.side.brand_name = arg.clone(); return true }; if what == "look.name" { a.side.look_name = arg.clone(); return true }; if what == "hist.typed" { a.hist.name = arg.clone(); return true }; if what != "stage.want" { return false }; a.stage.want = arg.clone(); true }
 /// Carries out `stage.*` actions. `what` comes without the prefix. False when there is no such action.
 pub fn do_stage(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
     let n = sg_nums(arg)

@@ -268,6 +268,7 @@ pub fn open_project(mut a: App, dir: str) -> bool needs { ui.WindowHost, std.sys
     home_pick_scene(mut a)
     a.home.files = list_assets(dir)
     home_brief(a)
+    hist_start(mut a, good)
     home_bring_back(mut a)
     // Told at once, because the picture lacks something the person knows was there.
     a.dirty = true
@@ -284,7 +285,7 @@ fn home_pick_scene(mut a: App) {
     if a.key != "captions" { a.key = "" }
 }
 /// Writes the document now if it has changes. Changes made on disk meanwhile are kept as well.
-pub fn save_project(mut a: App) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+pub fn save_project(mut a: App) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     if a.dir.is_empty() || a.doc.rev == a.doc.saved { return true }
     let file = "${a.dir}/project.json"
     let text = ""
@@ -312,7 +313,7 @@ pub fn save_project(mut a: App) -> bool needs { std.sys.Env, std.sys.Fs, std.sys
 fn unsaved_file(dir: str) -> str needs { std.sys.Env } { "${data_dir()}/unsaved/${lay_sum(LAY_START, std.bytes.of_str(dir).view_of())}.json" }
 /// Saves before the video is closed. What its folder does not take, on a full or a missing disk, the app keeps itself and
 /// puts back the next time. False when that fails too: then the video has to stay open.
-fn save_to_leave(mut a: App) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+fn save_to_leave(mut a: App) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     if save_project(mut a) { return true }
     let o = std.json.object()
     o.push("dir", json_text(a.dir)); o.push("base", json_text(a.home.disk)); o.push("mine", json_text(a.doc.root.encode()))
@@ -350,7 +351,7 @@ fn home_keep(before: Vec<(u64, str)>, now: u64, mine: std.json.Value, file: std.
 const HOME_ODD: str = "The last change to the file has a mistake."
 const HOME_UNUSED: str = "The last change to the file was not used."
 /// Takes project.json when something else changed it. `now` skips the wait for a file that may be half written.
-fn home_from_disk(mut a: App, now: bool) needs { std.sys.Env, std.sys.Fs } {
+fn home_from_disk(mut a: App, now: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process } {
     let file = "${a.dir}/project.json"
     let stamp = home_stamp(file)
     if stamp == a.home.stamp || stamp == 0 { return }
@@ -390,7 +391,7 @@ fn home_from_disk(mut a: App, now: bool) needs { std.sys.Env, std.sys.Fs } {
     home_keep_good(a.dir, a.home.disk)
     a.home.stamp = stamp
     a.dirty = true
-    if a.doc.root != before { review_theirs(mut a, before) }
+    if a.doc.root != before { hist_theirs(mut a, before); review_theirs(mut a, before) }
     // What is odd is used as far as it goes, and said, because the picture may not show it.
     for x in doc_issues(a.res, a.doc) { if x.level == "problem" { a.warn("$HOME_ODD ${x.line()}"); break } }
 }
@@ -721,7 +722,7 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
             if arg.is_empty() || arg.starts_with(".") || (arg.contains("/") && !home_in(a.places.opened, arg)) { a.warn("That video is no longer there."); return true }
             if open_project(mut a, place_of(a.root, arg)) && !a.bad && !a.home.back { a.say("") }
         }
-        "close" => { let own = a.temp_open(); if !save_to_leave(mut a) { return true }; review_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" }; if !own.is_empty() { temps_read(mut a); a.temps.page = true; a.temps.pick = ""; a.start_job("template", "Making the template's moving picture", ["template", "preview", own]) } }
+        "close" => { hist_leave(mut a); let own = a.temp_open(); if !save_to_leave(mut a) { return true }; review_end(mut a); hist_end(mut a); a.dir = ""; a.doc = Doc { rev: a.doc.rev + 1 }; a.home = Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone() }; a.scene = ""; a.key = ""; a.playing = false; a.t = 0.0; if !a.bad { a.note = "" }; if !own.is_empty() { temps_read(mut a); a.temps.page = true; a.temps.pick = ""; a.start_job("template", "Making the template's moving picture", ["template", "preview", own]) } }
         // The argument is where to start from: nothing, `template:ID` or `copy:FOLDER`.
         "new" => home_ask(mut a, "", arg)
         "copy" => home_ask(mut a, home_free_name(a.root, home_card(a.root, arg).name), "copy:$arg")

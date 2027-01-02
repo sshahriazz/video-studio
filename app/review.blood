@@ -183,6 +183,7 @@ fn review_put(mut a: App, root: std.json.Value) { a.doc.step("", a.now); a.doc.r
 
 /// Runs on every turn of the main loop while a video is open.
 pub fn tick_review(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.hist.look > 0 { return }
     review_mine(mut a)
     // During a long drag the file would be written many times a second.
     if a.review.unsaved && a.now > a.doc.touched + 500000000 {

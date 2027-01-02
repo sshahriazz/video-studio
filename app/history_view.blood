@@ -1,0 +1,458 @@
+/// The history in the window: when versions are kept, the list of them, looking at one in the player, and going back.
+///
+/// While the person looks at an older version the window shows a copy of it, in `.studio/history/look/N`. The video itself
+/// waits in `Hist.real` and nothing that is pressed can change it.
+namespace studio
+
+/// The video as it was in the window before the person looked at an older version.
+pub struct HistReal { dir: str, doc: Doc, home: Home, scene: str, key: str, tab: u64 }
+struct HistPic { n: u64, image: ui.ImageId, w: f32, h: f32 }
+pub struct Hist {
+    opened: bool = false
+    /// Every version, the newest first, without its files, and the folder they were read from.
+    list: Vec<Version> = [], of: str = "", stamp: i64 = 0, checked: u64 = 0, zone: i64 = 0, all: bool = false
+    /// The document as last seen here. `mine` and `theirs` are set from the first change that no version has yet, by the
+    /// person and by others, with the times of the first and the last one.
+    rev: u64 = 0, mine: bool = false, since: u64 = 0, at: u64 = 0, theirs: bool = false, theirs_at: u64 = 0
+    /// The version in the player, 0 for the video as it is, whether only the picked scene is to go back, and the scene that
+    /// shows the difference, until the player is there.
+    look: u64 = 0, one: bool = false, to: str = "", look_root: std.json.Value = std.json.Value.Null, look_rev: u64 = 0, real: Option<HistReal> = .None
+    /// What is typed as a name, and the version that gets it; 0 for the video as it is.
+    name: str = "", naming: u64 = 0
+    pics: Vec<HistPic> = [], gone: Vec<ui.ImageId> = [], asked: u64 = 0, pic_at: u64 = 0
+    jumps: Vec<Jump> = [], undo_rev: u64 = 0
+}
+/// How long the person's own changes wait to become a version: after the last one, and at most.
+const HIST_REST: u64 = 20000000000
+const HIST_MOST: u64 = 180000000000
+const HIST_LOOKING: str = "This is an older version, and nothing here can be changed. Go back to it, or press Back to now."
+/// So many are listed before `Show older versions`.
+const HIST_LISTED: u64 = 60
+
+/// The folder of the open video, also while an older version of it is on show.
+pub fn App.real_dir(a: App) -> str { if a.hist.real is .Some(r) { r.dir.clone() } else { a.dir.clone() } }
+/// The bar over the picture while an older version is on show.
+pub fn App.hist_bar(a: App) -> f32 { if a.hist.look > 0 { 44.0 } else { 0.0 } }
+
+// ---------- when versions are kept
+
+/// The video was just opened. `good` is project.json as this app last knew it.
+fn hist_start(mut a: App, good: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let gone = a.hist.gone.clone()
+    for p in a.hist.pics { gone.push(p.image) }
+    a.hist = Hist { gone, jumps: undo_bring(a.dir, mut a.doc, good) }
+    a.hist.rev = a.doc.rev
+    a.hist.undo_rev = a.doc.rev
+    let _ = hist_add(a.dir, a.doc.root.encode(), "other", "", "")
+}
+/// Keeps what the person did since the last version.
+fn hist_mine(mut a: App) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    if !a.hist.mine || a.hist.look > 0 { return }
+    a.hist.mine = false
+    a.hist.theirs = false
+    let _ = hist_add(a.dir, a.doc.root.encode(), "you", "", "")
+}
+/// Something else has changed project.json. What the person did before that is a version of its own.
+fn hist_theirs(mut a: App, before: std.json.Value) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    if a.hist.look > 0 { return }
+    if a.hist.mine { a.hist.mine = false; let _ = hist_add(a.dir, before.encode(), "you", "", "") }
+    a.hist.rev = a.doc.rev
+    a.hist.theirs = true
+    a.hist.theirs_at = a.now
+}
+/// The video is being closed.
+fn hist_end(mut a: App) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    if a.dir.is_empty() { return }
+    hist_mine(mut a)
+    undo_keep(a.dir, a.doc, a.hist.jumps)
+    let gone = a.hist.gone.clone()
+    for p in a.hist.pics { gone.push(p.image) }
+    a.hist = Hist { gone }
+}
+/// Runs on every turn of the main loop while a video is open.
+pub fn tick_hist(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.hist.look > 0 {
+        // Whatever was pressed, the older version stays what it was.
+        if a.doc.rev != a.hist.look_rev { if a.doc.root != a.hist.look_root { a.doc.root = a.hist.look_root.clone(); a.say(HIST_LOOKING) }; a.doc.past = []; a.doc.next = []; a.doc.rev += 1; a.doc.saved = a.doc.rev; a.home.rev = a.doc.rev; a.hist.look_rev = a.doc.rev }
+        if !a.hist.to.is_empty() && a.film.dir == a.dir && !a.film.spans.is_empty() {
+            for s in a.film.spans { if s.id == a.hist.to { a.t = s.start + (s.end - s.start) * 0.6; a.scene = s.id.clone() } }
+            a.hist.to = ""
+            a.dirty = true
+        }
+    } else {
+        if a.doc.rev != a.hist.rev { if !a.hist.mine { a.hist.mine = true; a.hist.since = a.now }; a.hist.at = a.now; a.hist.rev = a.doc.rev }
+        // Never while a button is held: the picture has to follow the mouse.
+        let busy = !a.stage.drag.kind.is_empty() || a.doc.rev != a.doc.saved
+        if a.hist.mine && !busy && (a.now > a.hist.at + HIST_REST || a.now > a.hist.since + HIST_MOST) { hist_mine(mut a) }
+        if a.hist.theirs && !busy && a.now > a.hist.theirs_at + HIST_REST { a.hist.theirs = false; let _ = hist_add(a.dir, a.doc.root.encode(), "claude", "", "") }
+        if a.hist.undo_rev != a.doc.rev && !busy && a.now > a.doc.touched + 3000000000 { a.hist.undo_rev = a.doc.rev; undo_keep(a.dir, a.doc, a.hist.jumps) }
+    }
+    if !a.hist.opened || a.now < a.hist.checked + 500000000 { return }
+    a.hist.checked = a.now
+    a.home.wall = std.time.wall_ns()
+    hist_list(mut a)
+    // Newer versions than those that were asked for, and none is being drawn now.
+    if !a.hist.list.is_empty() && a.hist.asked < a.hist.list[0].n && !a.busy("versions") {
+        a.hist.asked = a.hist.list[0].n
+        let now = a.dir.clone()
+        a.dir = a.real_dir()
+        a.start_job("versions", "Pictures of the versions", ["version-pics"])
+        a.dir = now
+    }
+}
+/// Reads the versions that are new since the last look.
+fn hist_list(mut a: App) needs { std.sys.Fs } {
+    let dir = a.real_dir()
+    let stamp = home_stamp(hist_dir(dir))
+    if a.hist.of == dir && a.hist.stamp == stamp { return }
+    let out: Vec<Version> = []
+    let all = hist_numbers(dir)
+    let i = all.len()
+    while i > 0 {
+        i -= 1
+        if hist_read(dir, all[i]) is .Some(v) { out.push(Version { files: [], ..v }) }
+    }
+    a.hist.list = out
+    a.hist.of = dir
+    a.hist.stamp = stamp
+    a.dirty = true
+}
+
+// ---------- looking at one
+
+/// Puts a version into a folder of its own, as a whole video that can be played. What the app knows about its files comes
+/// along, so nothing has to be looked at again.
+fn hist_unpack(dir: str, v: Version, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let _ = try { std.sys.Fs.remove_tree(to)?; true } catch { _ => false }
+    let made: Vec<str> = []
+    for f in v.files {
+        let at = "$to/${f.path}"
+        let up = place_above(at)
+        if !made.contains(up) { made.push(up.clone()); let _ = try { std.sys.Fs.make_dir_all(up)?; true } catch { _ => return false } }
+        // A file that could not be kept is shown as it is now.
+        let ok = try { let _ = std.sys.Fs.copy_file(hist_store(dir, f), at)?; true } catch { _ => try { let _ = std.sys.Fs.copy_file("$dir/${f.path}", at)?; true } catch { _ => false } }
+        if !ok && f.path == "project.json" { return false }
+    }
+    let _ = try { std.sys.Fs.make_dir_all("$to/.studio")?; std.sys.Fs.write_atomic("$to/.studio/media.json", std.bytes.of_str(home_read("$dir/.studio/media.json").replace("\"$dir/", "\"$to/")))?; true } catch { _ => false }
+    for d in ["see", "cut"] { if is_there("$dir/.studio/$d") { let _ = home_copy("$dir/.studio/$d", "$to/.studio/$d") } }
+    if v.file("scenes.blood") is .Some(_) && v.file(".studio/film/film") is .Some(_) { hist_now("$to/.studio/film/film") }
+    true
+}
+fn hist_look(mut a: App, n: u64) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if n == a.hist.look { return }
+    if a.hist.look == 0 { if !save_project(mut a) { return }; hist_mine(mut a) }
+    let dir = a.real_dir()
+    let Some(v) = hist_read(dir, n) else { a.warn("That version is no longer there."); return }
+    let root = json_read_text(hist_text(dir, v))
+    let to = "$dir/$HIST/look/$n"
+    if root.is_null() || !hist_unpack(dir, v, to) { a.warn("That version cannot be shown. Check that the disk has room."); return }
+    let (scene, t, old) = (a.scene.clone(), a.t, a.dir.clone())
+    a.playing = false
+    // The number goes on counting, so nothing made from the other document looks up to date for this one.
+    let rev = a.doc.rev + 1
+    let doc = std.mem.replace(mut a.doc, Doc { root: root.clone(), rev, saved: rev, shape: a.doc.shape.clone() })
+    let text = home_read("$to/project.json")
+    let home = std.mem.replace(mut a.home, Home { pics: a.home.pics.clone(), pic_asked: a.home.pic_asked.clone(), me: a.home.me.clone(), wall: a.home.wall, disk: text, stamp: home_stamp("$to/project.json"), rev })
+    if a.hist.real is .None { a.hist.real = .Some(HistReal { dir: dir.clone(), doc: move doc, home: move home, scene: scene.clone(), key: a.key.clone(), tab: a.tab }) }
+    a.dir = to
+    a.hist.look = n; a.hist.look_root = root; a.hist.look_rev = rev
+    a.home.files = list_assets(a.dir)
+    a.scene = scene; a.key = ""; a.also = []; a.t = t
+    home_pick_scene(mut a)
+    // Somebody who compares one place in the versions stays at that place.
+    a.hist.to = if a.scene == v.scene && a.t > 0.1 { "" } else { v.scene.clone() }
+    a.film.rev = std.u64.MAX
+    if old != dir { let _ = try { std.sys.Fs.remove_tree(old)?; true } catch { _ => false } }
+    a.dirty = true
+}
+/// Shows the video itself again.
+fn hist_leave(mut a: App) needs { std.sys.Fs } {
+    let real = std.mem.replace(mut a.hist.real, Option<HistReal>.None)
+    let Some(r) = move real else { return }
+    let look = a.dir.clone()
+    let rev = a.doc.rev + 1
+    a.playing = false
+    let HistReal { dir, doc, home, scene, key, tab } = move r
+    let clean = doc.saved == doc.rev
+    a.dir = dir
+    a.doc = move doc
+    a.doc.rev = rev
+    if clean { a.doc.saved = rev }
+    a.home = move home
+    a.home.rev = rev
+    a.review.rev = rev; a.hist.rev = rev; a.hist.undo_rev = rev
+    a.hist.look = 0; a.hist.look_root = std.json.Value.Null; a.hist.naming = 0; a.hist.name = ""
+    a.scene = scene; a.key = key; a.tab = tab; a.also = []
+    a.film.rev = std.u64.MAX
+    a.side.stale = true
+    let _ = try { std.sys.Fs.remove_tree(look)?; true } catch { _ => false }
+    a.dirty = true
+}
+/// What may be pressed while an older version is on show.
+fn hist_allows(what: str) -> bool {
+    for x in ["hist.", "app.", "line.", "view.", "health.", "update.", "stage."] { if what.starts_with(x) { return !["stage.ask", "stage.send", "stage.fix", "stage.code", "stage.where", "stage.write"].to_vec().contains(what) } }
+    ["home.close", "jobs.open", "jobs.close", "jobs.stop", "jobs.show", "jobs.see"].to_vec().contains(what)
+}
+
+// ---------- going back
+
+/// What the version on show gives back: all of it, or one part, for the whole video or for the picked scene.
+fn hist_go(mut a: App, part: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let n = a.hist.look
+    if n == 0 { return }
+    let dir = a.real_dir()
+    for j in a.jobs.all { if j.state == "running" && !j.quiet && j.dir == dir { a.warn("${j.title} is still at work on this video. Go back when it is done, or stop it at the foot of the window."); return } }
+    let scene = if a.hist.one { a.scene.clone() } else { "" }
+    let Some(v) = hist_read(dir, n) else { a.warn("That version is no longer there."); return }
+    let old = a.hist.look_root.clone()
+    hist_leave(mut a)
+    home_from_disk(mut a, true)
+    let was = hist_add(dir, a.doc.root.encode(), "you", "", "Before going back")
+    if was == 0 { a.warn("The video as it is now could not be kept, so nothing was changed. Check that the disk has room."); return }
+    let before = key_of(a.doc.root.encode())
+    let root = hist_back(a.doc.root, old, scene, part)
+    review_put(mut a, root)
+    if !save_project(mut a) { return }
+    let lost = hist_put(dir, v, a.doc.root, scene, part)
+    let when = hist_clock(v.at, a.hist.zone)
+    let new = hist_add(dir, a.doc.root.encode(), "you", "", "${hist_said(scene, part)}, back to ${if v.name.is_empty() { "${hist_day(v.at, 0, a.hist.zone)}, $when" } else { "“${v.name}”" }}")
+    if new != was && new != 0 { a.hist.jumps.push(Jump { from: was, to: new, was: before, new: key_of(a.doc.root.encode()) }) }
+    hist_settled(mut a)
+    if !scene.is_empty() && a.doc.scenes().contains(scene) { a.scene = scene.clone() }
+    a.hist.one = false
+    let what = hist_said(scene, part)
+    if new == was { a.say("Nothing to change: this is the same in both versions") }
+    else if !lost.is_empty() { a.warn("$what is as it was at $when, but these files had not been kept: ${hist_names(lost, "files")}.") }
+    else { a.say("$what is as it was at $when. Undo takes that back") }
+}
+/// The files of the video are other ones now, and the window has to look again.
+fn hist_settled(mut a: App) { a.hist.mine = false; a.hist.theirs = false; a.hist.rev = a.doc.rev; a.film.rev = std.u64.MAX; a.side.stale = true; a.side.takes_of = ""; a.hist.checked = 0 }
+/// After Undo or Redo. `old` is the document before it. When that step was a going back, the files follow.
+fn hist_follow(mut a: App, old: std.json.Value, undone: bool) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    if a.hist.jumps.is_empty() || a.hist.look > 0 { return }
+    let (x, y) = (key_of(old.encode()), key_of(a.doc.root.encode()))
+    let i = a.hist.jumps.len()
+    while i > 0 {
+        i -= 1
+        let j = a.hist.jumps[i].clone()
+        if (if undone { j.new == x && j.was == y } else { j.was == x && j.new == y }) {
+            if hist_read(a.dir, if undone { j.from } else { j.to }) is .Some(v) {
+                let _ = hist_add(a.dir, old.encode(), "you", "", "")
+                if save_project(mut a) { let _ = hist_put(a.dir, v, a.doc.root, "", ""); let _ = hist_add(a.dir, a.doc.root.encode(), "you", "", if undone { "Going back was undone" } else { "Going back was done again" }); hist_settled(mut a) }
+            }
+            return
+        }
+    }
+}
+
+// ---------- actions
+
+/// Carries out `hist.*` actions. `what` comes without the prefix. False when there is no such action.
+pub fn do_hist(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } {
+    let n = std.num.parse_u64(arg) ?? 0
+    match what {
+        "open" => {
+            if a.hist.opened { return do_hist(mut a, "close", "") }
+            a.hist.opened = true; a.hist.checked = 0; a.hist.asked = 0; a.hist.zone = hist_zone()
+            if save_project(mut a) { let _ = hist_add(a.dir, a.doc.root.encode(), if a.hist.mine || !a.hist.theirs { "you" } else { "claude" }, "", ""); a.hist.mine = false; a.hist.theirs = false }
+        }
+        "close" => { hist_leave(mut a); a.hist.opened = false; a.hist.naming = 0; a.hist.name = "" }
+        "look" => hist_look(mut a, if n == (if a.hist.list.is_empty() { 0 } else { a.hist.list[0].n }) { a.hist.look } else { n })
+        "now" => hist_leave(mut a)
+        "one" => a.hist.one = !arg.is_empty()
+        "back" => hist_go(mut a, arg)
+        "all" => a.hist.all = true
+        "typed" => a.hist.name = arg.clone()
+        "mark" => if a.hist.look == 0 && save_project(mut a) {
+            if hist_add(a.dir, a.doc.root.encode(), "you", "", "") > 0 { a.hist.mine = false; a.hist.checked = 0; a.say("Saved, and kept in the history") } else { a.warn("This version could not be kept. Check that the disk has room.") }
+        }
+        "name" => { a.hist.naming = n; a.hist.name = ""; for v in a.hist.list { if v.n == n { a.hist.name = v.name.clone() } } }
+        "keep" => {
+            let dir = a.real_dir()
+            let name = a.hist.name.replace("\n", " ").trim()
+            if a.hist.naming > 0 {
+                let Some(turn) = hist_lock(dir) else { a.warn("The name could not be saved."); return true }
+                let ok = if hist_read(dir, a.hist.naming) is .Some(v) { hist_write(dir, Version { name: name.clone(), ..v }) } else { false }
+                turn.release()
+                if ok { a.say(if name.is_empty() { "The name is gone. This version may be cleared away when it is old" } else { "Kept as “$name”" }) } else { a.warn("The name could not be saved. Check that the disk has room.") }
+            } else {
+                if name.is_empty() { name = "Kept by hand" }
+                if !save_project(mut a) { return true }
+                if hist_add(dir, a.doc.root.encode(), "you", name, "") == 0 { a.warn("This version could not be kept. Check that the disk has room."); return true }
+                a.hist.mine = false
+                a.say("Kept as “$name”. It stays until you take its name away")
+            }
+            a.hist.naming = 0; a.hist.name = ""; a.hist.checked = 0; a.hist.stamp = 0
+        }
+        _ => return false
+    }
+    a.dirty = true
+    true
+}
+
+// ---------- pictures
+
+/// `version-pics`: a small picture of each version that has none, the newest first, for the list in the app.
+fn version_pics_command(res: str, dir: str) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let folder = "${hist_dir(dir)}/pics"
+    try { std.sys.Fs.make_dir_all(folder)? } catch { _ => fail Trouble { why: "The pictures could not be saved." } }
+    let all = hist_numbers(dir)
+    let (i, seen): (u64, u64) = (all.len(), 0)
+    let work = "${hist_dir(dir)}/draw"
+    while i > 0 && seen < HIST_LISTED {
+        i -= 1
+        seen += 1
+        if is_there("$folder/${all[i]}.raw") { continue }
+        let Some(v) = hist_read(dir, all[i]) else { continue }
+        let root = json_read_text(hist_text(dir, v))
+        if root.is_null() || !hist_unpack(dir, v, work) { continue }
+        // A version whose picture cannot be drawn gets an empty one, or it would be tried again each time.
+        let b = try { hist_draw(res, work, Doc { root }, v.scene)? } catch { _ => [] }
+        review_save("$folder/${all[i]}.raw", b)?
+    }
+    let _ = try { std.sys.Fs.remove_tree(work)?; true } catch { _ => false }
+}
+/// The picture of one scene: width and height as two numbers of two bytes, then the points.
+fn hist_draw(res: str, dir: str, d: Doc, scene: str) -> Vec<u8> needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ui.desktop.Host } fails { Trouble } {
+    let f = make_film_at(res, dir, d.in_cut(Cut { shape: own_shape(d), with: if d.main_of(scene) == scene { "" } else { scene.clone() } }), "$dir/.studio/film.json")
+    if f.spans.is_empty() || !f.error.is_empty() { return [] }
+    let s = f.spans[0].clone()
+    for x in f.spans { if x.id == scene { s = x.clone() } }
+    let live = open_live(job_engine(res, dir), f.path, 144u32)?
+    let out: Vec<u8> = []
+    let bad: Option<Trouble> = try {
+        let (r, from) = live.ask("frame", s.start + (s.end - s.start) * 0.6)?
+        let k = 144.0 / std.num.min<u32>(f.w, f.h).to_f64()
+        let w = if r.w > 0 { r.w } else { (f.w.to_f64() * k / 2.0 + 0.5).to_u64() * 2 }
+        let h = if r.h > 0 { r.h } else { (f.h.to_f64() * k / 2.0 + 0.5).to_u64() * 2 }
+        if r.bytes == w * h * 4 {
+            out = [(w / 256).to_u8(), (w % 256).to_u8(), (h / 256).to_u8(), (h % 256).to_u8()]
+            // The engine gives blue first, and the window wants red first.
+            let b = live.got.view_range(from, from + r.bytes)
+            for n in 0..w * h { out.push(b[n * 4 + 2]); out.push(b[n * 4 + 1]); out.push(b[n * 4]); out.push(255u8) }
+        }
+        .None
+    } catch { e => .Some(e) }
+    live.done()
+    if bad is .Some(e) { fail e }
+    out
+}
+/// Brings the finished pictures into the window, one on each turn, and gives back the memory of old ones.
+pub fn hist_pictures(mut a: App, mut sh: ui.Window) needs { ui.WindowHost, std.sys.Fs } {
+    for p in a.hist.gone { sh.release_image(p) }
+    a.hist.gone = []
+    if !a.hist.opened { if !a.hist.pics.is_empty() { for p in a.hist.pics { a.hist.gone.push(p.image) }; a.hist.pics = [] }; return }
+    if a.now < a.hist.pic_at { return }
+    for i in 0..std.num.min<u64>(a.hist.list.len(), HIST_LISTED) {
+        let n = a.hist.list[i].n
+        if hist_pic(a, n) is .Some(_) { continue }
+        let b = try { std.sys.Fs.read("${hist_dir(a.real_dir())}/pics/$n.raw")? } catch { _ => continue }
+        if b.len() < 4 { continue }
+        let (w, h) = (b[0].to_u64() * 256 + b[1].to_u64(), b[2].to_u64() * 256 + b[3].to_u64())
+        if b.len() != w * h * 4 + 4 { continue }
+        let image = sh.upload_image(b.view_of()[4..b.len()], w, h)
+        if image.is_none() { break }
+        a.hist.pics.push(HistPic { n, image, w: w.to_f32(), h: h.to_f32() })
+        a.dirty = true
+        return
+    }
+    a.hist.pic_at = a.now + 300000000
+}
+fn hist_pic(a: App, n: u64) -> Option<HistPic> { for p in a.hist.pics { if p.n == n { return .Some(p.clone()) } }; .None }
+
+// ---------- on screen
+
+/// The bar over the picture while an older version is on show.
+pub fn view_hist_bar(a: App, mut v: ui.View<Msg>) {
+    let at: Option<Version> = .None
+    for x in a.hist.list { if x.n == a.hist.look { at = .Some(x.clone()) } }
+    let bar = v.style(ui.Style { bg: .Some(a.look.tint) })
+    v.row("histbar", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: bar }) { mut v =>
+        head(a.look, mut v, "t", if at is .Some(x) { "The video as it was, ${hist_when(a, x)}" } else { "An older version" })
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        push_button(a.look, mut v, "now", "Back to now", .Secondary, act("hist.now", ""))
+    }
+}
+fn hist_when(a: App, v: Version) -> str { let d = hist_day(v.at, a.home.wall, a.hist.zone); "${if d == "Today" { "today" } else if d == "Yesterday" { "yesterday" } else { d }} at ${hist_clock(v.at, a.hist.zone)}" }
+/// The left side while the history is open. Never changes the app.
+pub fn view_hist(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    if a.hist.look > 0 && !a.in_term && !a.covered() { v.key(.Escape, ui.Mods {}, act("hist.now", "")) }
+    v.row("head", ui.Box { h: .Fixed { pt: 44.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: SIDE_PAD, right: 12.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+        let big = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(15.0, ui.FACE_SEMIBOLD) })
+        v.text("t", "History", big)
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        side_small_button(k, mut v, "x", "Close the history", "xmark", act("hist.close", ""))
+    }
+    let line = v.style(ui.Style { bg: .Some(k.line) })
+    v.rect("under", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+    v.scroll("versions", ui.Box { h: .Fill, gap: 4.0, pad: ui.Insets { left: 12.0, top: 14.0, right: 12.0, bottom: 32.0 } }) { mut v =>
+        v.col("keep", ui.Box { gap: 8.0, pad: ui.Insets { left: 10.0, right: 10.0, top: 0.0, bottom: 10.0 } }) { mut v =>
+            if a.hist.naming == 0 { hist_name(a, mut v, "Name, such as: Client liked it", "Keep the video as it is now") }
+            wrapped(k, mut v, "why", "Every step is kept by itself. Click one to see it in the player. Only what you give a name stays for ever.", a.side_w(), false)
+        }
+        let day = ""
+        for i in 0..a.hist.list.len() {
+            if i >= HIST_LISTED && !a.hist.all { v.row("more", ui.Box { pad: ui.Insets.xy(10.0, 10.0) }) { mut v => push_button(k, mut v, "b", "Show older versions", .Secondary, act("hist.all", "")) }; break }
+            let x = a.hist.list[i].clone()
+            let d = hist_day(x.at, a.home.wall, a.hist.zone)
+            if d != day { day = d.clone(); v.col("day$i", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, top: 10.0, bottom: 4.0 } }) { mut v => small(k, mut v, "d", d) } }
+            hist_row(a, mut v, x, i == 0)
+        }
+    }
+}
+/// A box for a name with its button.
+fn hist_name(a: App, mut v: ui.View<Msg>, hint: str, label: str) {
+    v.col("name", ui.Box { gap: 8.0, align: .Start }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
+        v.field("f", hint, a.hist.name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("hist.typed", s) })
+        v.key(.Enter, ui.Mods {}, act("hist.keep", ""))
+        push_button(a.look, mut v, "b", label, .Secondary, act("hist.keep", ""))
+    }
+}
+fn hist_row(a: App, mut v: ui.View<Msg>, x: Version, now: bool) {
+    let k = a.look.clone()
+    let on = if now { a.hist.look == 0 } else { a.hist.look == x.n }
+    let words = a.left_w - 24.0 - 20.0 - 52.0 - 12.0
+    let st = v.style(ui.Style { bg: if on { .Some(k.tint) } else { .None }, hover_bg: .Some(if on { k.tint } else { k.chrome }), radius: 8.0 })
+    v.col("v${x.n}", ui.Box { gap: 10.0, style: st, pad: ui.Insets.xy(10.0, 9.0) }) { mut v =>
+        v.row("r", ui.Box { gap: 12.0, align: .Start }) { mut v =>
+            v.on_click(if now { act("hist.now", "") } else { act("hist.look", "${x.n}") })
+            v.describe(0u8, "${if now { "The video as it is now" } else { "Show the version of ${hist_when(a, x)}" }}: ${x.title()}")
+            let box_ = v.style(ui.Style { bg: if hist_pic(a, x.n) is .Some(_) { .None } else { .Some(k.stage) }, radius: 4.0, clip_children: true })
+            v.stack("p", ui.Box { w: .Fixed { pt: 52.0 }, h: .Fixed { pt: 64.0 }, style: box_ }) { mut v =>
+                v.col("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    if hist_pic(a, x.n) is .Some(p) { let z = std.num.min<f32>(52.0 / p.w, 64.0 / p.h); v.image("i", ui.Size { w: p.w * z, h: p.h * z }, p.image) }
+                }
+            }
+            v.col("w", ui.Box { w: .Fixed { pt: words }, gap: 3.0 }) { mut v =>
+                let ts = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) })
+                v.text_box("t", x.title(), .Fixed { pt: words }, .Hug, ts)
+                small(k, mut v, "s", "${if now { "Now, " } else { "" }}${hist_clock(x.at, a.hist.zone)}${match x.who { "other" => "", _ => ", ${hist_who(x.who)}" }}")
+                if x.exported { small(k, mut v, "e", "Exported") }
+            }
+        }
+        if on && !now { hist_open_row(a, mut v, x) }
+    }
+}
+/// What can be done with the version on show.
+fn hist_open_row(a: App, mut v: ui.View<Msg>, x: Version) {
+    let k = a.look.clone()
+    let w = a.left_w - 44.0
+    v.col("o", ui.Box { gap: 9.0 }) { mut v =>
+        let from: u64 = if x.name.is_empty() { 1 } else { 0 }
+        for i in from..std.num.min<u64>(x.lines.len(), from + 6) { wrapped(k, mut v, "l$i", x.lines[i], w, false) }
+        if !x.note.is_empty() { wrapped(k, mut v, "note", x.note, w, false) }
+        ui.kit.segments(mut v, "one", ["Whole video", "Only ${side_short(side_title(a.scene), 14)}"], if a.hist.one { 1 } else { 0 }, w, k.theme, |i: u64| -> Msg { act("hist.one", if i == 0 { "" } else { "1" }) })
+        push_button(k, mut v, "go", if a.hist.one { "Bring this scene back" } else { "Go back to this version" }, .Primary, act("hist.back", ""))
+        small(k, mut v, "or", "Or bring back only its")
+        v.row("parts", ui.Box { gap: 6.0 }) { mut v =>
+            push_button(k, mut v, "words", "Words", .Secondary, act("hist.back", "words"))
+            push_button(k, mut v, "look", "Look", .Secondary, act("hist.back", "look"))
+            push_button(k, mut v, "voice", "Voice", .Secondary, act("hist.back", "voice"))
+            push_button(k, mut v, "music", "Music", .Secondary, act("hist.back", "music"))
+        }
+        if a.hist.naming == x.n { hist_name(a, mut v, "Name for this version", "Save name") }
+        else { push_button(k, mut v, "name", if x.name.is_empty() { "Give it a name" } else { "Change its name" }, .Ghost, act("hist.name", "${x.n}")) }
+    }
+}

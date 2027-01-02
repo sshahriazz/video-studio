@@ -9,6 +9,7 @@ export HOME=$t; dir="$t/Movies/Inhouse/Smoke"; mkdir -p "$dir/assets"
 
 python3 ${0:a:h}/reading.py  # how Bangla and Hindi are read
 python3 ${0:a:h}/swap.py     # how an update takes the place of the app
+python3 ${0:a:h}/history.py $app  # older versions: many programs at once, and one that is killed
 codesign --verify --deep --strict $app
 plist() { /usr/libexec/PlistBuddy -c "Print $1" $app/Contents/Info.plist }
 print "Inhouse $(plist CFBundleShortVersionString), build $(plist CFBundleVersion), for macOS $(plist LSMinimumSystemVersion) or later"

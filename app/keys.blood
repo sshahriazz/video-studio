@@ -5,6 +5,8 @@ struct KeyRow { keys: str, what: str }
 fn key_rows() -> Vec<KeyRow> { [
     KeyRow { keys: "Space", what: "Play or pause" }
     KeyRow { keys: "Command Z", what: "Undo. With Shift, redo" }
+    KeyRow { keys: "Command S", what: "Keep the video as it is now in the history. Saving happens by itself" }
+    KeyRow { keys: "Command Y", what: "Open or close the history" }
     KeyRow { keys: "Command E", what: "Export" }
     KeyRow { keys: "Command B", what: "Split the scene at the playhead" }
     KeyRow { keys: "Command D", what: "Duplicate the picked object, scene or effect" }
