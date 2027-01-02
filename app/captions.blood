@@ -54,7 +54,7 @@ fn view_captions(a: App, mut v: ui.View<Msg>) {
         if key.is_empty() || key.contains("/") { return }
         let path = "captions/respell/$key"
         v.col("edit", ui.Box { gap: 6.0 }) { mut v =>
-            small(a.look, mut v, "l", "“$key” is written")
+            fact(a.look, mut v, "l", "“$key” is written")
             let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
             v.field("f", "How it is written", if a.doc.has(path) { a.doc.text(path) } else { key.clone() }, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
             v.row("acts", ui.Box { gap: 8.0 }) { mut v =>

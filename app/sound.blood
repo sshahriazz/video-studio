@@ -39,7 +39,8 @@ fn sound_hash(text: str) -> str {
 }
 fn sound_db(volume: f64) -> f64 { (20.0 * std.f64.log10(std.num.max<f64>(volume, 0.0001)) * 100.0).to_i64().to_f64() / 100.0 }
 /// ffmpeg turns any sound into the one kind the mixer and the player read. `\$1` is ffmpeg, then pairs of file and copy.
-const SOUND_DECODE: str = "f=$$1; shift; while [ $$# -gt 1 ]; do if \"$$f\" -hide_banner -nostdin -v error -y -i \"$$1\" -map 0:a:0 -vn -ac 2 -ar 48000 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact -f wav \"$$2.part\"; then mv \"$$2.part\" \"$$2\"; else rm -f \"$$2.part\"; : >\"$$2.none\"; fi; shift 2; done"
+/// One that was stopped on the way, because the app closed, is tried once more before the file counts as silent.
+const SOUND_DECODE: str = "f=$$1; shift; while [ $$# -gt 1 ]; do if \"$$f\" -hide_banner -nostdin -v error -y -i \"$$1\" -map 0:a:0 -vn -ac 2 -ar 48000 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact -f wav \"$$2.$$$$.part\"; then mv \"$$2.$$$$.part\" \"$$2\"; rm -f \"$$2.once\"; else c=$$?; rm -f \"$$2.$$$$.part\"; if { [ $$c = 255 ] || { [ $$c -gt 128 ] && [ $$c -lt 160 ]; }; } && [ ! -e \"$$2.once\" ]; then : >\"$$2.once\"; else : >\"$$2.silent\"; fi; fi; shift 2; done"
 
 /// The 48 kHz copy of a file and its length in seconds. Nothing when the file is missing, has no sound, or is not copied
 /// yet. The copy's name holds the date and size of the file, so a changed file gets a new one.
@@ -49,7 +50,7 @@ fn sound_copy(mut p: SoundPlan, res: str, dir: str, rel: str, who: str, wait: bo
     let copy = "$dir/.studio/sound/${sound_hash("$rel|${st.0}|${st.1}")}.wav"
     let got = fk_stat(copy)
     if got is .None {
-        if fk_stat("$copy.none") is .Some(_) { p.notes.push("$who: \"${line_leaf(rel)}\" has no sound that can be used."); return .None }
+        if fk_stat("$copy.silent") is .Some(_) { p.notes.push("$who: \"${line_leaf(rel)}\" has no sound that can be used."); return .None }
         if !wait { p.todo.push((path, copy)); return .None }
         let cmd = std.sys.command("/bin/sh")
         cmd.args = ["-c", SOUND_DECODE, "sound", "$res/bin/ffmpeg", path, copy.clone()]

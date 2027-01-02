@@ -445,7 +445,7 @@ fn hist_open_row(a: App, mut v: ui.View<Msg>, x: Version) {
         if !x.note.is_empty() { wrapped(k, mut v, "note", x.note, w, false) }
         ui.kit.segments(mut v, "one", ["Whole video", "Only ${side_short(side_title(a.scene), 14)}"], if a.hist.one { 1 } else { 0 }, w, k.theme, |i: u64| -> Msg { act("hist.one", if i == 0 { "" } else { "1" }) })
         push_button(k, mut v, "go", if a.hist.one { "Bring this scene back" } else { "Go back to this version" }, .Primary, act("hist.back", ""))
-        small(k, mut v, "or", "Or bring back only its")
+        fact(k, mut v, "or", "Or bring back only its")
         v.row("parts", ui.Box { gap: 6.0 }) { mut v =>
             push_button(k, mut v, "words", "Words", .Secondary, act("hist.back", "words"))
             push_button(k, mut v, "look", "Look", .Secondary, act("hist.back", "look"))

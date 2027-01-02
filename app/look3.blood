@@ -288,9 +288,9 @@ pub fn view_look3(a: App, mut v: ui.View<Msg>) {
                 push_button(a.look, mut v, "compare", if a.look3.compare { "Hide before" } else { "Compare" }, if a.look3.compare { .Secondary } else { .Ghost }, act("look3.compare", ""))
                 push_button(a.look, mut v, "reset", "Reset all", .Ghost, act("look3.reset_all", ""))
             }
-            if a.busy("clip:${a.look3.name}") { small(a.look, mut v, "making", "Making the clip, see below") }
+            if a.busy("clip:${a.look3.name}") { fact(a.look, mut v, "making", "Making the clip, see below") }
             else {
-                if a.look3.draft { small(a.look, mut v, "is_draft", "Draft in the video: small and rough") }
+                if a.look3.draft { fact(a.look, mut v, "is_draft", "Draft in the video: small and rough") }
                 push_button(a.look, mut v, "draft", "Quick draft", .Secondary, act("look3.make", "draft"))
                 push_button(a.look, mut v, "make", "Use in the video", .Primary, act("look3.make", ""))
             }
@@ -372,9 +372,9 @@ fn l3_steps(a: App, g: L3View, mut v: ui.View<Msg>) {
                 let words = ["Building the shot", "Making the shapes", "Preparing the graphics card and drawing"]
                 for i in 0..3u64 { v.row("s$i", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                     v.col("i", ui.Box { w: .Fixed { pt: 14.0 }, align: .Center }) { mut v => if i == at { ui.kit.spinner(mut v, "sp", 12.0, a.look.accent) } else { small(a.look, mut v, "d", if i < at { "✓" } else { "·" }) } }
-                    if i == at { plain(a.look, mut v, "t", words[i]) } else { small(a.look, mut v, "t", words[i]) }
+                    if i == at { plain(a.look, mut v, "t", words[i]) } else { fact(a.look, mut v, "t", words[i]) }
                     v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-                    if i == at { small(a.look, mut v, "n", if s.usual > 1.5 { "${fixed(now, 0)} of about ${fixed(s.usual, 0)} s" } else { "${fixed(now, 0)} s" }) }
+                    if i == at { fact(a.look, mut v, "n", if s.usual > 1.5 { "${fixed(now, 0)} of about ${fixed(s.usual, 0)} s" } else { "${fixed(now, 0)} s" }) }
                 } }
                 if s.usual > 1.5 { ui.kit.progress_bar(mut v, "p", std.num.min<f64>(now / s.usual, 0.97).to_f32(), w - 28.0, a.look.theme) }
                 if s.usual <= 1.5 && now > 4.0 { wrapped(a.look, mut v, "n", if at == 0 { "The first time takes up to a minute. After that the shot opens at once." } else { "A shot with many moving shapes takes longer. It stays open while you work." }, w - 28.0, false) }
@@ -386,7 +386,7 @@ fn l3_steps(a: App, g: L3View, mut v: ui.View<Msg>) {
 fn l3_foot(a: App, mut v: ui.View<Msg>) {
     let g = a.l3_view()
     v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: L3_FOOT }, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-        small(a.look, mut v, "l", "Moment")
+        fact(a.look, mut v, "l", "Moment")
         let end = std.num.max<f64>(a.look3.state.dur - 0.04, 0.1)
         ui.kit.slider(mut v, "t", "Moment of the shot", a.look3.t.to_f32(), ui.kit.SliderSpec { min: 0.0, max: end.to_f32(), step: 0.033, width: std.num.max<f32>(g.aw - 190.0, 80.0) }, a.look.theme, |x: f32| -> Msg { act("look3.moment", "$x") })
         small(a.look, mut v, "n", "${fixed(a.look3.t, 1)} of ${fixed(a.look3.state.dur, 1)} s")
@@ -396,7 +396,7 @@ fn l3_foot(a: App, mut v: ui.View<Msg>) {
 fn l3_slide(a: App, mut v: ui.View<Msg>, field: str, label: str, now: f64, min: f64, max: f64, step: f64, shown: str) {
     let _ = a
     v.col(field, ui.Box { gap: 1.0 }) { mut v =>
-        v.row("h", ui.Box { align: .Center }) { mut v => small(a.look, mut v, "l", label); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); small(a.look, mut v, "v", shown) }
+        v.row("h", ui.Box { align: .Center }) { mut v => fact(a.look, mut v, "l", label); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); small(a.look, mut v, "v", shown) }
         ui.kit.slider(mut v, "s", label, std.num.clamp<f64>(now, min, max).to_f32(), ui.kit.SliderSpec { min: min.to_f32(), max: max.to_f32(), step: step.to_f32(), width: L3_SIDE - 40.0 }, a.look.theme, |x: f32| -> Msg { act("look3.set", "$field|$x") })
     }
 }
@@ -465,7 +465,7 @@ fn l3_object_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
     let k = a.look.clone()
     l3_pair(a, mut v, g, names)
     v.col("kinds", ui.Box { gap: 5.0 }) { mut v =>
-        small(a.look, mut v, "l", "Material")
+        fact(a.look, mut v, "l", "Material")
         for r in 0..4u64 { v.row("r$r", ui.Box { gap: 5.0 }) { mut v => for i in r * 2..std.num.min<u64>(r * 2 + 2, 7) {
             let on = a.doc.text("$e/material") == L3_KINDS[i].0
             let st = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), hover_bg: .Some(if on { k.tint } else { k.chrome }), border: .Some(if on { k.accent } else { k.line }), border_w: 1.0, radius: 6.0, color: .Some(k.ink), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), transition: .Snap })
@@ -489,7 +489,7 @@ fn l3_object_side(a: App, g: L3Thing, names: Vec<L3Name>, mut v: ui.View<Msg>) {
     let (size, turn) = (a.doc.num("$e/size", 1.0), a.doc.num("$e/turn", 0.0))
     l3_slide(a, mut v, "size", "Size", size, 0.2, 3.0, 0.01, l3_part(size))
     l3_slide(a, mut v, "turn", "Turn", turn, -180.0, 180.0, 1.0, l3_turned(turn))
-    small(a.look, mut v, "ml", "Move")
+    fact(a.look, mut v, "ml", "Move")
     v.row("move", ui.Box { gap: 5.0 }) { mut v =>
         for m in [("left", "Left", "-1|0|0"), ("right", "Right", "1|0|0"), ("up", "Up", "0|1|0"), ("down", "Down", "0|-1|0")] { push_button(a.look, mut v, m.0, m.1, .Secondary, act("look3.step", m.2)) }
     }
@@ -564,7 +564,7 @@ fn l3_colours(a: App, mut v: ui.View<Msg>, g: L3Thing) {
     let all: Vec<(str, str)> = if g.kind == 0 { [("Brand accent", a.doc.text("brand/accent")), ("Red", "#c8261a"), ("Orange", "#ec7a1c"), ("Yellow", "#f2c12e"), ("Green", "#3f8f4a"), ("Blue", "#2a62c9"), ("White", "#f2f0ea"), ("Black", "#17161a")] }
         else { [("Brand accent", a.doc.text("brand/accent")), ("Candle", "#ff9a4a"), ("Warm", "#ffd2a1"), ("Daylight", "#ffffff"), ("Cool", "#cfe0ff"), ("Blue", "#5c8dff"), ("Pink", "#ff6fb5"), ("Green", "#7dffb0")] }
     v.col("colour", ui.Box { gap: 6.0 }) { mut v =>
-        small(a.look, mut v, "l", "Colour")
+        fact(a.look, mut v, "l", "Colour")
         v.row("r", ui.Box { gap: 4.0, align: .Center }) { mut v => for i in 0..all.len() { if side_hex(all[i].1) is .Some(n) {
             let on = now == all[i].1
             let st = v.style(ui.Style { bg: .Some(rgb(n)), hover_bg: .Some(rgb(n)), pressed_bg: .Some(rgb(n)), border: .Some(if on { k.accent } else { k.line }), border_w: if on { 2.5 } else { 1.0 }, radius: 11.0, font: ui.Font.sized(0.0, 0u8), pad: ui.Insets.zero() })

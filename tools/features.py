@@ -19,7 +19,7 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # Functions that put a control with a name on the screen. Their capitalised texts are the names people see.
 CONTROLS = ("push_button|ui.kit.button|ui.kit.icon_button|ui.kit.checkbox|num_row|side_flag|side_switch|side_pick|side_section"
             "|side_colour|side_font_pick|side_small_button|sound_strip|choice|SideChoice|side_box"
-            "|side_paint|ThingKind|chips|pick_row|l3_slide|line_icon|home_start|sound_toggle|sg_button").replace(".", r"\.")
+            "|side_part|next_step|bar_icon|new_tile|file_row|side_paint|ThingKind|chips|pick_row|l3_slide|line_icon|home_start|sound_toggle|sg_button").replace(".", r"\.")
 CALL = re.compile(rf"(?<![\w.])(?:{CONTROLS})\b\s*[({{]")
 # Lists that the panels turn into controls.
 LISTS = re.compile(r"(?:const (?:SIDE_TABS|L3_KINDS)\b[^=]*= |for [mx] in )(?=\[)")
@@ -68,6 +68,25 @@ def controls():
                 if re.match(r"[A-Z0-9][^$\\]*$", name) and 2 < len(name) <= 48 and not name.endswith((".", "?")) and re.search("[a-z]", name) and not re.search("[:=]", name):
                     found.setdefault(name, path.name)
     return found
+
+
+# Lines in the left panel that the box Find a setting leaves out on purpose: they say the same as another one.
+NOT_FOUND = {"How they come in", "Captions in these scenes", "Look", "Word", "Spoken word", "Colour 1", "Top left"}
+
+
+def not_findable():
+    """Settings of the left panel that the box Find a setting does not know."""
+    known = set(re.findall(r'Setting \{ name: "([^"]+)"', read("find.blood")))
+    missing = {}
+    for path in sorted(APP.glob("*.blood")):
+        if path.stem.endswith("_tests") or path.stem == "find":
+            continue
+        source = "\n".join("" if l.lstrip().startswith("//") else l for l in path.read_text().split("\n"))
+        for m in re.finditer(r"(?<![\w.])(?:num_row|side_pick|side_flag|side_colour|side_font_pick)\(a, mut v, ", source):
+            names = [t for t in STRING.findall(call_text(source, m.end() - len("(a, mut v, "))) if re.match("[A-Z]", t)]
+            if names and "$" not in names[0] and names[0] not in known | NOT_FOUND:
+                missing[names[0]] = path.name
+    return missing
 
 
 def table(head, rows):
@@ -184,7 +203,10 @@ def main():
     print(f"FEATURES.md: {'updated' if new != text else 'up to date'}, {len(controls())} controls, {len(missing)} not described")
     for n, f in sorted(missing.items()):
         print(f"{'::warning::' if a.build else '  '}FEATURES.md does not describe \"{n}\" (app/{f})")
-    return 1 if missing and a.strict else 0
+    lost = not_findable()
+    for n, f in sorted(lost.items()):
+        print(f"Find a setting does not know {n} (app/{f}): add it to settings() in app/find.blood.")
+    return 1 if (missing or lost) and a.strict else 0
 
 
 if __name__ == "__main__":

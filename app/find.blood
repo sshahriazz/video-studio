@@ -1,0 +1,273 @@
+/// Finds a setting by its name, in all tabs of the left panel, and shows the section it is in.
+namespace studio
+
+/// A setting: its name as the panel writes it, other words people use for it, its tab, its section, the button that shows it
+/// when it is behind one, and the kind of element that has it. `tools/features.py` checks that none is missing.
+struct Setting { name: str, also: str = "", tab: u64, section: str, more: str = "", kind: str = ""
+    /// It is a section, or something in one that is no single line, so the whole section is shown.
+    whole: bool = false }
+fn settings() -> Vec<Setting> { [
+    Setting { name: "Show me the plan first", also: "approve", tab: 0, section: "" }
+    Setting { name: "Keep as a template", also: "save reuse", tab: 0, section: "template", whole: true }
+    Setting { name: "What the voice says", also: "script words speech narration", tab: 1, section: "" }
+    Setting { name: "Layout", also: "arrangement template", tab: 1, section: "" }
+    Setting { name: "Words on screen", also: "title subtitle text points list", tab: 1, section: "words", whole: true }
+    Setting { name: "Picture or video", also: "media photo image clip file", tab: 1, section: "picture", whole: true }
+    Setting { name: "Picture before", also: "compare", tab: 1, section: "first", whole: true }
+    Setting { name: "Start at", also: "trim video", tab: 1, section: "video" }
+    Setting { name: "Speed", also: "slow motion fast", tab: 1, section: "video" }
+    Setting { name: "Freeze frame", also: "stop still hold", tab: 1, section: "video", whole: true }
+    Setting { name: "Stand still at", also: "freeze", tab: 1, section: "video" }
+    Setting { name: "Keep the video's own sound", also: "audio mute", tab: 1, section: "video" }
+    Setting { name: "Closer after every second cut", also: "zoom jump", tab: 1, section: "said" }
+    Setting { name: "What is said", also: "transcript cut words pauses fillers", tab: 1, section: "said", whole: true }
+    Setting { name: "Language spoken", also: "transcript", tab: 1, section: "said" }
+    Setting { name: "Length", also: "duration seconds time long", tab: 1, section: "timing" }
+    Setting { name: "How it comes in", also: "transition fade cut slide", tab: 1, section: "timing" }
+    Setting { name: "Takes", also: "transition length", tab: 1, section: "timing" }
+    Setting { name: "Colours of this scene", also: "tone background", tab: 1, section: "mood" }
+    Setting { name: "Dark edges", also: "vignette", tab: 1, section: "mood" }
+    Setting { name: "Film grain", also: "noise", tab: 1, section: "mood" }
+    Setting { name: "Captions in this scene", also: "subtitles", tab: 1, section: "mood" }
+    Setting { name: "Captions in the whole video", also: "subtitles", tab: 1, section: "mood" }
+    Setting { name: "The video runs round for ever", also: "loop repeat", tab: 1, section: "mood" }
+    Setting { name: "Add to this scene", also: "text shape icon line arrow picture confetti object", tab: 2, section: "add", whole: true }
+    Setting { name: "Ready looks", also: "style preset neon chrome", tab: 2, section: "ready", whole: true }
+    Setting { name: "Left or right", also: "position move place", tab: 2, section: "place" }
+    Setting { name: "Up or down", also: "position move place", tab: 2, section: "place" }
+    Setting { name: "Size", also: "scale bigger smaller", tab: 2, section: "place" }
+    Setting { name: "Turn", also: "rotate angle", tab: 2, section: "place" }
+    Setting { name: "Line up", also: "align centre distribute", tab: 2, section: "place", whole: true }
+    Setting { name: "Zoom", also: "crop scale", tab: 2, section: "aim", kind: "picture" }
+    Setting { name: "Aim left or right", also: "framing crop", tab: 2, section: "aim", kind: "picture" }
+    Setting { name: "Aim up or down", also: "framing crop", tab: 2, section: "aim", kind: "picture" }
+    Setting { name: "Arrives", also: "entrance animation in", tab: 2, section: "arrive" }
+    Setting { name: "One after another", also: "letters words lines stagger", tab: 2, section: "arrive", kind: "text" }
+    Setting { name: "Arrives at", also: "start time", tab: 2, section: "arrive" }
+    Setting { name: "Arriving takes", also: "duration", tab: 2, section: "arrive" }
+    Setting { name: "Wait between two", also: "stagger", tab: 2, section: "arrive", kind: "text" }
+    Setting { name: "While it is there", also: "loop float pulse animation", tab: 2, section: "arrive" }
+    Setting { name: "How strongly", also: "amount", tab: 2, section: "arrive" }
+    Setting { name: "One round takes", also: "amount", tab: 2, section: "arrive" }
+    Setting { name: "Leaves", also: "exit animation out", tab: 2, section: "arrive" }
+    Setting { name: "Leaves at", also: "end time", tab: 2, section: "arrive" }
+    Setting { name: "Movement", also: "keyframe animate path camera", tab: 2, section: "movement", whole: true }
+    Setting { name: "Even speed up to here", also: "easing linear", tab: 2, section: "movement" }
+    Setting { name: "Stop here for a moment", also: "hold", tab: 2, section: "movement" }
+    Setting { name: "Time", also: "keyframe", tab: 2, section: "movement" }
+    Setting { name: "Colour look", also: "grade filter lut", tab: 2, section: "grade", kind: "picture" }
+    Setting { name: "How much of it", also: "grade strength", tab: 2, section: "grade", kind: "picture" }
+    Setting { name: "Brightness", also: "exposure lighter darker", tab: 2, section: "grade", kind: "picture" }
+    Setting { name: "Contrast", tab: 2, section: "grade", kind: "picture" }
+    Setting { name: "Colour", also: "saturation black white", tab: 2, section: "grade", kind: "picture" }
+    Setting { name: "Cool or warm", also: "temperature white balance", tab: 2, section: "grade", kind: "picture" }
+    Setting { name: "Green or pink", also: "tint", tab: 2, section: "grade", more: "grade-more", kind: "picture" }
+    Setting { name: "Show", also: "remove background cut out person", tab: 2, section: "cut", kind: "picture" }
+    Setting { name: "Keep faces in view", also: "follow crop", tab: 2, section: "cut", kind: "picture" }
+    Setting { name: "Take out the colour", also: "green screen chroma key", tab: 2, section: "green", kind: "picture" }
+    Setting { name: "Screen colour", also: "green chroma key", tab: 2, section: "green", kind: "picture" }
+    Setting { name: "Soft edge", also: "feather key", tab: 2, section: "green", kind: "picture" }
+    Setting { name: "Words", also: "text colour", tab: 2, section: "look", kind: "text" }
+    Setting { name: "Behind", also: "box background fill", tab: 2, section: "look" }
+    Setting { name: "Filled with", also: "colour gradient stripes dots picture", tab: 2, section: "look" }
+    Setting { name: "Direction", also: "gradient angle", tab: 2, section: "look" }
+    Setting { name: "Stripe width", tab: 2, section: "look" }
+    Setting { name: "Dot size", tab: 2, section: "look" }
+    Setting { name: "Font", also: "typeface letters", tab: 2, section: "look", kind: "text" }
+    Setting { name: "Opacity", also: "transparent see through", tab: 2, section: "look" }
+    Setting { name: "In the picture of the scene", also: "behind person depth", tab: 2, section: "look" }
+    Setting { name: "Hide it", also: "invisible remove", tab: 2, section: "look" }
+    Setting { name: "Round corners", also: "radius", tab: 2, section: "look", more: "look-more" }
+    Setting { name: "Blur", also: "soft", tab: 2, section: "look", more: "look-more" }
+    Setting { name: "Mix with what is under it", also: "blend multiply screen", tab: 2, section: "look", more: "look-more" }
+    Setting { name: "Outline", also: "stroke border", tab: 2, section: "edge", whole: true }
+    Setting { name: "Outline width", also: "stroke border", tab: 2, section: "edge" }
+    Setting { name: "Depth", also: "3d extrude", tab: 2, section: "edge" }
+    Setting { name: "Depth goes towards", also: "3d", tab: 2, section: "edge" }
+    Setting { name: "Shadow", tab: 2, section: "edge" }
+    Setting { name: "Shadow colour", tab: 2, section: "edge" }
+    Setting { name: "Shadow left or right", tab: 2, section: "edge" }
+    Setting { name: "Shadow up or down", tab: 2, section: "edge" }
+    Setting { name: "Sides", also: "3d depth colour", tab: 2, section: "edge" }
+    Setting { name: "Glow", also: "neon light", tab: 2, section: "edge" }
+    Setting { name: "Glow colour", also: "neon", tab: 2, section: "edge" }
+    Setting { name: "Space between letters", also: "tracking kerning", tab: 2, section: "letters", kind: "text" }
+    Setting { name: "Space between lines", also: "leading height", tab: 2, section: "letters", kind: "text" }
+    Setting { name: "Width of the letters", also: "stretch condensed", tab: 2, section: "letters", kind: "text" }
+    Setting { name: "Slant", also: "italic", tab: 2, section: "letters", kind: "text" }
+    Setting { name: "Curve", also: "arc circle bend", tab: 2, section: "letters", kind: "text" }
+    Setting { name: "Capitals", also: "uppercase", tab: 2, section: "letters", kind: "text" }
+    Setting { name: "Marked words", also: "highlight", tab: 2, section: "letters", kind: "text" }
+    Setting { name: "Shine passing over", also: "gloss", tab: 2, section: "effects" }
+    Setting { name: "Glitch", also: "broken screen", tab: 2, section: "effects" }
+    Setting { name: "Hand-drawn wobble", also: "sketch", tab: 2, section: "effects" }
+    Setting { name: "Light streaks", also: "rays", tab: 2, section: "effects" }
+    Setting { name: "Streaks go towards", also: "rays", tab: 2, section: "effects" }
+    Setting { name: "Rough grain", also: "noise texture", tab: 2, section: "effects" }
+    Setting { name: "Behind the scene's words", also: "layer", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Letter size", also: "font", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Widest line", also: "wrap", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Kind of letters", also: "font", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Points", also: "star polygon sides", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Hole in the middle", also: "ring", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Turns into", also: "morph", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Turns at", also: "morph", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Turning takes", also: "morph", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Width", also: "size wide", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Height", also: "size tall", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Line weight", also: "thick thin", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Dashes", also: "dotted", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Soft bends", also: "curve line", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Ends", also: "arrow", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Use the sharp drawing", also: "svg", tab: 2, section: "thing", kind: "object", whole: true }
+    Setting { name: "How many", also: "confetti", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Size of a piece", also: "confetti", tab: 2, section: "thing", kind: "object" }
+    Setting { name: "Shows from", also: "start time", tab: 2, section: "thing", more: "thing-more", kind: "object" }
+    Setting { name: "Shows until", also: "end time", tab: 2, section: "thing", more: "thing-more", kind: "object" }
+    Setting { name: "Caption look", also: "subtitles style karaoke", tab: 2, section: "capstyle", kind: "captions", whole: true }
+    Setting { name: "Capital letters", also: "captions uppercase", tab: 2, section: "capstyle", kind: "captions" }
+    Setting { name: "Caption words", also: "subtitles correct", tab: 2, section: "capwords", kind: "captions", whole: true }
+    Setting { name: "Headlines", also: "font title", tab: 3, section: "fonts" }
+    Setting { name: "Other text", also: "font body", tab: 3, section: "fonts" }
+    Setting { name: "Captions", also: "font subtitles", tab: 3, section: "fonts" }
+    Setting { name: "Background", also: "colour brand", tab: 3, section: "colours" }
+    Setting { name: "Text", also: "colour brand", tab: 3, section: "colours" }
+    Setting { name: "Accent", also: "colour brand", tab: 3, section: "colours" }
+    Setting { name: "Behind scenes without a picture", also: "ground background pattern", tab: 3, section: "colours" }
+    Setting { name: "Colour look of all pictures", also: "grade filter lut", tab: 3, section: "colours" }
+    Setting { name: "Logo", also: "brand", tab: 3, section: "logo", whole: true }
+    Setting { name: "Saved brands", also: "client", tab: 3, section: "saved", whole: true }
+    Setting { name: "What Claude remembers", also: "taste likes", tab: 3, section: "taste", whole: true }
+    Setting { name: "Voice", also: "speaker language tone", tab: 4, section: "sound-speaker", whole: true }
+    Setting { name: "Speed of speech", also: "voice faster slower", tab: 4, section: "sound-speaker" }
+    Setting { name: "Music", also: "song mood compose bgm", tab: 4, section: "sound-music", whole: true }
+    Setting { name: "What it sounds like", also: "music describe mood", tab: 4, section: "sound-music", whole: true }
+    Setting { name: "Play this file", also: "music own song", tab: 4, section: "sound-music" }
+    Setting { name: "Quieter while someone speaks", also: "music duck volume", tab: 4, section: "sound-music" }
+    Setting { name: "Fade in", also: "music", tab: 4, section: "sound-music" }
+    Setting { name: "Fade out", also: "music", tab: 4, section: "sound-music" }
+    Setting { name: "Tracks", also: "volume mixer mute solo", tab: 4, section: "sound-mixer", whole: true }
+    Setting { name: "Effects", also: "sound sfx whoosh", tab: 4, section: "sound-effects", whole: true }
+    Setting { name: "Finished loudness", also: "volume lufs", tab: 4, section: "sound-loud" }
+] }
+/// The settings that fit what is typed: first those whose name starts with it, then names that have it in them, then the others.
+fn settings_for(words: str) -> Vec<Setting> {
+    let want = std.text.lower(words.trim())
+    let (first, then, last): (Vec<Setting>, Vec<Setting>, Vec<Setting>) = ([], [], [])
+    if want.is_empty() { return first }
+    for s in settings() {
+        let name = std.text.lower(s.name)
+        if name.starts_with(want) { first.push(s.clone()) } else if name.contains(want) { then.push(s.clone()) } else if " ${s.also}".contains(" $want") { last.push(s.clone()) }
+    }
+    for s in then { first.push(s.clone()) }
+    for s in last { first.push(s.clone()) }
+    first
+}
+/// `side.find|WORDS`, `side.found|NAME|TAB` and `side.unfind`.
+fn do_find(mut a: App, what: str, arg: str) -> bool {
+    match what {
+        "find" => a.side.find = arg.clone()
+        "unfind" => { a.side.find = ""; a.side.found = ""; a.side.found_for = "" }
+        "found" => {
+            let p = side_split(arg)
+            for s in settings() {
+                if s.name != p[0] || "${s.tab}" != p[1] { continue }
+                a.tab = s.tab
+                a.side.find = ""; a.side.found = if s.tab == 0 { "" } else { s.section.clone() }; a.side.found_for = if a.side.found.is_empty() { "" } else { s.name.clone() }; a.side.found_whole = s.whole
+                if s.kind == "captions" { a.key = "captions"; a.also = [] }
+                if !s.section.is_empty() { fold_is(mut a, s.section, true) }
+                if !s.more.is_empty() && !side_has(a.side.folds, s.more) { a.side.folds.push(s.more.clone()) }
+                return true
+            }
+        }
+        _ => return false
+    }
+    true
+}
+/// True for a line that is not the one that was looked for.
+pub fn App.passes_by(a: App, label: str) -> bool { !a.side.found.is_empty() && !a.side.found_whole && a.side.found_for != label }
+/// Why the section that was found shows nothing for what is picked, or nothing.
+fn App.found_misses(a: App) -> str {
+    if a.side.found_for.is_empty() || a.tab != 2 { return "" }
+    for s in settings() {
+        if s.name != a.side.found_for || s.tab != 2 { continue }
+        if a.key.is_empty() { return if s.section == "add" { "" } else { "Pick one of these first." } }
+        return match s.kind {
+            "text" => if a.side_kind() == "text" { "" } else { "Only words have this. Pick words above." }
+            "picture" => if a.side_kind() == "picture" { "" } else { "Only pictures and videos have this. Pick one above." }
+            "object" => if a.thing_type().is_empty() { "Only objects you added have this. Pick one above, or add one." } else { "" }
+            _ => ""
+        }
+    }
+    ""
+}
+/// The box, and what it found. True when the tab itself is not to be drawn under it.
+fn view_find_box(a: App, mut v: ui.View<Msg>) -> bool {
+    let k = a.look.clone()
+    v.row("find", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(if a.side.find.is_empty() { k.soft } else { k.ink }), pad: ui.Insets.xy(9.0, 0.0) })
+        v.field("f", "Find a setting, such as blur", a.side.find, ui.FieldSpec { h: .Fixed { pt: 28.0 }, font: .Some(ui.Font.sized(12.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("side.find", s) })
+        let all = settings_for(a.side.find)
+        if !all.is_empty() { v.key(.Enter, ui.Mods {}, act("side.found", "${all[0].name}|${all[0].tab}")) }
+        v.key(.Escape, ui.Mods {}, act("side.unfind", ""))
+        if !a.side.find.is_empty() { side_small_button(k, mut v, "x", "Clear the search", "xmark", act("side.unfind", "")) }
+    }
+    if a.side.find.trim().is_empty() {
+        if a.side.found.is_empty() { return false }
+        v.row("found", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            fact(k, mut v, "t", "Showing ${a.side.found_for}")
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(k, mut v, "all", "Show everything", .Ghost, act("side.unfind", ""))
+        }
+        return false
+    }
+    let all = settings_for(a.side.find)
+    if all.is_empty() { wrapped(k, mut v, "none", "No setting has that name. Claude may know: ask it in its panel.", a.side_w(), true); return true }
+    v.col("hits", ui.Box { gap: 2.0 }) { mut v => for i in 0..std.num.min<u64>(all.len(), 12) {
+        let s = all[i].clone()
+        v.stack_ix(i, ui.Box { w: .Fill, h: .Fixed { pt: 30.0 } }) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(k.chrome), color: .Some(ui.Color.clear()), radius: 5.0 })
+            v.button_box("go", "${s.name}, under ${SIDE_TABS[s.tab]}", .Fill, .Fill, st, act("side.found", "${s.name}|${s.tab}"))
+            v.row("w", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                v.decorative()
+                plain(k, mut v, "n", s.name)
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                small(k, mut v, "t", SIDE_TABS[s.tab])
+            }
+        }
+    } }
+    true
+}
+
+// ---------- which sections are open
+
+fn folds_file() -> str needs { std.sys.Env } { "${engines_dir()}/sections" }
+fn start_folds(mut a: App) needs { std.sys.Fs, std.sys.Env } { for l in home_read(folds_file()).split("\n") { if !l.trim().is_empty() { a.side.folds.push(l.trim().clone()) } } }
+/// What the person chose for a section, or `usual` when they never touched it.
+fn fold_shown(folds: Vec<str>, name: str, usual: bool) -> bool { if side_has(folds, "$name=open") { true } else if side_has(folds, "$name=shut") { false } else { usual } }
+fn fold_is(mut a: App, name: str, open: bool) {
+    let next: Vec<str> = []
+    for x in a.side.folds { if x != "$name=open" && x != "$name=shut" { next.push(x.clone()) } }
+    next.push("$name=${if open { "open" } else { "shut" }}")
+    a.side.folds = next
+}
+/// Opens or closes a section, or what is behind a More button, and remembers it for every video.
+fn do_fold(mut a: App, arg: str) needs { std.sys.Fs, std.sys.Env } {
+    if arg.ends_with("=open") { fold_is(mut a, arg[0..arg.len() - 5], true) } else if arg.ends_with("=shut") { fold_is(mut a, arg[0..arg.len() - 5], false) }
+    else { let (next, was): (Vec<str>, bool) = ([], false); for x in a.side.folds { if x == arg { was = true } else { next.push(x.clone()) } }; if !was { next.push(arg.clone()) }; a.side.folds = next }
+    let _ = try { std.sys.Fs.make_dir_all(engines_dir())?; std.sys.Fs.write_atomic(folds_file(), std.bytes.of_str(std.text.join(a.side.folds, "\n")))?; true } catch { _ => false }
+}
+
+test "find: settings are found by name and by other words" {
+    let b = settings_for("blur")
+    assert b[0].name == "Blur" && b[0].tab == 2
+    assert settings_for("saturation")[0].name == "Colour"
+    assert settings_for("Sha")[0].name == "Shadow"
+    assert settings_for("").is_empty() && settings_for("no such thing").is_empty()
+    let all = settings()
+    for i in 0..all.len() { for j in 0..i { assert all[i].name != all[j].name || all[i].tab != all[j].tab } }
+}
+test "find: sections stay as the person left them" {
+    let folds: Vec<str> = ["look=shut", "grade-more", "green=open"]
+    assert !fold_shown(folds, "look", true) && fold_shown(folds, "green", false) && fold_shown(folds, "place", true) && !fold_shown(folds, "mood", false)
+}

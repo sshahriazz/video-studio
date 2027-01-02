@@ -1,0 +1,120 @@
+/// The files of the open video in a place of their own: to look through them, and to choose one for a scene, an object or
+/// the logo. It opens over the tab that asked for it and gives that tab back when a file is chosen.
+namespace studio
+
+/// What the shelf is open for. `what` is the action that gets the chosen file; empty just looks.
+pub struct Shelf { open: bool = false, what: str = "", kinds: str = "", now: str = "", add: str = "", title: str = "Files"
+    /// Only files of this kind are shown: `picture`, `video` or `sound`.
+    only: str = "" }
+
+fn shelf_fits(f: SideFile, kinds: str) -> bool { f.kind != "font" && f.kind != "grade" && (kinds.is_empty() || kinds.contains(f.kind)) }
+/// How many files there are to show.
+fn App.shelf_count(a: App, kinds: str) -> u64 { let n: u64 = 0; for f in a.side.files { if shelf_fits(f, kinds) { n += 1 } }; n }
+fn files_said(n: u64) -> str { if n == 1 { "1 file" } else { "$n files" } }
+/// `side.shelf|ACTION|KINDS|NOW|ADD|TITLE` opens it, `side.only|KIND` shows one kind, `side.took|FILE` chooses, `side.unshelf` closes.
+fn do_shelf(mut a: App, what: str, arg: str) -> bool {
+    match what {
+        "shelf" => { let p = arg.split("|"); if p.len() == 5 { a.side.shelf = Shelf { open: true, what: p[0].clone(), kinds: p[1].clone(), now: p[2].clone(), add: p[3].clone(), title: p[4].clone() } } else { a.side.shelf = Shelf { open: true } } }
+        "only" => a.side.shelf.only = if a.side.shelf.only == arg { "" } else { arg.clone() }
+        "took" => { a.send(if a.side.shelf.what.is_empty() { "side.reveal" } else { a.side.shelf.what.clone() }, arg); if !a.side.shelf.what.is_empty() { a.side.shelf = Shelf {} } }
+        "unshelf" => a.side.shelf = Shelf {}
+        _ => return false
+    }
+    true
+}
+/// The page with all the files, in the place of a tab.
+fn view_shelf(a: App, mut v: ui.View<Msg>) {
+    let (k, s) = (a.look.clone(), a.side.shelf.clone())
+    v.scroll("shelf", ui.Box { h: .Fill, gap: 12.0, pad: ui.Insets { left: SIDE_PAD, top: 10.0, right: SIDE_PAD, bottom: 32.0 } }) { mut v =>
+        v.key(.Escape, ui.Mods {}, act("side.unshelf", ""))
+        v.row("top", ui.Box { align: .Center, gap: 6.0, h: .Fixed { pt: 30.0 } }) { mut v =>
+            side_small_button(k, mut v, "back", "Back", "chevron.left", act("side.unshelf", ""))
+            head(k, mut v, "h", s.title)
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(k, mut v, "add", "Add files", .Secondary, act("side.add", s.add))
+        }
+        let kinds: Vec<(str, str)> = [("", "All")]
+        for x in [("picture", "Pictures"), ("video", "Videos"), ("sound", "Sounds")] { if (s.kinds.is_empty() || s.kinds.contains(x.0)) && a.shelf_count(x.0) > 0 { kinds.push((x.0.clone(), x.1.clone())) } }
+        if kinds.len() > 2 { chips(k, mut v, "kinds", kinds, s.only, a.side_w(), "side.only") }
+        if a.shelf_count(s.kinds) == 0 { wrapped(k, mut v, "none", "Nothing here yet. Add pictures, videos, a logo or music, or drop them on the window. Claude can use them too.", a.side_w(), true) }
+        else {
+            small(k, mut v, "why", if s.what.is_empty() { "Press a file to show it in Finder." } else { "Press the one to use." })
+            side_files(a, mut v, if s.only.is_empty() { s.kinds } else { s.only }, s.now, "side.took", 0)
+        }
+    }
+}
+/// The file that is used now, with the way to another one. `add` is where a file that is added goes, `drop` takes it out.
+fn file_row(a: App, mut v: ui.View<Msg>, now: str, kinds: str, what: str, add: str, title: str, drop: Option<Msg>) {
+    let k = a.look.clone()
+    let w = (a.side_w() - 16.0) / 3.0
+    v.row("file-now", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        let pic: Option<SideFile> = .None
+        for f in a.side.files { if f.path == now { pic = .Some(f.clone()) } }
+        let st = v.style(ui.Style { bg: .Some(k.chrome), border: .Some(k.line), border_w: 1.0, radius: 6.0, clip_children: true })
+        v.stack("pic", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: w }, style: st }) { mut v =>
+            v.decorative()
+            let image = if pic is .Some(f) { f.pic } else { ui.ImageId.none() }
+            if image.is_none() { v.col("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => let ink = v.style(ui.Style { color: .Some(k.soft) }); v.icon_styled("i", "photo", ui.Size { w: 26.0, h: 26.0 }, ui.IconSpec { pt_size: 20.0 }, ink) } }
+            else { v.image("i", ui.Size { w, h: w }, image) }
+        }
+        v.col("words", ui.Box { gap: 6.0 }) { mut v =>
+            plain(k, mut v, "n", if now.is_empty() { "None" } else { side_short(side_leaf(now), 22) })
+            v.row("choose", ui.Box {}) { mut v => push_button(k, mut v, "b", if now.is_empty() { "Choose a file" } else { "Another file" }, .Secondary, act("side.shelf", "$what|$kinds|$now|$add|$title")) }
+            if !now.is_empty() { if drop is .Some(m) { v.row("drop", ui.Box {}) { mut v => push_button(k, mut v, "b", "Take out", .Ghost, m.clone()) } } }
+        }
+    }
+}
+
+// ---------- what to do next, under Brief
+
+/// The next step of the whole video, with the button that does it. There is always one.
+fn brief_next(a: App, mut v: ui.View<Msg>) {
+    let claude: Option<(str, Msg)> = if a.doc.text("brief").trim().is_empty() { .None } else { .Some(("Write it with Claude", act("side.write", ""))) }
+    if a.bar.state == "works" { next_step(a, mut v, "next", "Claude is working", if a.bar.task.is_empty() { "You can go on by hand meanwhile. Both are kept." } else { "${a.bar.task}. You can go on by hand meanwhile." }, "Watch it", act("app.claude", "show"), .None); return }
+    if a.bar.state == "asks" { next_step(a, mut v, "next", "Claude asks you something", "It waits for your answer in its panel.", "Answer", act("app.claude", "show"), .None); return }
+    if a.side.planned { next_step(a, mut v, "next", "The plan waits for you", "Go through the scenes. Change what you like, or tell Claude. Then let it build the video.", "Build it", act("side.build", ""), .None); return }
+    if a.doc.count("scenes") == 0 {
+        let none = a.doc.text("brief").trim().is_empty()
+        next_step(a, mut v, "next", if none { "Say what the video is about" } else { "Claude can start" }, if none { "A few words above are enough. Claude makes the scenes from them." } else { "It makes the scenes from your brief and your files." }, "Write it with Claude", act("side.write", ""), .Some(("Add scene", act("line.menu", "add"))))
+        return
+    }
+    let (ok, todo) = a.voice_count()
+    if a.busy("voice") { next_step(a, mut v, "next", "The voice is being recorded", if a.job("voice") is .Some(j) { j.line } else { "" }, "Show it", act("app.tab", "4"), .None); return }
+    if todo > 0 { next_step(a, mut v, "next", if todo == 1 { "1 line to record" } else { "$todo lines to record" }, if ok == 0 { "Choose the voice first, under Sound." } else { "New or changed since the last recording." }, if ok == 0 { "Go to Sound" } else { "Record voice" }, if ok == 0 { act("app.tab", "4") } else { act("jobs.voice", "") }, claude); return }
+    if a.doc.text("music/file").is_empty() { next_step(a, mut v, "next", "No music yet", "Choose a mood, or go on without.", "Go to Sound", act("app.tab", "4"), .Some(("Export", act("jobs.export", "")))); return }
+    match a.side.exported {
+        "now" => next_step(a, mut v, "next", "This video is exported", "Nothing changed since then. A fresh pair of eyes may still help.", "Review the video", act("side.second", ""), .Some(("Export again", act("jobs.export", ""))))
+        "old" => next_step(a, mut v, "next", "Changed since the export", "Export it again to have the changes in the file.", "Export", act("jobs.export", ""), claude)
+        _ => next_step(a, mut v, "next", "Ready to export", "Every line is recorded and there is music.", "Export", act("jobs.export", ""), .Some(("Review the video", act("side.second", ""))))
+    }
+}
+fn side_brief(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    head(k, mut v, "h", "What is this video for?")
+    side_box(a, mut v, "brief", "", "Who is it for, what should they do, and what must it say? A few plain sentences are enough.", 5)
+    brief_next(a, mut v)
+    side_flag(a, mut v, "plan", "Show me the plan first", true)
+    let n = a.shelf_count("")
+    v.col("files", ui.Box { gap: 8.0 }) { mut v =>
+        v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            head(k, mut v, "t", if n == 0 { "No files yet" } else { files_said(n) })
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            if n > 0 { push_button(k, mut v, "all", "Show files", .Ghost, act("side.shelf", "")) }
+            push_button(k, mut v, "add", "Add files", .Secondary, act("side.add", ""))
+        }
+        if n == 0 { wrapped(k, mut v, "none", "Add pictures, videos, a logo or music, and Claude can use them.", a.side_w(), false) }
+        else { side_files(a, mut v, "", "", "side.reveal", 3) }
+    }
+    v.row("talk", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        if a.busy("words") { ui.kit.spinner(mut v, "s", 12.0, k.accent); fact(k, mut v, "t", if a.job("words") is .Some(j) { j.line } else { "" }) }
+        else { fact(k, mut v, "t", "Filmed someone talking?"); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); push_button(k, mut v, "b", "Add a recording", .Secondary, act("mic.talk", "")) }
+    }
+    if a.doc.count("scenes") > 0 {
+        v.row("second", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            fact(k, mut v, "t", "Want a second opinion?")
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            push_button(k, mut v, "b", "Review the video", .Secondary, act("side.second", ""))
+        }
+    }
+    view_keep(a, mut v)
+}

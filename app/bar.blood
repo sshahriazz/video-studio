@@ -1,0 +1,199 @@
+/// The bar above a video, the words that show when the pointer rests on a control, and the panel where Claude Code works.
+namespace studio
+
+pub struct Bar {
+    /// What Undo takes back and what Redo does again, in plain words, and the change they were worked out for.
+    undo: str = "", redo: str = "", named: u64 = 0, due: u64 = 0
+    /// The words of the control under the pointer, where it is, and since when.
+    hint: str = "", x: f32 = 0.0, y: f32 = 0.0, since: u64 = 0, shown: bool = false
+    /// Claude's panel is folded away.
+    folded: bool = false
+    /// What Claude Code does: `works`, `asks`, `ready`, or nothing when it does not run; and the name of its task.
+    state: str = "", task: str = "", looked: u64 = 0
+}
+
+// ---------- Claude's panel
+
+/// How wide the panel is when it is open. A small window gives it less, so the picture keeps its room.
+pub fn App.panel_w(a: App) -> f32 { std.num.clamp<f32>(a.w * 0.305, 352.0, 440.0) }
+/// What the panel takes from the window now.
+pub fn App.term_w(a: App) -> f32 { if a.bar.folded { 0.0 } else { a.panel_w() } }
+fn panel_file() -> str needs { std.sys.Env } { "${engines_dir()}/claude-panel" }
+fn start_panel(mut a: App) needs { std.sys.Fs, std.sys.Env } { a.bar.folded = home_read(panel_file()).trim() == "folded" }
+/// Folds the panel away or brings it back, and remembers that for the next time.
+fn fold_panel(mut a: App, folded: bool) needs { std.sys.Fs, std.sys.Env } {
+    if a.bar.folded == folded { return }
+    a.bar.folded = folded
+    if folded { a.in_term = false }
+    a.dirty = true
+    let _ = try { std.sys.Fs.make_dir_all(engines_dir())?; std.sys.Fs.write_atomic(panel_file(), std.bytes.of_str(if folded { "folded" } else { "open" }).view_of())?; true } catch { _ => false }
+}
+fn App.pane_kind(a: App) -> ui.terminal.ThemeKind { if a.look.theme is .Dark { .Dark } else { .Light } }
+/// Claude Code follows the colours of the terminal, unless the person chose colours of their own, such as those for colour
+/// blindness.
+fn claude_theme() -> str needs { std.sys.Fs, std.sys.Env } {
+    let home = std.sys.home_dir() ?? ""
+    let own = "${fk_str(json_read("${std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? "$home/.claude"}/settings.json"), "theme")}${fk_str(json_read("$home/.claude.json"), "theme")}"
+    if own.contains("daltonized") || own.contains("ansi") || own.contains("custom") { "" } else { "--settings '{\"theme\":\"auto\"}'" }
+}
+fn number_of(c: u32) -> u32 { c }
+/// What the title of the terminal says about Claude Code. It has a moving mark in front while Claude works, a star when it
+/// waits, and then the name of the task.
+fn title_says(title: str) -> (str, str) {
+    let first: u32 = 0u32
+    let rest = ""
+    let n: u64 = 0
+    for c in title.chars() { if n == 0 { first = number_of(c) } else { rest.push(char_of(c)) }; n += 1 }
+    let task = rest.trim()
+    if task == "Claude Code" { task = "" }
+    if (first >= 0x25d0u32 && first <= 0x25d3u32) || (first >= 0x2800u32 && first <= 0x28ffu32) { return ("works", task) }
+    if first == 0x2733u32 || first == 0x2736u32 || first == 0x273bu32 || first == 0x2722u32 { return ("ready", task) }
+    ("", "")
+}
+/// Looks at what Claude does, four times a second.
+fn tick_panel(mut a: App) {
+    if a.now < a.bar.looked + 250000000 { return }
+    a.bar.looked = a.now
+    let (state, task) = title_says(a.pane.published_title())
+    let screen = ""
+    for i in 0..a.pane.term.rows() { screen.push(a.pane.term.row_text(i)); screen.push("\n") }
+    if asks_back(screen) { state = "asks" } else if state.is_empty() && screen.contains("esc to interrupt") { state = "works" }
+    if state != a.bar.state || task != a.bar.task { a.bar.state = state; a.bar.task = task; a.dirty = true }
+}
+fn panel_said(b: Bar) -> str { match b.state { "works" => if b.task.is_empty() { "Works" } else { "Works: ${b.task}" }, "asks" => "Asks you something", "ready" => if b.task.is_empty() { "Ready" } else { "Ready: ${b.task}" }, _ => "" } }
+/// Draws Claude's panel. Never changes the app.
+pub fn view_panel(a: App, mut v: ui.View<Msg>) {
+    if a.bar.folded { return }
+    let k = a.look.clone()
+    let ground = v.style(ui.Style { bg: .Some(k.term) })
+    v.col("term", ui.Box { w: .Fixed { pt: a.panel_w() }, h: .Fill, style: ground }) { mut v =>
+        let top = v.style(ui.Style { bg: .Some(k.panel) })
+        v.row("bar", ui.Box { h: .Fixed { pt: BAR }, align: .Center, gap: 8.0, pad: ui.Insets { left: 14.0, right: 6.0, top: 0.0, bottom: 0.0 }, style: top }) { mut v =>
+            head(k, mut v, "t", "Claude Code")
+            if a.bar.state == "works" { ui.kit.spinner(mut v, "s", 12.0, k.accent) }
+            let ink = v.style(ui.Style { color: .Some(if a.bar.state == "asks" { k.bad } else { k.soft }), font: ui.Font.sized(12.0, if a.bar.state == "asks" { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
+            v.text("state", side_short(panel_said(a.bar), ((a.panel_w() - 170.0) / 6.6).to_u64()), ink)
+            v.spacer("gap", .Fill, .Fixed { pt: 1.0 })
+            v.row("fold", ui.Box { w: .Hug }) { mut v => side_small_button(k, mut v, "b", "Hide Claude Code", "sidebar.right", act("app.claude", "hide")) }
+            hint(a, mut v, "Hide Claude Code. It goes on working")
+        }
+        let line = v.style(ui.Style { bg: .Some(k.line) })
+        v.rect("under", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+        v.stack("pane", ui.Box.fill()) { mut v => ui.terminal.view_pane(a.pane, mut v) }
+    }
+}
+
+// ---------- words for the control under the pointer
+
+/// Gives the last thing that was drawn a few words, which show when the pointer rests on it.
+pub fn hint(a: App, mut v: ui.View<Msg>, text: str) {
+    let here = a.bar.hint == text
+    v.on_input(|move e: ui.InputEvent| -> ui.Reply<Msg> {
+        match e.kind {
+            .Move => if here { .Pass } else { .Send(act("app.hint", "${e.rect.x}|${e.rect.y + e.rect.h}|$text")) }
+            .Leave => if here { .Send(act("app.hint", "")) } else { .Pass }
+            _ => .Pass
+        }
+    })
+}
+fn hint_at(mut a: App, arg: str) {
+    let p = side_split(arg)
+    a.bar.shown = false
+    if p.len() < 3 { a.bar.hint = ""; a.dirty = true; return }
+    a.bar.hint = p[2].clone()
+    a.bar.x = side_num(p[0]).to_f32()
+    a.bar.y = side_num(p[1]).to_f32()
+    a.bar.since = a.now
+}
+/// Draws the words over everything else. Never changes the app.
+pub fn view_hint(a: App, mut v: ui.View<Msg>) {
+    if !a.bar.shown || a.bar.hint.is_empty() { return }
+    let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
+    let w = std.num.min<f32>(v.measure_text(a.bar.hint, font) + 18.0, 420.0)
+    let x = std.num.clamp<f32>(a.bar.x, 6.0, std.num.max<f32>(a.w - w - 6.0, 6.0))
+    let y = if a.bar.y + 34.0 > a.h { a.bar.y - 62.0 } else { a.bar.y + 5.0 }
+    v.col("hint", sg_at(x, y)) { mut v =>
+        v.decorative()
+        let st = v.style(ui.Style { bg: .Some(a.look.ink), radius: 6.0, pad: ui.Insets.xy(9.0, 5.0), blocks_input: false, shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.2 })
+        v.row("in", ui.Box { w: .Fixed { pt: w }, h: .Hug, style: st }) { mut v =>
+            let ink = v.style(ui.Style { color: .Some(a.look.panel), font })
+            v.text_box("t", a.bar.hint, .Fill, .Hug, ink)
+        }
+    }
+}
+
+// ---------- Undo, Redo and whether everything is saved
+
+/// What a step does, in a few words: the first thing that is different, and how many more there are.
+fn step_said(from: str, to: std.json.Value) -> str {
+    let old = try { std.json.Value.parse(from)? } catch { _ => return "" }
+    let (all, _) = hist_lines(old, to, [], [])
+    let p = all[0].split(": ")
+    let first = if p.len() == 2 { "${p[0]}, ${std.text.lower(p[1])}" } else { all[0].clone() }
+    if all.len() > 1 { "$first and ${all.len() - 1} more" } else { first }
+}
+/// Gives Undo and Redo their names, once the person has stopped changing things.
+fn tick_bar(mut a: App) {
+    tick_panel(mut a)
+    if !a.bar.hint.is_empty() && !a.bar.shown && a.now > a.bar.since + 450000000 { a.bar.shown = true; a.dirty = true }
+    if a.bar.named == a.doc.rev + 1 || a.now < a.doc.touched + 400000000 { return }
+    a.bar.named = a.doc.rev + 1
+    a.bar.undo = if a.doc.past.is_empty() { "" } else { step_said(a.doc.past[a.doc.past.len() - 1], a.doc.root) }
+    a.bar.redo = if a.doc.next.is_empty() { "" } else { step_said(a.doc.next[a.doc.next.len() - 1], a.doc.root) }
+    a.dirty = true
+}
+/// A small button with a picture on it. It turns grey and does nothing when there is nothing to do.
+fn bar_icon(a: App, mut v: ui.View<Msg>, key: str, symbol: str, label: str, on: bool, msg: Msg) {
+    let k = a.look.clone()
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if on { k.line } else { ui.Color.clear() }), radius: 6.0, font: ui.Font.sized(0.0, ui.FACE_REGULAR), pad: ui.Insets.zero() })
+    v.stack(key, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 26.0 } }) { mut v =>
+        v.button_box("b", label, .Fill, .Fill, st, if on { msg.clone() } else { Msg.None })
+        if !on { v.describe(ui.DISABLED, label) }
+        v.row("i", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); v.system_symbol("s", symbol, 18.0, 13.0, 1u8, .Color { color: if on { k.ink } else { k.ink.with_alpha(0.3) } }) }
+    }
+    hint(a, mut v, label)
+}
+/// Draws the bar above an open video. Never changes the app.
+pub fn view_bar(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    let tight = a.w < 1320.0
+    v.row("top", ui.Box { h: .Fixed { pt: TOP }, align: .Center, gap: 6.0, pad: ui.Insets { left: 88.0, right: 14.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+        push_button(k, mut v, "back", "Videos", .Ghost, act("home.close", ""))
+        head(k, mut v, "name", short_name(a.doc.text("name"), if tight { 20 } else { 40 }))
+        v.row("saved", ui.Box { w: .Hug, align: .Center, gap: 4.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+            let (word, ink) = if a.doc.rev == a.doc.saved { ("Saved", k.soft) } else if a.bad { ("Not saved", k.bad) } else { ("Saving", k.soft) }
+            let st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+            v.text("t", word, st)
+        }
+        hint(a, mut v, "Every change is saved by itself, and kept in the history")
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        view_shapes(a, mut v)
+        v.spacer("s2", .Fill, .Fixed { pt: 1.0 })
+        if a.hist.look == 0 { view_review_button(a, mut v) }
+        let (back, again) = (!a.doc.past.is_empty() && a.hist.look == 0, !a.doc.next.is_empty() && a.hist.look == 0)
+        bar_icon(a, mut v, "undo", "arrow.uturn.backward", if !back { "Nothing to undo" } else if a.bar.undo.is_empty() { "Undo" } else { "Undo: ${a.bar.undo}" }, back, act("doc.undo", ""))
+        bar_icon(a, mut v, "redo", "arrow.uturn.forward", if !again { "Nothing to redo" } else if a.bar.redo.is_empty() { "Redo" } else { "Redo: ${a.bar.redo}" }, again, act("doc.redo", ""))
+        bar_icon(a, mut v, "keys", "keyboard", "Keyboard shortcuts", true, act("app.keys", ""))
+        push_button(k, mut v, "history", "History", .Ghost, act("hist.open", ""))
+        push_button(k, mut v, "check", "System", .Ghost, act("health.open", ""))
+        if a.bar.folded {
+            push_button(k, mut v, "claude", if a.bar.state == "asks" { "Claude asks you" } else if a.bar.state == "works" { "Claude works" } else { "Claude" }, .Secondary, act("app.claude", "show"))
+            hint(a, mut v, if a.bar.state.is_empty() { "Show Claude Code" } else { "Show Claude Code. ${panel_said(a.bar)}" })
+        }
+        push_button(k, mut v, "export", "Export", .Primary, act("jobs.export", ""))
+    }
+}
+
+test "the title of the terminal says what Claude does" {
+    assert title_says("◐ Make the title larger") == ("works", "Make the title larger")
+    assert title_says("⠐ Make the title larger") == ("works", "Make the title larger")
+    assert title_says("✳ Claude Code") == ("ready", "")
+    assert title_says("~/Movies") == ("", "")
+    assert panel_said(Bar { state: "works", task: "Write the plan" }) == "Works: Write the plan"
+}
+test "a step has a name" {
+    let a = "{\"scenes\":[{\"id\":\"open\",\"text\":{\"title\":\"A\"}}]}"
+    let b = read_json("{\"scenes\":[{\"id\":\"open\",\"text\":{\"title\":\"B\"}}]}")
+    assert step_said(a, b).starts_with("Open, ")
+    assert step_said(a, read_json("{\"scenes\":[]}")) == "Took out Open"
+}

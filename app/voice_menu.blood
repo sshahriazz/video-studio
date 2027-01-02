@@ -47,6 +47,45 @@ test "a voice is not given letters it cannot read" {
     assert !voice_cannot("af_heart", "fast", "привет").is_empty() && !voice_cannot("hf_alpha", "expressive", "こんにちは").is_empty()
 }
 
+/// The language whose letters this voice cannot read, or `these letters`.
+fn script_of(text: str) -> str {
+    for ch in text.chars() { let c: u32 = ch + 0u32; if c >= 0x985u32 && c <= 0x9b9u32 { return "Bangla" }; if c >= 0x904u32 && c <= 0x939u32 { return "Hindi" } }
+    "these letters"
+}
+/// The first scene that this voice cannot say, or nothing. Scenes with a recording of the person's own do not count.
+fn voice_stuck(d: Doc, voice: str, engine: str) -> str {
+    for s in d.scenes() { if d.text("scenes/$s/voiceFile").is_empty() && !voice_cannot(voice, engine, d.text("scenes/$s/say")).is_empty() { return s.clone() } }
+    ""
+}
+/// The voices that can say every line of this video, and the others.
+fn speakers_for(d: Doc, engine: str) -> (Vec<Speaker>, Vec<Speaker>) {
+    let (can, not): (Vec<Speaker>, Vec<Speaker>) = ([], [])
+    for s in speakers() { if voice_stuck(d, s.id, engine).is_empty() { can.push(s.clone()) } else { not.push(s.clone()) } }
+    (can, not)
+}
+/// Says that the voice cannot read a line, with the buttons that repair it.
+fn view_stuck(a: App, mut v: ui.View<Msg>, now: str, stuck: str) {
+    let engine = a.doc.text("voice/engine")
+    let (can, _) = speakers_for(a.doc, engine)
+    let name = now.clone()
+    for s in speakers() { if s.id == now { name = s.name.clone() } }
+    let said = script_of(a.doc.text("scenes/$stuck/say"))
+    let more = engine != "expressive" && voice_stuck(a.doc, now, "expressive").is_empty()
+    if can.is_empty() && !more {
+        next_step(a, mut v, "cannot", "No voice can read ${side_title(stuck)}", "Record this line yourself, or use a sound file of yours.", "Go to ${side_title(stuck)}", act("app.pick", stuck), .None)
+        return
+    }
+    let first = if can.is_empty() { ("Use Expressive", Msg.Text { path: "voice/engine", v: "expressive" }) } else { ("Use ${can[0].name}", act("side.choose", "voice/name|${can[0].id}")) }
+    next_step(a, mut v, "cannot", "$name cannot read $said", if can.is_empty() { "The Expressive way of speaking can." } else if more { "${can[0].name} can. Or keep $name and let it speak as Expressive." } else { "${can[0].name} can." }, first.0, first.1, if more && !can.is_empty() { .Some(("Use Expressive", Msg.Text { path: "voice/engine", v: "expressive" })) } else { .None })
+}
+test "the voices that can read the video come first" {
+    let d = Doc { root: read_json("{\"scenes\":[{\"id\":\"a\",\"say\":\"বাংলা\"},{\"id\":\"b\",\"say\":\"Hello\"}]}") }
+    let (can, not) = speakers_for(d, "fast")
+    assert can.len() == 4 && can[0].name == "Alpha" && not.len() == speakers().len() - 4
+    assert voice_stuck(d, "af_heart", "fast") == "a" && voice_stuck(d, "af_heart", "expressive").is_empty()
+    assert script_of("বাংলা") == "Bangla" && script_of("हिन्दी") == "Hindi"
+}
+
 /// The voice of the whole video. Changing it makes every recorded line out of date, which Undo takes back.
 fn view_speaker(a: App, mut v: ui.View<Msg>) {
     let k = a.look.clone()
@@ -58,16 +97,11 @@ fn view_speaker(a: App, mut v: ui.View<Msg>) {
         pick_row(a, mut v, "voice/tone", "Tone", ["Calm", "Natural", "Lively", "Dramatic"], ["calm", "natural", "lively", "dramatic"], "lively")
         if a.health.seen is .Some(c) { for x in c.needs_of { if x.id == "expressive" && x.state != "ready" { wrapped(a.look, mut v, "need", "The first recording downloads this voice, ${gb(x.expect)}. That can take a while.", w, false) } } }
     }
-    for s in a.doc.scenes() {
-        if !a.doc.text("scenes/$s/voiceFile").is_empty() { continue }
-        let why = voice_cannot(now, a.doc.text("voice/engine"), a.doc.text("scenes/$s/say"))
-        if !why.is_empty() { wrapped(a.look, mut v, "cannot", why, w, true); break }
-    }
     let open = a.side.list == "voice/name"
     let shown = now.clone()
     for s in speakers() { if s.id == now { shown = "${s.name}, ${s.about}" } }
     v.col("who", ui.Box { gap: 4.0 }) { mut v =>
-        small(a.look, mut v, "l", "Voice")
+        fact(a.look, mut v, "l", "Voice")
         let st = v.style(ui.Style { bg: .Some(k.field), hover_bg: .Some(k.chrome), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
         v.row("now", ui.Box { h: .Fixed { pt: 30.0 }, align: .Center, style: st }) { mut v =>
             v.on_click(act("side.list", "voice/name"))
@@ -79,13 +113,19 @@ fn view_speaker(a: App, mut v: ui.View<Msg>) {
         if open {
             let box_ = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, pad: ui.Insets.xy(4.0, 4.0) })
             v.col("all", ui.Box { style: box_ }) { mut v =>
-                for s in speakers() {
+                let (can, not) = speakers_for(a.doc, a.doc.text("voice/engine"))
+                let all = can.clone()
+                for s in not { all.push(s.clone()) }
+                for i in 0..all.len() {
+                    let s = all[i].clone()
                     let on = s.id == now
+                    if i == can.len() { v.row("others", ui.Box { pad: ui.Insets.xy(7.0, 6.0) }) { mut v => fact(a.look, mut v, "t", "Cannot read this video's words") } }
                     v.row(s.id, ui.Box { align: .Center, gap: 4.0 }) { mut v =>
                         let row = v.style(ui.Style { bg: if on { .Some(k.tint) } else { .None }, hover_bg: .Some(if on { k.tint } else { k.chrome }), radius: 4.0, pad: ui.Insets.xy(7.0, 5.0) })
                         v.col("pick", ui.Box { w: .Fill, gap: 2.0, style: row }) { mut v =>
                             v.on_click(act("side.choose", "voice/name|${s.id}"))
-                            plain(a.look, mut v, "n", s.name)
+                            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "${s.name}, ${s.about}")
+                            if i < can.len() { plain(a.look, mut v, "n", s.name) } else { fact(a.look, mut v, "n", s.name) }
                             small(a.look, mut v, "w", s.about)
                         }
                         side_small_button(a.look, mut v, "hear", "Hear this voice", "play.fill", act("side.hear", s.id))
@@ -95,7 +135,8 @@ fn view_speaker(a: App, mut v: ui.View<Msg>) {
         }
     }
     if !a.performs() { num_row(a, mut v, "voice/speed", "Speed of speech", 0.7, 1.4, 0.05, 1.0, "×") }
-    view_voice(a, mut v)
+    // What is left to record stands at the top of the tab.
+    if a.busy("voice") || a.voice_count().1 == 0 { view_voice(a, mut v) }
 }
 
 // ---------- takes
@@ -174,7 +215,7 @@ fn view_line_voice(a: App, mut v: ui.View<Msg>) {
     let state = ""
     for s in a.film.spans { if s.id == a.scene { state = s.voice.clone() } }
     v.row("line-voice", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-        small(a.look, mut v, "t", if a.busy("voice") { "Recording the voice" } else if state == "ok" { "Recorded" } else if state == "stale" { "Changed since it was recorded" } else { "Not recorded" })
+        fact(a.look, mut v, "t", if a.busy("voice") { "Recording the voice" } else if state == "ok" { "Recorded" } else if state == "stale" { "Changed since it was recorded" } else { "Not recorded" })
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
         if state == "ok" { push_button(a.look, mut v, "hear", "Hear it", .Ghost, act("side.hear", "line")) }
         if !a.busy("voice") {
@@ -184,7 +225,7 @@ fn view_line_voice(a: App, mut v: ui.View<Msg>) {
     }
     if a.side.takes.len() < 2 { return }
     v.row("takes", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-        small(a.look, mut v, "l", "Take")
+        fact(a.look, mut v, "l", "Take")
         for i in 0..a.side.takes.len() {
             let t = a.side.takes[i].clone()
             let on = t.n == a.side.take && state == "ok"

@@ -15,23 +15,21 @@ fn sound_toggle(a: App, mut v: ui.View<Msg>, key: str, letter: str, label: str, 
     v.button_box(key, letter, .Fixed { pt: 24.0 }, .Fixed { pt: 22.0 }, st, Msg.Flag { path: path.clone(), on: !on })
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, label)
 }
-/// One track: its name, mute and solo, and its volume. A track with nothing in it says how to fill it.
-fn sound_strip(a: App, mut v: ui.View<Msg>, path: str, name: str, other: f64, some: bool, hint: str) {
+/// One track: its name, mute and solo, and its volume.
+fn sound_strip(a: App, mut v: ui.View<Msg>, path: str, name: str, other: f64) {
     let k = a.look.clone()
     let w = a.side_w()
     v.col("strip-$path", ui.Box { gap: 4.0 }) { mut v =>
         v.row("h", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, gap: 6.0 }) { mut v =>
             head(a.look, mut v, "n", name)
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            if some {
-                let now = a.doc.num("$path/volume", other)
-                if now != other { push_button(a.look, mut v, "r", "Reset", .Ghost, act("doc.drop", "$path/volume")) }
-                plain(a.look, mut v, "v", sound_percent(now))
-                sound_toggle(a, mut v, "m", "M", "Mute $name", "$path/mute", k.soft)
-                sound_toggle(a, mut v, "o", "S", "Hear only $name", "$path/solo", k.accent)
-            }
+            let now = a.doc.num("$path/volume", other)
+            if now != other { push_button(a.look, mut v, "r", "Reset", .Ghost, act("doc.drop", "$path/volume")) }
+            plain(a.look, mut v, "v", sound_percent(now))
+            sound_toggle(a, mut v, "m", "M", "Mute $name", "$path/mute", k.soft)
+            sound_toggle(a, mut v, "o", "S", "Hear only $name", "$path/solo", k.accent)
         }
-        if some { sound_fader(a, mut v, "$path/volume", "$name volume", other, w) } else { wrapped(a.look, mut v, "e", hint, w, false) }
+        sound_fader(a, mut v, "$path/volume", "$name volume", other, w)
     }
 }
 /// The finished sound from start to end, with the playhead, and how loud it is.
@@ -44,9 +42,9 @@ fn sound_meter(a: App, mut v: ui.View<Msg>) {
             head(a.look, mut v, "t", "Finished sound")
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             let busy = a.sound.mixing > 0 || a.sound.copying > 0 || a.sound.want != a.sound.have
-            small(a.look, mut v, "b", if busy { "Mixing" } else if l.peaks.is_empty() { "" } else if a.playing { "Playing" } else { "Ready" })
+            fact(a.look, mut v, "b", if busy { "Mixing" } else if l.peaks.is_empty() { "" } else if a.playing { "Playing" } else { "Ready" })
         }
-        if l.peaks.is_empty() { wrapped(a.look, mut v, "none", if a.sound.want.is_empty() { "Nothing to hear yet. Record the voice or pick some music." } else { "The first mix takes a second or two." }, w, false); return }
+        if l.peaks.is_empty() { wrapped(a.look, mut v, "none", "The first mix takes a second or two.", w, false); return }
         let box_ = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, clip_children: true })
         v.stack("wave", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 46.0 }, style: box_ }) { mut v =>
             v.canvas_static("c", ui.Size { w, h: 46.0 }, |mut c: ui.canvas.Ctx| {
@@ -74,28 +72,49 @@ fn sound_meter(a: App, mut v: ui.View<Msg>) {
             v.rect("f", ui.Box { w: .Fixed { pt: std.num.max<f32>(w * part, 1.0) }, h: .Fill, style: fill })
         }
         v.row("nums", ui.Box { align: .Center }) { mut v =>
-            small(a.look, mut v, "a", "Loudness ${fixed(l.lufs, 1)} LUFS")
+            fact(a.look, mut v, "a", "Loudness ${fixed(l.lufs, 1)} LUFS")
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            small(a.look, mut v, "p", "Highest peak ${fixed(l.peak, 1)} dB")
+            fact(a.look, mut v, "p", "Highest peak ${fixed(l.peak, 1)} dB")
         }
     }
 }
 /// The sound files of the project, for a list.
 fn sound_files(a: App) -> Vec<SideFile> { let out: Vec<SideFile> = []; for f in a.side.files { if f.kind == "sound" { out.push(f.clone()) } }; out }
 
+/// What comes next for the sound: the words, the voice, then the music. Nothing when all of it is there.
+fn sound_next(a: App, mut v: ui.View<Msg>, quiet: bool) {
+    let (ok, todo) = a.voice_count()
+    if a.busy("voice") { return }
+    let voice = if a.doc.text("voice/name").is_empty() { "af_heart" } else { a.doc.text("voice/name") }
+    let stuck = voice_stuck(a.doc, voice, a.doc.text("voice/engine"))
+    if !stuck.is_empty() { view_stuck(a, mut v, voice, stuck); return }
+    if todo > 0 { next_step(a, mut v, "next", if todo == 1 { "1 line to record" } else { "$todo lines to record" }, if quiet { "Choose the voice below and hear it with the play button. Then record." } else { "New or changed since the last recording." }, "Record voice", act("jobs.voice", ""), .None); return }
+    if ok == 0 && quiet {
+        let none = a.doc.count("scenes") == 0
+        next_step(a, mut v, "next", if none { "No scenes yet" } else { "No scene says anything yet" }, if none { "Write the brief first. Or start with the music below." } else { "Write what the voice says in each scene. Or start with the music below." }, if none { "Go to the brief" } else { "Write the words" }, act("app.tab", if none { "0" } else { "1" }), .None)
+    }
+}
 /// Draws this part. Never changes the app.
 pub fn view_sound(a: App, mut v: ui.View<Msg>) {
     let w = a.side_w()
     v.scroll("tab4", ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets { left: SIDE_PAD, top: 14.0, right: SIDE_PAD, bottom: 32.0 } }) { mut v =>
-        sound_meter(a, mut v)
-        if !a.sound.error.is_empty() { let bad = v.style(ui.Style { color: .Some(a.look.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.sound.error, .Fixed { pt: w }, .Hug, bad) }
+        let quiet = a.sound.want.is_empty() && a.sound.levels.peaks.is_empty()
+        if a.side.found.is_empty() { sound_next(a, mut v, quiet) }
+        if view_find_box(a, mut v) { return }
+        if a.side.found.is_empty() && !quiet { sound_meter(a, mut v) }
+        if !a.sound.error.is_empty() { let bad = v.style(ui.Style { color: .Some(a.look.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.sound.error, .Fixed { pt: w }, .Hug, bad); v.row("mend", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Try again", .Secondary, act("sound.again", "")) } }
         for i in 0..a.sound.notes.len() { wrapped(a.look, mut v, "note$i", a.sound.notes[i], w, true) }
-        side_section(a, mut v, "sound-mixer", "Tracks", true) { mut v =>
-            sound_strip(a, mut v, "mix/voice", "Voice", 1.0, a.sound.voice, "Write what each scene says, then press Record voice below.")
-            sound_strip(a, mut v, "music", "Music", 0.35, !a.doc.text("music/file").is_empty(), "Compose or pick music below.")
-            sound_strip(a, mut v, "mix/clips", "Video sound", 1.0, a.sound.clips, "In a scene with a video, turn on its own sound.")
-            sound_strip(a, mut v, "mix/effects", "Effects", 1.0, a.sound.effects, "Add short sounds below.")
-        }
+        if !a.sound.notes.is_empty() && a.sound.error.is_empty() { v.row("reread", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Try again", .Secondary, act("sound.again", "")) } }
+        if !quiet { side_section(a, mut v, "sound-mixer", "Tracks", true) { mut v =>
+            let song = !a.doc.text("music/file").is_empty()
+            if a.sound.voice { sound_strip(a, mut v, "mix/voice", "Voice", 1.0) }
+            if song { sound_strip(a, mut v, "music", "Music", 0.35) }
+            if a.sound.clips { sound_strip(a, mut v, "mix/clips", "Video sound", 1.0) }
+            if a.sound.effects { sound_strip(a, mut v, "mix/effects", "Effects", 1.0) }
+            let none: Vec<str> = []
+            for x in [("Voice", a.sound.voice), ("Music", song), ("Video sound", a.sound.clips), ("Effects", a.sound.effects)] { if !x.1 { none.push(x.0.clone()) } }
+            if !none.is_empty() { wrapped(a.look, mut v, "none", "Not used: ${std.text.lower(std.text.join(none, ", "))}.${if a.sound.clips { "" } else { " The sound of a video is turned on in its scene." }}", w, false) }
+        } }
         side_section(a, mut v, "sound-speaker", "Voice", true) { mut v => view_speaker(a, mut v) }
         side_section(a, mut v, "sound-music", "Music", true) { mut v =>
             let all: Vec<SideChoice> = [SideChoice { value: "", name: "No music" }]
@@ -112,7 +131,7 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
                 num_row(a, mut v, "music/fadeOut", "Fade out", 0.0, 6.0, 0.1, 1.4, " s")
             }
         }
-        side_section(a, mut v, "sound-voice", "Voice volume in each scene", false) { mut v =>
+        if a.sound.voice { side_section(a, mut v, "sound-voice", "Voice volume in each scene", false) { mut v =>
             let some = false
             for s in a.film.spans { if s.voice != "none" {
                 some = true
@@ -120,7 +139,7 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
                 let now = a.doc.num(path, 1.0)
                 v.col(path, ui.Box { gap: 2.0 }) { mut v =>
                     v.row("h", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                        small(a.look, mut v, "l", line_name(s.id))
+                        fact(a.look, mut v, "l", line_name(s.id))
                         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
                         plain(a.look, mut v, "v", if s.voice_file.is_empty() { "Not recorded" } else { sound_percent(now) })
                         if now != 1.0 { push_button(a.look, mut v, "r", "Reset", .Ghost, act("doc.drop", path)) }
@@ -128,13 +147,13 @@ pub fn view_sound(a: App, mut v: ui.View<Msg>) {
                     if !s.voice_file.is_empty() { sound_fader(a, mut v, path, "Voice volume of ${line_name(s.id)}", 1.0, w) }
                 }
             } }
-            if !some { small(a.look, mut v, "none", "No scene says anything yet.") }
-        }
+            if !some { fact(a.look, mut v, "none", "No scene says anything yet.") }
+        } }
         side_section(a, mut v, "sound-effects", "Effects", false) { mut v => sound_effects(a, mut v) }
-        side_section(a, mut v, "sound-loud", "Loudness", true) { mut v =>
+        if !quiet { side_section(a, mut v, "sound-loud", "Loudness", false) { mut v =>
             num_row(a, mut v, "mix/loudness", "Finished loudness", -24.0, -9.0, 1.0, -14.0, " LUFS")
             wrapped(a.look, mut v, "why", "-14 suits TikTok, Reels and YouTube. Nearer to zero is louder. Peaks are always held back so nothing crackles.", w, false)
-        }
+        } }
     }
 }
 fn sound_effects(a: App, mut v: ui.View<Msg>) {
@@ -184,7 +203,12 @@ pub fn do_sound(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, 
             a.line.sel = "${s.id}/$n"
             a.say("Added ${line_leaf(arg)} to ${line_name(s.id)}. Drag it on the timeline to move it.")
         }
-        "again" => { a.sound.have = ""; a.sound.error = "" }
+        "again" => {
+            // Files that were thought to have no sound are read once more.
+            let folder = "${a.dir}/.studio/sound"
+            for e in try { std.sys.Fs.list(folder)? } catch { _ => [] } { if e.name.ends_with(".silent") { sound_remove("$folder/${e.name}") } }
+            a.sound.have = ""; a.sound.error = ""; a.sound.whole = ""; a.film.rev = std.u64.MAX
+        }
         _ => return false
     }
     true

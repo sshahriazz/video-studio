@@ -141,7 +141,7 @@ pub fn view_ways(a: App, mut v: ui.View<Msg>) {
     let all = a.doc.versions_of(a.scene)
     v.col("ways", ui.Box { gap: 6.0 }) { mut v =>
         v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            small(a.look, mut v, "l", if all.len() > 1 { "Versions of this scene" } else { "One version of this scene" })
+            fact(a.look, mut v, "l", if all.len() > 1 { "Versions of this scene" } else { "One version of this scene" })
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             push_button(a.look, mut v, "add", "Add a version", .Ghost, act("view.add", ""))
         }

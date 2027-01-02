@@ -6,6 +6,8 @@ namespace studio
 pub struct Card { dir: str, name: str = "", format: str = "9:16", len: f64 = 0.0, scenes: u64 = 0, changed: i64 = 0
     /// Why it cannot be opened, and whether there is an earlier version to go back to.
     problem: str = "", good: bool = false
+    /// Who is next, `you`, `done` or nobody, and what the video waits for, see `card_state`.
+    waits: str = "", state: str = ""
     title: str = "", media: str = "", back: str = "#f6f1e7", ink: str = "#1d1b18", accent: str = "#e4572e" }
 @derive(Eq)
 struct HomeLot { dir: str, to: str, files: Vec<str> }
@@ -437,6 +439,7 @@ pub fn tick_home(mut a: App) needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std
         a.home.me = std.sys.home_dir() ?? ""
         a.home.wall = std.time.wall_ns()
         let all = home_cards(a.root, a.places.opened)
+        for c in mut all { let (waits, state) = card_state(a.res, place_of(a.root, c.dir), c); c.waits = waits; c.state = state }
         if all != a.home.cards || !a.home.listed { a.home.cards = move all; a.dirty = true }
         a.home.listed = true
         return
@@ -728,19 +731,23 @@ pub fn do_home(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
         "copy" => home_ask(mut a, home_free_name(a.root, home_card(a.root, arg).name), "copy:$arg")
         // Another starting point in the open dialog. A copy keeps the format of its original until the person picks another.
         "from" => {
+            // `copy` alone is the newest video; the list under it has the others.
+            let arg = if arg == "copy" { if a.doc.text("new/from").starts_with("copy:") || a.home.cards.is_empty() { return true }; "copy:${a.home.cards[0].dir}" } else { arg.clone() }
             a.doc.set("new/from", json_text(arg), a.now)
             if arg.starts_with("copy:") { let old: str = arg[5..arg.len()].clone(); a.doc.set("new/format", json_text(home_card(a.root, old).format), a.now) }
         }
         "restore" => home_restore(mut a, arg)
         "brand" => a.doc.set("new/brand", json_text(arg), a.now)
         "cancel" => { a.home.opened = false; a.home.error = "" }
-        // With an argument, `NAME|FORMAT|START|BRAND`, it needs no dialog.
+        // With an argument, `NAME|FORMAT|START|BRAND|ABOUT`, it needs no dialog.
         "create" => {
-            if !arg.is_empty() { let p = arg.split("|"); home_ask(mut a, p[0], if p.len() > 2 { p[2] } else { "" }); if p.len() > 1 { a.doc.set("new/format", json_text(p[1]), a.now) }; if p.len() > 3 { a.doc.set("new/brand", json_text(p[3]), a.now) } }
-            let name = a.doc.text("new/name")
+            if !arg.is_empty() { let p = arg.split("|"); home_ask(mut a, p[0], if p.len() > 2 { p[2] } else { "" }); if p.len() > 1 { a.doc.set("new/format", json_text(p[1]), a.now) }; if p.len() > 3 { a.doc.set("new/brand", json_text(p[3]), a.now) }; if p.len() > 4 { a.doc.set("new/about", json_text(p[4]), a.now) } }
+            let (name, about, from) = (a.doc.text("new/name"), a.doc.text("new/about"), a.doc.text("new/from"))
+            // Without a name it gets one from what it is about, or from the video it is a copy of.
+            if name.trim().is_empty() { name = temp_name(a, name_from(about)); if about.trim().is_empty() && from.starts_with("copy:") { let old: str = from[5..from.len()].clone(); name = home_free_name(a.root, home_card(a.root, old).name) } }
             let to = if a.doc.text("new/where").is_empty() { a.root.clone() } else { a.doc.text("new/where") }
             let bad = home_make(to, a.root, a.res, name, a.doc.text("new/from"), a.doc.text("new/format"), a.doc.text("new/brand"), if a.doc.text("new/from") == "template:${a.temps.pick}" { temp_facts(a) } else { [] })
-            if bad.is_empty() { let made = "$to/${home_slug(name)}"; a.temps.page = false; if open_project(mut a, made) { place_add(mut a, made) } } else { a.home.error = bad }
+            if bad.is_empty() { let made = "$to/${home_slug(name)}"; about_in(made, about); a.temps.name_said = ""; a.temps.page = false; if open_project(mut a, made) { place_add(mut a, made) } } else { a.home.error = bad }
         }
         "reveal" => {
             let path = if arg.is_empty() { a.dir.clone() } else if arg.starts_with("/") || a.dir.is_empty() { place_of(a.root, arg) } else { "${a.dir}/$arg" }
@@ -794,10 +801,13 @@ fn home_ask(mut a: App, name: str, from: str) needs { std.sys.Fs, std.sys.Env } 
     let format = "9:16"
     a.home.of = ""
     if from.starts_with("copy:") { let old: str = from[5..from.len()].clone(); let c = home_card(a.root, old); format = c.format.clone(); a.home.of = c.name.clone() }
+    // What the video is about stays while the person looks for a template.
+    let about = if from.starts_with("template:") { a.doc.text("new/about") } else { "" }
     a.doc = Doc { rev: a.doc.rev }
-    a.doc.set_all([("new/name", json_text(name)), ("new/format", json_text(format)), ("new/from", json_text(from)), ("new/brand", json_text("")), ("new/where", json_text(""))], "", a.now)
+    a.doc.set_all([("new/about", json_text(about)), ("new/name", json_text(name)), ("new/format", json_text(format)), ("new/from", json_text(from)), ("new/brand", json_text("")), ("new/where", json_text(""))], "", a.now)
     a.side.brands = saved_brands()
     a.side.tastes = tastes()
+    if a.temps.all.is_empty() { temps_read(mut a) }
     a.home.opened = true
     a.home.error = ""
     a.stage.focus = true
@@ -944,12 +954,13 @@ fn home_draw_card(k: Look, mut v: ui.View<Msg>, i: u64, c: Card, now: i64, pics:
             v.button_box("open", "Open ${c.name}", .Fill, .Fill, clear, act("home.open", c.dir))
         }
         v.col("about", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets { left: 12.0, right: 12.0, top: 10.0, bottom: 4.0 } }) { mut v =>
-            head(k, mut v, "name", c.name)
-            if c.problem.is_empty() { small(k, mut v, "facts", if c.scenes == 0 { "${c.format}, no scenes yet" } else { "${c.format}, ${home_span(c.len)}, ${if c.dir.starts_with("/") { "in ${side_short(side_leaf(place_above(c.dir)), 20)}" } else { home_ago(now, c.changed) }}" }) }
+            head(k, mut v, "name", side_short(c.name, 30))
+            if c.problem.is_empty() && !c.state.is_empty() { view_waits(k, mut v, c) }
+            if c.problem.is_empty() { small(k, mut v, "facts", if c.scenes == 0 { "${c.format}, made ${home_ago(now, c.changed)}" } else { "${c.format}, ${home_span(c.len)}, ${if c.dir.starts_with("/") { "in ${side_short(side_leaf(place_above(c.dir)), 20)}" } else { home_ago(now, c.changed) }}" }) }
             else { let red = v.style(ui.Style { color: .Some(k.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("facts", "${c.problem} ${if c.good { "Restore brings back the last version that worked." } else { "Show it in Finder to fix that file." }}", .Fill, .Hug, red) }
         }
         v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets { left: 6.0, right: 6.0, top: 0.0, bottom: 8.0 } }) { mut v =>
-            if c.problem.is_empty() { push_button(k, mut v, "open", "Open", .Ghost, act("home.open", c.dir)); push_button(k, mut v, "copy", "Copy", .Ghost, act("home.copy", c.dir)) }
+            if c.problem.is_empty() { push_button(k, mut v, "rename", "Rename", .Ghost, act("desk.rename", c.dir)); push_button(k, mut v, "copy", "Copy", .Ghost, act("home.copy", c.dir)) }
             else if c.good { push_button(k, mut v, "back", "Restore", .Ghost, act("home.restore", c.dir)) }
             push_button(k, mut v, "show", if c.dir.starts_with("/") { "Finder" } else { "Show in Finder" }, .Ghost, act("home.reveal", c.dir))
             if c.dir.starts_with("/") { v.spacer("s", .Fill, .Fixed { pt: 1.0 }); push_button(k, mut v, "off", "Off list", .Ghost, act("place.forget", c.dir)) }
@@ -973,53 +984,53 @@ pub fn view_home(a: App, mut v: ui.View<Msg>) {
                 v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                     home_tabs(a, mut v)
                     v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                    if a.home.cards.len() > 1 { view_find(a, mut v) }
                     push_button(a.look, mut v, "other", "Open a video", .Secondary, act("place.open", ""))
                     v.spacer("gap", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
                     ui.kit.button(mut v, "new", "New video", ui.kit.ButtonStyle { kind: .Primary, size: .Md }, a.look.theme, act("home.new", ""))
                 }
-                v.row("place", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0 }) { mut v =>
-                    small(a.look, mut v, "at", "New videos go in ${place_said(a.root, a.home.me, 60)}")
-                    v.spacer("s", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
-                    push_button(a.look, mut v, "where", "Change folder", .Ghost, act("place.videos", ""))
-                    push_button(a.look, mut v, "show", "Show in Finder", .Ghost, act("home.reveal", a.root))
-                    if !a.places.videos.is_empty() { push_button(a.look, mut v, "usual", "Use the usual folder", .Ghost, act("place.usual", "")) }
-                }
+                view_desk(a, mut v)
+                let cards = cards_shown(a.home.cards, a.desk.find, a.desk.sort)
+                if cards.is_empty() && !a.home.cards.is_empty() { plain(a.look, mut v, "nothing", "No video has \"${side_short(a.desk.find.trim(), 40)}\" in its name or on its first scene.") }
                 if a.home.listed && a.home.cards.is_empty() { ui.kit.empty_state(mut v, "none", "", "No videos yet", "Make one, then tell Claude Code what it should say.", "", a.look.theme, .None) }
                 let n = std.num.max<u64>(((a.w - 64.0 + 18.0) / (CARD_W + 18.0)).to_u64(), 1)
                 let at: u64 = 0
-                while at < a.home.cards.len() {
-                    let end = std.num.min<u64>(at + n, a.home.cards.len())
-                    v.row_at("r", at, ui.Box { w: .Fill, h: .Hug, gap: 18.0 }) { mut v => for i in at..end { home_draw_card(a.look, mut v, i, a.home.cards[i], a.home.wall, a.home.pics) } }
+                while at < cards.len() {
+                    let end = std.num.min<u64>(at + n, cards.len())
+                    v.row_at("r", at, ui.Box { w: .Fill, h: .Hug, gap: 18.0 }) { mut v => for i in at..end { home_draw_card(a.look, mut v, i, cards[i], a.home.wall, a.home.pics) } }
                     at = end
                 }
             }
         } }
-        v.row("foot", ui.Box { h: .Fixed { pt: FOOT }, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
-            let s = v.style(ui.Style { color: .Some(if a.bad { k.bad } else { k.soft }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-            v.text("note", if a.note.is_empty() { "" } else { a.note.clone() }, s)
+        v.row("foot", ui.Box { h: .Fixed { pt: FOOT }, align: .Center, gap: 10.0, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            view_note(a, mut v, "")
         }
     }
     ui.kit.dialog(mut v, "new", a.home.opened, if a.home.of.is_empty() { "New video" } else { "Copy ${a.home.of}" }, a.look.theme, act("home.cancel", "")) { mut v => home_new(a, mut v) }
+    view_rename(a, mut v)
 }
 const HOME_FORMATS: [str; 4] = ["9:16", "4:5", "1:1", "16:9"]
 fn home_new(a: App, mut v: ui.View<Msg>) {
-    let name = a.doc.text("new/name")
+    let (name, from) = (a.doc.text("new/name"), a.doc.text("new/from"))
+    if a.home.of.is_empty() { view_begin(a, mut v, from) }
+    if a.home.of.is_empty() && from.starts_with("copy:") { home_copies(a, mut v, from) }
     v.col("name", ui.Box { gap: 4.0 }) { mut v =>
-        small(a.look, mut v, "l", "Name")
+        fact(a.look, mut v, "l", "Name")
         let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(if name.is_empty() { a.look.soft } else { a.look.ink }), pad: ui.Insets.xy(9.0, 0.0) })
-        v.field("f", "Name of the video", name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: "new/name", v: move s } })
+        v.field("f", if a.doc.text("new/about").trim().is_empty() { "Name of the video" } else { name_from(a.doc.text("new/about")) }, name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: "new/name", v: move s } })
         v.key(.Enter, ui.Mods {}, act("home.create", ""))
     }
+    view_about(a, mut v, act("home.create", ""))
     v.col("format", ui.Box { gap: 4.0 }) { mut v =>
-        small(a.look, mut v, "l", "Format")
+        fact(a.look, mut v, "l", "Format")
         let now = a.doc.text("new/format")
         let at: u64 = 0
         for i in 0..4 { if HOME_FORMATS[i] == now { at = i } }
         ui.kit.segments(mut v, "s", HOME_FORMATS, at, 378.0, a.look.theme, |i: u64| -> Msg { Msg.Text { path: "new/format", v: HOME_FORMATS[i].clone() } })
-        small(a.look, mut v, "about", match at { 0 => "Reels, TikTok and Shorts", 1 => "Instagram and Facebook feed", 2 => "Square posts", _ => "YouTube and websites" })
+        if !from.starts_with("copy:") || a.h > 800.0 { small(a.look, mut v, "about", match at { 0 => "Reels, TikTok and Shorts", 1 => "Instagram and Facebook feed", 2 => "Square posts", _ => "YouTube and websites" }) }
     }
     if !a.side.brands.is_empty() { v.col("brand", ui.Box { gap: 4.0 }) { mut v =>
-        small(a.look, mut v, "l", "Brand")
+        fact(a.look, mut v, "l", "Brand")
         let all: Vec<SavedBrand> = [SavedBrand { slug: "", name: if a.home.of.is_empty() { "None" } else { "As it is" }, background: "", text: "", accent: "" }]
         for b in a.side.brands { all.push(b.clone()) }
         let (now, lines, from, used): (str, Vec<(u64, u64)>, u64, f32) = (a.doc.text("new/brand"), [], 0, 0.0)
@@ -1039,32 +1050,30 @@ fn home_new(a: App, mut v: ui.View<Msg>) {
             }
         } }
     } }
-    if !a.home.of.is_empty() { small(a.look, mut v, "same", "The copy gets the scenes, files and voice. Finished videos stay with the original.") }
-    else { v.col("from", ui.Box { gap: 4.0 }) { mut v =>
-        v.row("h", ui.Box { align: .Center }) { mut v => small(a.look, mut v, "l", "Start from"); v.spacer("s", .Fill, .Fixed { pt: 1.0 }); push_button(a.look, mut v, "temps", "Choose a template", .Secondary, act("temp.page", "")) }
-        let edge = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0 })
-        v.scroll("all", ui.Box { w: .Fill, h: .Fixed { pt: if a.h > 800.0 { 236.0 } else if a.side.brands.is_empty() { 180.0 } else { 120.0 } }, style: edge }) { mut v =>
-            v.col("in", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(4.0) }) { mut v =>
-                let from = a.doc.text("new/from")
-                home_start(a.look, mut v, "blank", "Blank", "Start with no scenes", "", from)
-                for c in a.home.cards { if c.problem.is_empty() { home_start(a.look, mut v, "c-${c.dir}", "Copy of ${c.name}", "${c.format}, ${home_scenes(c.scenes)}", "copy:${c.dir}", from) } }
-            }
-        }
-    } }
-    v.col("where", ui.Box { gap: 2.0 }) { mut v =>
-        small(a.look, mut v, "l", "Keep it in")
-        v.row("r", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            let to = a.doc.text("new/where")
-            plain(a.look, mut v, "p", place_said(if to.is_empty() { a.root } else { to }, a.home.me, 40))
-            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-            push_button(a.look, mut v, "b", "Choose folder", .Secondary, act("place.new", ""))
-        }
+    if !a.home.of.is_empty() { fact(a.look, mut v, "same", "The copy gets the scenes, files and voice. Finished videos stay with the original.") }
+    v.row("where", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        let to = if a.doc.text("new/where").is_empty() { a.root.clone() } else { a.doc.text("new/where") }
+        fact(a.look, mut v, "l", "Keep it in")
+        plain(a.look, mut v, "p", side_short(side_leaf(to), 26))
+        v.describe(0u8, to)
+        hint(a, mut v, place_said(to, a.home.me, 200))
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        push_button(a.look, mut v, "b", "Choose folder", .Secondary, act("place.new", ""))
     }
     if !a.home.error.is_empty() { let red = v.style(ui.Style { color: .Some(a.look.bad), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text_box("error", a.home.error, .Fill, .Hug, red) }
     v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
         ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Secondary }, a.look.theme, act("home.cancel", ""))
-        ui.kit.button(mut v, "make", if a.home.of.is_empty() { "Create" } else { "Make a copy" }, ui.kit.ButtonStyle { kind: .Primary, disabled: name.trim().is_empty() }, a.look.theme, act("home.create", ""))
+        ui.kit.button(mut v, "make", if a.home.of.is_empty() { "Create" } else { "Make a copy" }, ui.kit.ButtonStyle { kind: .Primary, disabled: name.trim().is_empty() && a.doc.text("new/about").trim().is_empty() && !from.starts_with("copy:") }, a.look.theme, act("home.create", ""))
+    }
+}
+/// The videos to copy, under the three ways to begin.
+fn home_copies(a: App, mut v: ui.View<Msg>, from: str) {
+    let edge = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0 })
+    v.scroll("all", ui.Box { w: .Fill, h: .Fixed { pt: if a.h > 800.0 { 176.0 } else { 92.0 } }, style: edge }) { mut v =>
+        v.col("in", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(4.0) }) { mut v =>
+            for c in a.home.cards { if c.problem.is_empty() { home_start(a.look, mut v, "c-${c.dir}", c.name, "${c.format}, ${home_scenes(c.scenes)}, ${home_ago(a.home.wall, c.changed)}", "copy:${c.dir}", from) } }
+        }
     }
 }
 fn home_start(k: Look, mut v: ui.View<Msg>, key: str, title: str, about: str, value: str, now: str) {

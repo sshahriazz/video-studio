@@ -1,0 +1,54 @@
+/// A problem is never told without the way to put it right: a button that does it, or that goes to the spot.
+namespace studio
+
+/// Where a message points to. It starts with a place, such as `hook: "x.png" not found` or `text font: ...`.
+fn place_to(d: Doc, text: str) -> Option<(str, Msg)> {
+    let cut = try { std.text.find(text, ":")? } catch { _ => return .None }
+    let place = text[0..cut].trim()
+    if place == "music" { return .Some(("Go to Sound", act("jobs.point", "#4||||"))) }
+    if place == "brand" || place == "title font" || place == "text font" { return .Some(("Go to Brand", act("jobs.point", "#3||||"))) }
+    let id = if place.ends_with(" sound") { place[0..place.len() - 6].clone() } else { place.clone() }
+    if d.has("scenes/$id/id") || d.has("scenes/$id/layout") { return .Some((if place == id { "Show it" } else { "Go to Sound" }, act("jobs.point", if place == id { "$id||||" } else { "#4||||" }))) }
+    .None
+}
+/// The first of several messages that points to a place.
+fn places_to(d: Doc, all: Vec<str>) -> Option<(str, Msg)> { for x in all { if place_to(d, x) is .Some(p) { return .Some(p) } }; .None }
+/// Goes to the first scene that shows a 3D shot.
+fn shot_to(d: Doc, names: Vec<str>) -> Option<(str, Msg)> {
+    for s in d.all_scenes() { for n in names { if d.text("scenes/$s/media") == "assets/$n.mp4" { return .Some(("Show it", act("jobs.point", "$s|media|||"))) } } }
+    .None
+}
+/// What puts the problem right that the foot of the window tells of.
+fn App.mend(a: App) -> Option<(str, Msg)> {
+    let t = a.note.clone()
+    if t.is_empty() { return .None }
+    if !a.dir.is_empty() && t.contains("not recorded yet") { return .Some(("Go to Sound", act("app.tab", "4"))) }
+    if !a.bad { return .None }
+    for j in a.jobs.all { if j.state == "failed" && t.starts_with(j.title) { return .Some(("See why", act("jobs.open", "${j.id}"))) } }
+    if t.starts_with("The system check") { return .Some(("Check again", act("health.check", ""))) }
+    if t.ends_with("needs attention.") { return .Some(("See what to do", act("health.open", ""))) }
+    if t.contains("disk has room") { return .Some(("See what takes room", act("health.open", ""))) }
+    if t.starts_with("The folder for your videos is not there") { return .Some(("Choose folder", act("place.videos", ""))) }
+    if t.starts_with("The update could not start") { return .Some(("Try again", act("update.restart", ""))) }
+    if t.contains("You can download it from the website") { return .Some(("What is new", act("update.notes", ""))) }
+    if !a.dir.is_empty() { return place_to(a.doc, t) }
+    .None
+}
+/// The message at the foot of the window, with the button that puts it right.
+pub fn view_note(a: App, mut v: ui.View<Msg>, usual: str) {
+    let s = v.style(ui.Style { color: .Some(if a.bad { a.look.bad } else if a.note.is_empty() { a.look.soft } else { a.look.ink }), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let room = std.num.max<f32>((a.w - 560.0) / 6.3, 40.0).to_u64()
+    let all = if a.note.is_empty() { usual.clone() } else { a.note.replace("\n", " ") }
+    v.text("note", side_short(all, room), s)
+    if all.len() > room { hint(a, mut v, all) }
+    if a.mend() is .Some(m) { push_button(a.look, mut v, "mend", m.0, .Secondary, m.1) }
+}
+
+test "mend: a message leads to its place" {
+    let d = Doc { root: read_json("{\"scenes\":[{\"id\":\"hook\",\"layout\":\"title\"}]}") }
+    assert place_to(d, "hook: \"a.png\" not found") is .Some(("Show it", _))
+    assert place_to(d, "hook sound: \"a.wav\" not found") is .Some(("Go to Sound", _))
+    assert place_to(d, "text font: \"x.ttf\" not found") is .Some(("Go to Brand", _))
+    assert place_to(d, "other: nothing") is .None
+    assert place_to(d, "No place") is .None
+}

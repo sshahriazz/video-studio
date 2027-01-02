@@ -22,6 +22,9 @@ test "a job's lines" {
     assert j.line == "The disk is full."
 }
 test "export choices" {
+    let set = try { read_plan(["--for", "youtube", "--size", "1440"])? } catch { _ => ExportPlan {} }
+    assert set.shapes == ["16:9"].to_vec() && set.quality == "best" && set.short == 1440u32
+    assert try { let _ = read_plan(["--for", "myspace"])?; false } catch { _ => true }
     let p = try { read_plan(["--4k", "--codec", "hevc", "--quality", "best", "--fps", "60"])? } catch { _ => ExportPlan {} }
     assert p.short == 2160u32
     assert p.fps == 60u32
@@ -38,4 +41,21 @@ test "an angle far out of range comes back at once" {
     assert l3_wrap(-180.0) == 180.0
     let far = l3_wrap(1000000000000.0)
     assert far > -180.0 && far <= 180.0
+}
+
+/// How far apart two colours are for the eye, as WCAG measures it: 4.5 is enough for small text.
+fn apart(a: ui.Color, b: ui.Color) -> f64 {
+    let bright = [0.0f64, 0.0]
+    for i in 0..2 {
+        let c = if i == 0 { a } else { b }
+        bright[i] = 0.2126 * c.r.to_f64() + 0.7152 * c.g.to_f64() + 0.0722 * c.b.to_f64()
+    }
+    (std.num.max<f64>(bright[0], bright[1]) + 0.05) / (std.num.min<f64>(bright[0], bright[1]) + 0.05)
+}
+test "look: every text can be read on every ground, light and dark" {
+    for dark in [false, true] {
+        let k = look(dark)
+        assert std.f64.floor(apart(rgb(0u32), rgb(0xffffffu32))) == 21.0 && std.f64.floor(apart(rgb(0x777777u32), rgb(0xffffffu32)) * 10.0) == 44.0
+        for ground in [k.chrome, k.panel, k.field, k.stage, k.tint, k.term] { for text in [k.ink, k.soft, k.accent, k.good, k.bad] { assert apart(text, ground) >= 4.5 } }
+    }
 }

@@ -353,7 +353,7 @@ pub fn Doc.version(d: Doc) -> str {
 // ---------- the app
 
 pub struct App {
-    w: f32, h: f32, left_w: f32 = 316.0, term_w: f32 = 440.0, line_h: f32 = 236.0
+    w: f32, h: f32, left_w: f32 = 316.0, line_h: f32 = 236.0
     /// Where the person's videos are, and the files that come with the app.
     root: str, res: str
     /// The open project's folder. Empty on the start screen.
@@ -380,8 +380,8 @@ pub struct App {
     /// The Mac's own settings file as it was when the Mac was last asked, and when to look at it again.
     look_seen: i64 = -1, look_due: u64 = 0
     pane: ui.terminal.PaneState, in_term: bool = false
-    home: Home = Home {}, film: FilmState = FilmState {}, stage: Stage = Stage {}, line: Line = Line {}, side: Side = Side {}
-    sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}, review: Review = Review {}, hist: Hist = Hist {}, places: Places = Places {}, temps: Temps = Temps {}, songs: Songs = Songs {}, update: Update = Update {}, talk: Talk = Talk {}, mic: Mic = Mic {}, asks: Asks = Asks {}
+    home: Home = Home {}, desk: Desk = Desk {}, film: FilmState = FilmState {}, stage: Stage = Stage {}, line: Line = Line {}, side: Side = Side {}
+    sound: Sound = Sound {}, look3: Look3 = Look3 {}, jobs: Jobs = Jobs {}, health: Health = Health {}, review: Review = Review {}, hist: Hist = Hist {}, places: Places = Places {}, temps: Temps = Temps {}, songs: Songs = Songs {}, update: Update = Update {}, talk: Talk = Talk {}, mic: Mic = Mic {}, asks: Asks = Asks {}, bar: Bar = Bar {}
 }
 pub fn App.say(mut a: App, text: str) { a.note = text.clone(); a.bad = false; a.dirty = true }
 pub fn App.warn(mut a: App, text: str) { a.note = text.clone(); a.bad = true; a.dirty = true }
@@ -392,13 +392,13 @@ pub fn App.of_key(a: App, field: str) -> str { if a.key == "captions" { "caption
 
 // ---------- the look
 
-/// Every colour of the interface. `dark` is the ground of the terminal, which is dark in both.
-pub struct Look { theme: ui.tokens.Theme, chrome: ui.Color, panel: ui.Color, field: ui.Color, line: ui.Color, ink: ui.Color, soft: ui.Color, stage: ui.Color, accent: ui.Color, tint: ui.Color, good: ui.Color, bad: ui.Color, dark: ui.Color }
+/// Every colour of the interface. `dark` is dark in both looks. `term` is the ground of the terminal.
+pub struct Look { theme: ui.tokens.Theme, chrome: ui.Color, panel: ui.Color, field: ui.Color, line: ui.Color, ink: ui.Color, soft: ui.Color, stage: ui.Color, accent: ui.Color, tint: ui.Color, good: ui.Color, bad: ui.Color, dark: ui.Color, term: ui.Color }
 pub fn rgb(x: u32) -> ui.Color { ui.Color.from_rgb(x, 1.0) }
 pub fn look(dark: bool) -> Look {
     // Close to the reds and greys of the library that draws the buttons, so both look like one.
-    if dark { return Look { theme: .Dark, chrome: rgb(0x0e0f0fu32), panel: rgb(0x141515u32), field: rgb(0x1f2221u32), line: rgb(0x363a38u32), ink: rgb(0xececeau32), soft: rgb(0xa8aeaau32), stage: rgb(0x080909u32), accent: rgb(0xf87171u32), tint: rgb(0x43201fu32), good: rgb(0x74c793u32), bad: rgb(0xff9388u32), dark: rgb(0x0f1116u32) } }
-    Look { theme: .Light, chrome: rgb(0xe9ebe8u32), panel: rgb(0xf6f7f5u32), field: rgb(0xffffffu32), line: rgb(0xd3d7d1u32), ink: rgb(0x1c201du32), soft: rgb(0x59605au32), stage: rgb(0xd9dcd7u32), accent: rgb(0xc81e1eu32), tint: rgb(0xfae3e1u32), good: rgb(0x28704au32), bad: rgb(0xb3261eu32), dark: rgb(0x0f1116u32) }
+    if dark { return Look { theme: .Dark, chrome: rgb(0x0e0f0fu32), panel: rgb(0x141515u32), field: rgb(0x1f2221u32), line: rgb(0x363a38u32), ink: rgb(0xececeau32), soft: rgb(0xa8aeaau32), stage: rgb(0x080909u32), accent: rgb(0xf87171u32), tint: rgb(0x43201fu32), good: rgb(0x74c793u32), bad: rgb(0xff9388u32), dark: rgb(0x0f1116u32), term: rgb(0x0f1116u32) } }
+    Look { theme: .Light, chrome: rgb(0xe9ebe8u32), panel: rgb(0xf6f7f5u32), field: rgb(0xffffffu32), line: rgb(0xd3d7d1u32), ink: rgb(0x1c201du32), soft: rgb(0x59605au32), stage: rgb(0xd9dcd7u32), accent: rgb(0xbb1b1bu32), tint: rgb(0xfae3e1u32), good: rgb(0x246643u32), bad: rgb(0xb3261eu32), dark: rgb(0x0f1116u32), term: rgb(0xfafbfdu32) }
 }
 /// A thin layer of ink over the ground. Light on dark shows far more than dark on light, so it gets less there.
 fn Look.wash(k: Look, part: f32) -> ui.Color { k.ink.with_alpha(if k.theme is .Dark { part * 0.3 } else { part }) }
@@ -440,23 +440,26 @@ pub fn pick_look(mut a: App, to: str) needs { std.sys.Fs, std.sys.Env, std.sys.P
     tick_look(mut a)
 }
 pub fn small(k: Look, mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
+/// The name of a setting, or a fact the person needs, at the size of `small` and in full colour. `small` is for extras.
+pub fn fact(k: Look, mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
 pub fn plain(k: Look, mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(13.0, ui.FACE_REGULAR) }); v.text(key, text, s) }
 pub fn head(k: Look, mut v: ui.View<Msg>, key: str, text: str) { let s = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }); v.text(key, text, s) }
 pub fn push_button(k: Look, mut v: ui.View<Msg>, key: str, label: str, kind: ui.kit.ButtonKind, msg: Msg) { ui.kit.button(mut v, key, label, ui.kit.ButtonStyle { kind, size: .Sm }, k.theme, msg.clone()) }
 /// A labelled text box tied to the document.
 pub fn text_row(a: App, mut v: ui.View<Msg>, path: str, label: str) {
     v.col(path, ui.Box { gap: 4.0 }) { mut v =>
-        small(a.look, mut v, "l", label)
+        fact(a.look, mut v, "l", label)
         let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
         v.field("f", label, a.doc.text(path), ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
     }
 }
 /// A labelled slider tied to the document, with its value and a way back to `other`, the value it has when unset.
 pub fn num_row(a: App, mut v: ui.View<Msg>, path: str, label: str, min: f64, max: f64, step: f64, other: f64, unit: str) {
+    if a.passes_by(label) { return }
     let now = a.doc.num(path, other)
     v.col(path, ui.Box { gap: 2.0 }) { mut v =>
         v.row("h", ui.Box { h: .Fixed { pt: 24.0 }, align: .Center, gap: 6.0 }) { mut v =>
-            small(a.look, mut v, "l", label)
+            fact(a.look, mut v, "l", label)
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             let digits = if step >= 1.0 { "${(now + if now < 0.0 { -0.5 } else { 0.5 }).to_i64()}" } else { let c = (now * 100.0 + if now < 0.0 { -0.5 } else { 0.5 }).to_i64(); let m = if c < 0 { -c } else { c }; "${if c < 0 { "-" } else { "" }}${m / 100}.${if m % 100 < 10 { "0" } else { "" }}${m % 100}" }
             plain(a.look, mut v, "v", "$digits$unit")
@@ -475,7 +478,7 @@ pub fn pick_row(a: App, mut v: ui.View<Msg>, path: str, label: str, names: [str]
     let at: u64 = 0
     for i in 0..values.len { if values[i] == now { at = i } }
     v.col(path, ui.Box { gap: 4.0 }) { mut v =>
-        small(a.look, mut v, "l", label)
+        fact(a.look, mut v, "l", label)
         ui.kit.segments(mut v, "s", names, at, a.left_w - 44.0, a.look.theme, |i: u64| -> Msg { Msg.Text { path: path.clone(), v: values[i].clone() } })
     }
 }

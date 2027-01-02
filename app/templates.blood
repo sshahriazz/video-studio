@@ -16,7 +16,7 @@ pub struct Temps {
     page: bool = false, all: Vec<Template> = [], fav: Vec<str> = []
     group: str = "", find: str = "", pick: str = "", title: str = ""
     /// For keeping the open video as a template: its name, its group, and the texts to ask for.
-    name: str = "", into: str = "Mine", asks: Vec<str> = []
+    name: str = "", name_said: str = "", into: str = "Mine", asks: Vec<str> = []
     /// The small moving pictures, the large one of the picked template, and when they were last moved on.
     pics: Vec<TempPic> = [], big: Option<TempPic> = .None, at: u64 = 0, next: u64 = 0, making: Vec<str> = [], since: u64 = 0 }
 
@@ -307,7 +307,7 @@ fn temp_shown(a: App) -> Vec<u64> {
 }
 fn temp_pick(mut a: App, id: str) needs { std.sys.Fs, std.sys.Env } {
     let Some(t) = temp_named(a.temps.all, id) else { a.warn("That template is no longer there."); return }
-    home_ask(mut a, temp_name(a, t.title), "template:${t.id}")
+    home_ask(mut a, if a.temps.name_said.is_empty() { temp_name(a, t.title) } else { a.temps.name_said.clone() }, "template:${t.id}")
     a.home.opened = false
     a.stage.focus = false
     a.doc.set("new/format", json_text(t.format), a.now)
@@ -346,7 +346,7 @@ pub fn do_temp(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, s
     if !a.dir.is_empty() { return true }
     let t = temp_named(a.temps.all, a.temps.pick) ?? Template { id: "", title: "", group: "", about: "" }
     match what {
-        "page" => { a.home.opened = false; temps_read(mut a); a.temps.page = true; if t.id.is_empty() { a.temps.pick = "" } }
+        "page" => { a.temps.name_said = if a.home.opened { a.doc.text("new/name").trim().clone() } else { "" }; if !a.home.opened { a.doc.set("new/about", json_text(""), a.now) }; a.home.opened = false; temps_read(mut a); a.temps.page = true; if t.id.is_empty() { a.temps.pick = "" } }
         "videos" => a.temps.page = false
         "group" => a.temps.group = if a.temps.group == arg { "" } else { arg.clone() }
         "pick" => if arg.is_empty() { a.temps.pick = "" } else { temp_pick(mut a, arg) }
@@ -554,7 +554,7 @@ fn view_temps(a: App, mut v: ui.View<Msg>) {
             for g in TEMPLATE_GROUPS.to_vec() { groups.push((g.clone(), g.clone())) }
             chips(k, mut v, "groups", groups, a.temps.group, wide - 64.0, "temp.group")
             let shown = temp_shown(a)
-            if shown.is_empty() { small(k, mut v, "none", match a.temps.group { "fav" => "No favourites yet. Press the star on a template.", "own" => "None of your own yet. Open a video, and under Brief choose Keep as a template. Or pick one of these and press Make it mine.", _ => "No template fits. Try another word." }) }
+            if shown.is_empty() { fact(k, mut v, "none", match a.temps.group { "fav" => "No favourites yet. Press the star on a template.", "own" => "None of your own yet. Open a video, and under Brief choose Keep as a template. Or pick one of these and press Make it mine.", _ => "No template fits. Try another word." }) }
             let n = std.num.max<u64>(((wide - 64.0 + 16.0) / (TEMP_W + 16.0)).to_u64(), 1)
             let at: u64 = 0
             while at < shown.len() {
@@ -586,19 +586,20 @@ fn temp_side(a: App, mut v: ui.View<Msg>, t: Template) {
             let about = v.style(ui.Style { color: .Some(k.soft), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
             v.text_box("about", "${t.about}${if t.about.is_empty() { "" } else { ". " }}${home_scenes(t.scenes)}${if t.loops { ", runs round for ever" } else { "" }}.", .Fill, .Hug, about)
             v.col("name", ui.Box { gap: 4.0 }) { mut v =>
-                small(k, mut v, "l", "Name of the new video")
+                fact(k, mut v, "l", "Name of the new video")
                 let name = a.doc.text("new/name")
                 v.field("f", "Name of the video", name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: if name.is_empty() { empty } else { field } }, |move s: str| -> Msg { Msg.Text { path: "new/name", v: move s } })
                 v.key(.Enter, ui.Mods {}, act("temp.make", ""))
             }
+            view_about(a, mut v, act("temp.make", ""))
             v.col("format", ui.Box { gap: 4.0 }) { mut v =>
-                small(k, mut v, "l", "Format")
+                fact(k, mut v, "l", "Format")
                 let (now, at): (str, u64) = (a.doc.text("new/format"), 0)
                 for i in 0..4 { if HOME_FORMATS[i] == now { at = i } }
                 ui.kit.segments(mut v, "s", HOME_FORMATS, at, inner, k.theme, |i: u64| -> Msg { Msg.Text { path: "new/format", v: HOME_FORMATS[i].clone() } })
             }
             if !a.side.brands.is_empty() { v.col("brand", ui.Box { gap: 4.0 }) { mut v =>
-                small(k, mut v, "l", "Brand")
+                fact(k, mut v, "l", "Brand")
                 let all: Vec<(str, str)> = [("", "As it is")]
                 for b in a.side.brands { all.push((b.slug.clone(), side_short(b.name, 20))) }
                 chips(k, mut v, "b", all, a.doc.text("new/brand"), inner, "home.brand")
@@ -608,7 +609,7 @@ fn temp_side(a: App, mut v: ui.View<Msg>, t: Template) {
                 v.text_box("why", "What you leave empty keeps its [brackets]. You can fill it in later, or ask Claude to.", .Fill, .Hug, about)
                 for i in 0..t.facts.len() { v.col_at("f", i, ui.Box { gap: 3.0 }) { mut v =>
                     let (path, f) = ("new/fact$i", t.facts[i].clone())
-                    small(k, mut v, "l", if f.ask == f.name { f.name.clone() } else { side_short("${f.name}: ${std.text.lower(f.ask[0..1])}${f.ask[1..f.ask.len()]}", 52) })
+                    fact(k, mut v, "l", if f.ask == f.name { f.name.clone() } else { side_short("${f.name}: ${std.text.lower(f.ask[0..1])}${f.ask[1..f.ask.len()]}", 52) })
                     let now = a.doc.text(path)
                     v.field("f", if f.sample.is_empty() { f.ask.clone() } else { "Such as ${f.sample}" }, now, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: if now.is_empty() { empty } else { field } }, |move s: str| -> Msg { Msg.Text { path: path.clone(), v: move s } })
                 } }

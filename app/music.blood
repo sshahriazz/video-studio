@@ -199,7 +199,7 @@ fn view_music(a: App, mut v: ui.View<Msg>) {
     let about = a.doc.text("music/about")
     let (at, all): (str, Vec<(str, str)>) = ("", [])
     for m in moods() { all.push((m.id.clone(), m.name.clone())); if m.words == about { at = m.id.clone() } }
-    small(a.look, mut v, "how", "Compose music for this video")
+    fact(a.look, mut v, "how", "Compose music for this video")
     chips(a.look, mut v, "moods", all, at, w, "music.mood")
     side_box(a, mut v, "music/about", "What it sounds like", "Pick a mood, or describe the music.", 3)
     let used = song_used(a.doc.text("music/file"))
@@ -207,7 +207,7 @@ fn view_music(a: App, mut v: ui.View<Msg>) {
     if a.busy("music") {
         v.row("busy", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             if a.job("music") is .Some(j) {
-                small(a.look, mut v, "t", if j.line.is_empty() { "Starting" } else { j.line })
+                fact(a.look, mut v, "t", if j.line.is_empty() { "Starting" } else { j.line })
                 v.spacer("s", .Fill, .Fixed { pt: 1.0 })
                 push_button(a.look, mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}"))
             }
@@ -231,7 +231,7 @@ fn view_music(a: App, mut v: ui.View<Msg>) {
     } }
     if takes.is_empty() || used == 0 && a.songs.all.is_empty() { return }
     v.row("takes", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-        small(a.look, mut v, "l", "Take")
+        fact(a.look, mut v, "l", "Take")
         let first = takes.len() - std.num.min<u64>(takes.len(), 7)
         for i in first..takes.len() {
             take_button(a, mut v, "t${takes[i].n}", "${i + 1}", takes[i].n == used, act("music.take", "${takes[i].n}"))

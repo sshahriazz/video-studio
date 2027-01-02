@@ -127,7 +127,7 @@ fn add_sound(mut d: Doc, scene: str, file: str, at: f64, now: u64) -> u64 {
 /// In the Effects part: a field for the words, and the sounds that are often needed.
 fn view_noise(a: App, mut v: ui.View<Msg>) {
     let w = a.side_w()
-    small(a.look, mut v, "how", "Make a sound for where the playhead is")
+    fact(a.look, mut v, "how", "Make a sound for where the playhead is")
     let (at, all): (str, Vec<(str, str)>) = ("", [])
     for x in noises() { all.push((x.id.clone(), x.name.clone())); if x.words == a.songs.say { at = x.id.clone() } }
     chips(a.look, mut v, "noises", all, at, w, "music.noise")
@@ -135,7 +135,7 @@ fn view_noise(a: App, mut v: ui.View<Msg>) {
     v.field("say", "What the sound is", a.songs.say, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("music.say", s) })
     if a.job("sound") is .Some(j) { if a.busy("sound") {
         v.row("busy", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            small(a.look, mut v, "t", if j.line.is_empty() { "Starting" } else { j.line })
+            fact(a.look, mut v, "t", if j.line.is_empty() { "Starting" } else { j.line })
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             push_button(a.look, mut v, "stop", "Stop", .Ghost, act("jobs.stop", "${j.id}"))
         }
@@ -158,7 +158,7 @@ fn view_noise_takes(a: App, mut v: ui.View<Msg>, path: str) {
     let takes = noise_takes(a.songs.noises, now)
     if takes.len() < 2 { return }
     v.row("takes", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-        small(a.look, mut v, "l", "Take")
+        fact(a.look, mut v, "l", "Take")
         for i in takes.len() - std.num.min<u64>(takes.len(), 7)..takes.len() { take_button(a, mut v, "t$i", "${i + 1}", takes[i] == now, act("music.try", "$path|${takes[i]}")) }
     }
 }

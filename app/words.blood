@@ -342,7 +342,7 @@ fn view_words(a: App, mut v: ui.View<Msg>) {
             wrapped(a.look, mut v, "why", "Write down what is said here. Then you cut the recording by its words, and the captions say the same. It stays on this Mac.", w, false)
             view_speech(a, mut v)
             v.row("go", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                if busy { ui.kit.spinner(mut v, "s", 12.0, a.look.accent); if a.job("words") is .Some(j) { small(a.look, mut v, "t", j.line) } }
+                if busy { ui.kit.spinner(mut v, "s", 12.0, a.look.accent); if a.job("words") is .Some(j) { fact(a.look, mut v, "t", j.line) } }
                 else { push_button(a.look, mut v, "b", "Write it down", .Secondary, act("words.listen", "")) }
             }
             return
@@ -357,7 +357,7 @@ fn view_words(a: App, mut v: ui.View<Msg>) {
                 push_button(a.look, mut v, "none", "Mark nothing", .Ghost, act("words.none", ""))
             }
             if !back && !t.picks().words.is_empty() && y - x < 8 {
-                small(a.look, mut v, "as", "Write it in the captions as")
+                fact(a.look, mut v, "as", "Write it in the captions as")
                 v.row("fix", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                     let st = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 6.0, color: .Some(a.look.ink), pad: ui.Insets.xy(9.0, 0.0) })
                     v.field("f", fk_bare(t.text[t.tokens[x].from..t.tokens[y].to]).0, t.fix, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("words.fix", s) })
@@ -376,7 +376,7 @@ fn view_words(a: App, mut v: ui.View<Msg>) {
         if t.rec.field == "mediaCuts" && a.doc.has(a.of_scene("mediaCuts")) { num_row(a, mut v, a.of_scene("cutZoom"), "Closer after every second cut", 0.0, 0.3, 0.01, 0.0, "") }
         if !t.rec.talks { wrapped(a.look, mut v, "slow", "The sound plays only at normal speed, so there are no captions for it now.", w, true) }
         view_speech(a, mut v)
-        v.row("again", ui.Box { align: .Center, gap: 8.0 }) { mut v => if busy { ui.kit.spinner(mut v, "s", 12.0, a.look.accent); small(a.look, mut v, "t", "Listening") } else { push_button(a.look, mut v, "b", "Listen again", .Ghost, act("words.listen", "")) } }
+        v.row("again", ui.Box { align: .Center, gap: 8.0 }) { mut v => if busy { ui.kit.spinner(mut v, "s", 12.0, a.look.accent); fact(a.look, mut v, "t", "Listening") } else { push_button(a.look, mut v, "b", "Listen again", .Ghost, act("words.listen", "")) } }
     }
 }
 fn view_speech(a: App, mut v: ui.View<Msg>) {

@@ -140,7 +140,7 @@ fn view_movement(a: App, mut v: ui.View<Msg>) {
             if !all.is_empty() { push_button(a.look, mut v, "fold", if side_has(a.side.folds, "move-add") { "Less" } else { "More moves" }, .Ghost, act("side.fold", "move-add")); push_button(a.look, mut v, "none", "Stand still", .Ghost, act("side.move", "none")) }
         }
         if all.is_empty() { return }
-        if many { small(a.look, mut v, "one", "Pick one element to change its points."); return }
+        if many { fact(a.look, mut v, "one", "Pick one element to change its points."); return }
         let on = std.num.min<u64>(a.move_point(), all.len() - 1)
         for r in 0..(all.len() + 4) / 5 { v.row_at("points", r, ui.Box { gap: 4.0 }) { mut v =>
             for i in r * 5..std.num.min<u64>(r * 5 + 5, all.len()) {

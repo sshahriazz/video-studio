@@ -136,7 +136,7 @@ fn do_mic(mut a: App, what: str, arg: str) -> bool needs { ui.WindowHost, std.sy
 fn view_own(a: App, mut v: ui.View<Msg>) {
     let file = a.doc.text(a.of_scene("voiceFile"))
     if file.is_empty() && rec_of(a.doc.get("scenes/${a.scene}")).field == "mediaCuts" { return }
-    if a.busy("own") { v.row("own", ui.Box { align: .Center, gap: 8.0 }) { mut v => ui.kit.spinner(mut v, "s", 12.0, a.look.accent); small(a.look, mut v, "t", if a.job("own") is .Some(j) { j.line } else { "" }) }; return }
+    if a.busy("own") { v.row("own", ui.Box { align: .Center, gap: 8.0 }) { mut v => ui.kit.spinner(mut v, "s", 12.0, a.look.accent); fact(a.look, mut v, "t", if a.job("own") is .Some(j) { j.line } else { "" }) }; return }
     if file.is_empty() {
         v.row("own", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             push_button(a.look, mut v, "me", "Record yourself", .Secondary, act("mic.open", ""))
@@ -145,7 +145,7 @@ fn view_own(a: App, mut v: ui.View<Msg>) {
         return
     }
     v.col("own", ui.Box { gap: 6.0 }) { mut v =>
-        small(a.look, mut v, "t", "Spoken by your recording ${side_short(side_leaf(file), 22)}")
+        fact(a.look, mut v, "t", "Spoken by your recording ${side_short(side_leaf(file), 22)}")
         v.row("b", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             push_button(a.look, mut v, "again", "Record again", .Secondary, act("mic.open", ""))
             push_button(a.look, mut v, "hear", "Hear it", .Ghost, act("mic.listen", ""))
@@ -168,7 +168,7 @@ fn view_mic(a: App, mut v: ui.View<Msg>) {
         let ground = v.style(ui.Style { bg: .Some(k.field), border: .Some(if m.state == "on" { k.accent } else { k.line }), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(12.0, 8.0) })
         v.row("meter", ui.Box { w: .Fill, h: .Fixed { pt: 64.0 }, align: .Center, style: ground }) { mut v =>
             if m.state == "three" && !m.levels.is_empty() { let big = v.style(ui.Style { color: .Some(k.accent), font: ui.Font.sized(34.0, ui.FACE_MEDIUM) }); v.text("count", "${(3.99 - m.seconds).to_u64()}", big) }
-            else if m.levels.is_empty() { small(a.look, mut v, "t", if live { "Waiting for the microphone. macOS may ask you to allow it." } else if m.state == "denied" { "macOS does not let Inhouse use the microphone." } else { "You get three seconds to take a breath." }) }
+            else if m.levels.is_empty() { fact(a.look, mut v, "t", if live { "Waiting for the microphone. macOS may ask you to allow it." } else if m.state == "denied" { "macOS does not let Inhouse use the microphone." } else { "You get three seconds to take a breath." }) }
             else { v.canvas("wave", ui.Size { w: 594.0, h: 46.0 }) { mut c, _t =>
                 for i in 0..m.levels.len() { let h = std.num.max<f64>(m.levels[i] * m.levels[i] * 44.0, 2.0).to_f32(); let x = i.to_f32() * 6.4 + 2.0; c.line(ui.canvas.Pt.new(x, 23.0 - h * 0.5), ui.canvas.Pt.new(x, 23.0 + h * 0.5), ui.canvas.StrokeStyle { width: 3.0, ink: k.accent }) }
             } }

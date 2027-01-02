@@ -276,7 +276,7 @@ fn sg_card(a: App, g: StageView, mut v: ui.View<Msg>) {
             head(a.look, mut v, "name", if a.pick_count() > 1 { "${a.pick_count()} picked" } else { element_name(a.key) })
             sg_state(a, mut v)
             sg_size(a, mut v, SG_CARD - 24.0)
-            if a.stage_is_text() { small(a.look, mut v, "cl", "Colour"); sg_colours(a, mut v) }
+            if a.stage_is_text() { fact(a.look, mut v, "cl", "Colour"); sg_colours(a, mut v) }
             sg_shot(a, mut v)
             v.row("r1", ui.Box { gap: 6.0 }) { mut v => sg_hide(a, mut v); sg_reset(a, mut v) }
             push_button(a.look, mut v, "ask", "Ask Claude", .Secondary, act("stage.ask", ""))
@@ -301,8 +301,8 @@ fn sg_strip(a: App, g: StageView, mut v: ui.View<Msg>) {
     }
 }
 fn sg_state(a: App, mut v: ui.View<Msg>) {
-    if a.stage_hidden() { small(a.look, mut v, "state", "Hidden in the video"); return }
-    if a.stage_seen() is .None { small(a.look, mut v, "state", "Not on screen just now") }
+    if a.stage_hidden() { fact(a.look, mut v, "state", "Hidden in the video"); return }
+    if a.stage_seen() is .None { fact(a.look, mut v, "state", "Not on screen just now") }
 }
 fn sg_slide(a: App, mut v: ui.View<Msg>, width: f32) {
     let full = a.stage_is_full()
@@ -312,7 +312,7 @@ fn sg_slide(a: App, mut v: ui.View<Msg>, width: f32) {
 fn sg_percent(a: App) -> str { "${(a.doc.num(a.stage_place("s"), 1.0) * 100.0 + 0.5).to_i64()}%" }
 fn sg_size_line(a: App, mut v: ui.View<Msg>) {
     v.row("size", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
-        small(a.look, mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
+        fact(a.look, mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
         sg_slide(a, mut v, 110.0)
         v.col("vw", ui.Box { w: .Fixed { pt: 36.0 } }) { mut v => small(a.look, mut v, "v", sg_percent(a)) }
     }
@@ -320,7 +320,7 @@ fn sg_size_line(a: App, mut v: ui.View<Msg>) {
 fn sg_size(a: App, mut v: ui.View<Msg>, width: f32) {
     v.col("size", ui.Box { w: .Fixed { pt: width }, gap: 2.0 }) { mut v =>
         v.row("h", ui.Box { align: .Center }) { mut v =>
-            small(a.look, mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
+            fact(a.look, mut v, "l", if a.stage_is_full() { "Zoom" } else { "Size" })
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             small(a.look, mut v, "v", sg_percent(a))
         }
@@ -458,8 +458,8 @@ fn sg_tools(a: App, mut v: ui.View<Msg>) {
         ui.kit.icon_button(mut v, "play", if a.playing { "Pause" } else { "Play" }, if a.playing { "pause.fill" } else { "play.fill" }, .Sm, .Secondary, a.look.theme, act("app.play", ""))
         plain(a.look, mut v, "time", sg_clock(a.t))
         small(a.look, mut v, "of", "of ${sg_clock(a.film.dur)}")
-        if a.film.resting { small(a.look, mut v, "rests", "Preview paused while the video is exported") }
-        else if a.film.small { small(a.look, mut v, "less", "Less sharp while playing, sharp again when paused") }
+        if a.film.resting { fact(a.look, mut v, "rests", "Preview paused while the video is exported") }
+        else if a.film.small { fact(a.look, mut v, "less", "Less sharp while playing, sharp again when paused") }
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
         if sg_hidden_keys(a).len() > 0 && a.hist.look == 0 { push_button(a.look, mut v, "hidden", "Show hidden (${sg_hidden_keys(a).len()})", .Ghost, act("stage.unhide", "")) }
         if a.film.has_pic && !a.playing && a.hist.look == 0 { push_button(a.look, mut v, "add", "Add object", .Ghost, act("thing.open", "")) }

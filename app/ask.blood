@@ -47,12 +47,14 @@ fn is_claude(cmd: str) -> bool {
     (ask_leaf(cmd) == "node" || ask_leaf(cmd) == "bun") && w.len() > 1 && (w[1].ends_with("/claude") || w[1].contains("claude-code"))
 }
 /// True when Claude Code waits for the person to choose something, such as whether it may run a command.
-fn asks_back(screen: str) -> bool { screen.contains("❯ 1.") || screen.contains("Do you want to proceed?") || screen.contains("Enter to confirm") }
+fn asks_back(screen: str) -> bool { screen.contains("❯ 1.") || screen.contains("Do you want to proceed?") || std.text.lower(screen).contains("enter to confirm") }
 
 /// Takes in new requests and sends the next one when Claude Code can take it. Runs on every turn of the main loop.
 fn Term.ask(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, pty.PtySys } {
     for text in [a.stage.ask.clone(), a.side.ask.clone(), a.health.ask.clone()] { if !text.is_empty() { a.asks.all.push(text.clone()); a.asks.looked = 0 } }
     a.stage.ask = ""; a.side.ask = ""; a.health.ask = ""
+    // Claude works where the person can see it.
+    if !a.asks.all.is_empty() { fold_panel(mut a, false) }
     if a.asks.all.is_empty() || a.now < a.asks.looked + 400000000 { return }
     a.asks.looked = a.now
     let who = in_front(ask_tool("/bin/ps", ["-axo", "pid=,ppid=,pgid=,tpgid=,args="], "", [], 5).text, std.sys.Process.pid())
@@ -77,7 +79,7 @@ fn Term.ask(mut t: Term, mut a: App) needs { std.sys.Clock, std.sys.Fs, std.sys.
         if !(try { std.sys.Fs.write_atomic("${t.dir}/$ASK_FILE", std.bytes.of_str(next).view_of())?; true } catch { _ => false }) { a.warn("The request could not be given to Claude. Check that the disk has room."); ask_sent(mut a); return }
     }
     // The shell hands the text over as it is: what a command gives inside quotes is not read as a command again.
-    t.type_in("\u{15}cd ${ask_quoted(t.dir)} && ${claude_line("${if talk_goes_on(t.dir) { "--continue " } else { "" }}${if open { "" } else { "\"$$(cat $ASK_FILE)\"" }}".trim())}\r")
+    t.type_in("\u{15}cd ${ask_quoted(t.dir)} && ${claude_line("${claude_theme()} ${if talk_goes_on(t.dir) { "--continue " } else { "" }}${if open { "" } else { "\"$$(cat $ASK_FILE)\"" }}".trim())}\r")
     ask_sent(mut a)
 }
 /// Starts Claude Code, or says what to do when it is not there.
@@ -95,6 +97,7 @@ test "a request goes to Claude Code and never to a shell" {
     assert in_front("20 10 20 50 -zsh\n50 20 50 50 node /opt/homebrew/bin/claude", me) == "claude"
     assert in_front("40 10 40 0 /bin/sh -c job", me) == ""
     assert asks_back("Do you want to make this edit?\n❯ 1. Yes\n  2. No")
+    assert asks_back("❯ No, exit\n  Yes, I trust this folder\n enter to confirm · esc to cancel")
     assert !asks_back("> Make the title larger")
     assert ask_quoted("/a/it's here") == "'/a/it'\\''s here'"
 }

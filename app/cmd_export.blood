@@ -15,7 +15,26 @@ pub struct ExportPlan {
     name: str = ""
     /// The formats, and the scenes that stand in for others; `all` for every one. Nothing means the video as it is.
     shapes: Vec<str> = [], withs: Vec<str> = []
+    /// The ready set it was made from, see `ready_sets`. Empty when the person chose each setting.
+    aim: str = ""
 }
+/// Settings for the place a video goes to. An empty shape is the video's own.
+pub struct ReadySet { id: str, name: str, shape: str, quality: str, about: str }
+pub fn ready_sets() -> Vec<ReadySet> { [
+    ReadySet { id: "tiktok", name: "TikTok", shape: "9:16", quality: "high", about: "Tall, full screen on a phone." }
+    ReadySet { id: "reels", name: "Reels", shape: "9:16", quality: "high", about: "Tall, for Instagram and Facebook." }
+    ReadySet { id: "shorts", name: "Shorts", shape: "9:16", quality: "high", about: "Tall, for YouTube. Up to 3 minutes." }
+    ReadySet { id: "youtube", name: "YouTube", shape: "16:9", quality: "best", about: "Wide, in the best quality." }
+    ReadySet { id: "client", name: "Client file", shape: "", quality: "best", about: "The video as it is, in the best quality. Opens everywhere." }
+] }
+pub fn ready_set(id: str) -> Option<ReadySet> { for s in ready_sets() { if s.id == id { return .Some(s.clone()) } }; .None }
+/// The settings of a ready set. What is not part of one, such as the name and the folder, stays.
+pub fn ExportPlan.aim_at(mut p: ExportPlan, s: ReadySet, own: str) {
+    p.aim = s.id.clone(); p.short = 1080u32; p.fps = 0u32; p.codec = "h264"; p.quality = s.quality.clone(); p.blur = "fast"
+    p.shapes = if !s.shape.is_empty() { [s.shape.clone()] } else if own.is_empty() { [] } else { [own.clone()] }
+}
+/// The set that fits a video of this format.
+pub fn usual_set(shape: str) -> str { match shape { "9:16" => "tiktok", "16:9" => "youtube", _ => "client" } }
 pub fn size_name(short: u32) -> str { if short == 2160u32 { "4K" } else { "${short}p" } }
 fn read_plan(args: Vec<str>) -> ExportPlan fails { Trouble } {
     let p = ExportPlan {}
@@ -29,6 +48,7 @@ fn read_plan(args: Vec<str>) -> ExportPlan fails { Trouble } {
         else if a == "--codec" { p.codec = match next { "h264" | "hevc" | "prores" => next.clone(), _ => fail Trouble { why: "Codecs are h264, hevc and prores." } } }
         else if a == "--quality" { p.quality = match next { "small" | "high" | "best" => next.clone(), _ => fail Trouble { why: "Qualities are small, high and best." } } }
         else if a == "--name" { p.name = next.clone() }
+        else if a == "--for" { if ready_set(next) is .Some(s) { p.aim_at(s, "") } else { fail Trouble { why: "An export can be for tiktok, reels, shorts, youtube or client.", code: "bad_argument" } } }
         else if a == "--formats" || a == "--format" {
             for x in next.split(",") { let t = x.trim().replace("x", ":"); if t != "all" && !SHAPES.to_vec().contains(t) { fail Trouble { why: "Formats are 9:16, 4:5, 1:1 and 16:9, or all.", code: "bad_argument" } }; p.shapes.push(t) }
         }
@@ -37,7 +57,7 @@ fn read_plan(args: Vec<str>) -> ExportPlan fails { Trouble } {
         else {
             two = false
             if a == "--4k" { p.short = 2160u32 } else if a == "--prores" { p.codec = "prores" } else if a == "--hevc" { p.codec = "hevc" } else if a == "--blur" { p.blur = "all" } else if a == "--no-blur" { p.blur = "none" }
-            else { fail Trouble { why: "Unknown option $a. Use --formats, --versions, --size, --fps, --codec, --quality, --name, --to, --blur or --no-blur." } }
+            else { fail Trouble { why: "Unknown option $a. Use --for, --formats, --versions, --size, --fps, --codec, --quality, --name, --to, --blur or --no-blur." } }
         }
         i += if two { 2 } else { 1 }
     }
@@ -220,6 +240,8 @@ pub fn export_command(res: str, dir: str, said: Vec<str>) needs { ui.WindowHost,
     if go_on && said.len() > 1 { fail Trouble { why: "--continue goes on as the export was started, so it takes nothing else.", code: "bad_argument" } }
     let args = if !go_on { said.clone() } else if old is .Some(l) { l.args.clone() } else { fail Trouble { why: "No export was stopped here.", code: "nothing_to_continue" } }
     let p = read_plan(args)?
+    // Who changes the video while this runs has changed it since.
+    let was = home_stamp("$dir/project.json")
     let d = load_doc(dir)?
     let left = unfilled(res, d)
     if !left.is_empty() { fail Trouble { why: "The template's text is not finished. ${std.text.join(left, "; ")}.", code: "template_text", scene: left[0].split(":")[0].clone(), fix: "Replace the words in [ ]." } }
@@ -288,6 +310,7 @@ pub fn export_command(res: str, dir: str, said: Vec<str>) needs { ui.WindowHost,
     keep_parts(dir, used)
     forget_others(dir, [])
     let _ = try { std.sys.Fs.remove(exports_file(dir))?; true } catch { _ => false }
+    keep_exported(dir, was)
     let first = list.items[0].clone()
     tell_part(1.0, if films.len() == 1 { "Saved ${first.file}, ${gb(first.bytes)}" } else { "Saved ${films.len()} videos in ${if away { into } else { "exports" }}" })
     if as_json() { tell_json("{\"ok\":true,\"file\":${std.json.encode(first.file)},\"bytes\":${first.bytes},\"seconds\":${fixed(first.seconds, 3)},\"videos\":${std.json.encode(list.items)}}") }

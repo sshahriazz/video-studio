@@ -362,6 +362,6 @@ fn review_pic(a: App, mut v: ui.View<Msg>, c: Changed, side: str, label: str) {
                 }
             }
         }
-        small(a.look, mut v, "l", label)
+        fact(a.look, mut v, "l", label)
     }
 }

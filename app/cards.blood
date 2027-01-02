@@ -1,0 +1,235 @@
+/// The list of videos on the start screen: what each one waits for, finding one, the order, and another name for one.
+namespace studio
+
+pub struct Desk {
+    /// What is typed in the search box, and the order: `new`, `name` or `you`.
+    find: str = "", sort: str = ""
+    /// The video that gets another name, by its folder, and the name as it is typed.
+    edit: str = "", name: str = ""
+}
+const DESK_ORDER: [str; 3] = ["new", "name", "you"]
+
+/// What a video waits for, in a few words. The first word says who is next: `you`, `done`, or nobody in particular.
+fn card_state(res: str, dir: str, c: Card) -> (str, str) needs { std.sys.Fs, std.sys.Env } {
+    if !c.problem.is_empty() { return ("", "") }
+    let d = Doc {}
+    if !d.take(home_read("$dir/project.json"), 1) { return ("", "") }
+    if is_plan(dir) { return ("you", "Plan waits for you") }
+    if d.scenes().is_empty() { return ("", "No scenes yet") }
+    if !unfilled(res, d).is_empty() { return ("you", "Words to fill in") }
+    let n: u64 = 0
+    for s in d.scenes() { let x = voice_state(dir, d, s); if x == "missing" || x == "stale" { n += 1 } }
+    if n > 0 { return ("you", if n == 1 { "1 line to record" } else { "$n lines to record" }) }
+    match exported_of(dir, c.changed) { "now" => ("done", "Exported"), "old" => ("you", "Changed since the export"), _ => ("", "Not exported yet") }
+}
+/// The version of project.json that was exported last, by its time on disk.
+fn exported_file(dir: str) -> str { "$dir/.studio/exported" }
+fn keep_exported(dir: str, stamp: i64) needs { std.sys.Fs } { let _ = try { std.sys.Fs.write_atomic(exported_file(dir), std.bytes.of_str("$stamp"))?; true } catch { _ => false } }
+/// `now` when the last export shows the video as it is, `old` when the video changed after it, or nothing.
+fn exported_of(dir: str, changed: i64) -> str needs { std.sys.Fs } {
+    let was = home_read(exported_file(dir)).trim()
+    if !was.is_empty() { return if was == "$changed" { "now" } else { "old" } }
+    // Exported before the app kept this.
+    let last: i64 = 0
+    for e in try { std.sys.Fs.list("$dir/exports")? } catch { _ => [] } { if !e.name.starts_with(".") && (e.name.ends_with(".mp4") || e.name.ends_with(".mov")) { last = std.num.max<i64>(last, home_stamp("$dir/exports/${e.name}")) } }
+    if last == 0 { "" } else if last >= changed { "now" } else { "old" }
+}
+/// The videos as the list shows them: those that fit the search, in the chosen order.
+fn cards_shown(all: Vec<Card>, find: str, sort: str) -> Vec<Card> {
+    let want = std.text.lower(find.trim())
+    let out: Vec<Card> = []
+    for c in all { if want.is_empty() || std.text.lower("${c.name} ${side_leaf(c.dir)} ${c.title}").contains(want) { out.push(c.clone()) } }
+    // A stable order: those that are equal stay newest first.
+    match sort {
+        "name" => out.sort_by_key { c: Card => std.text.lower(c.name) }
+        "you" => out.sort_by_key { c: Card => if c.waits == "you" || !c.problem.is_empty() { 0u64 } else if c.waits == "done" { 2u64 } else { 1u64 } }
+        _ => {}
+    }
+    out
+}
+fn desk_file() -> str needs { std.sys.Env } { "${engines_dir()}/videos-order" }
+pub fn start_desk(mut a: App) needs { std.sys.Fs, std.sys.Env } { a.desk.sort = home_read(desk_file()).trim().clone() }
+/// The name box, for the main loop to give the keyboard to.
+pub fn desk_focus() -> ui.Id { ui.key("root").child("rename").child("center").child("middle").child("panel").child("name").child("f") }
+/// Carries out `desk.*`: `find|WORDS`, `sort|new, name or you`, `rename|FOLDER`, `title|NAME`, `save` and `cancel`.
+pub fn do_desk(mut a: App, what: str, arg: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if !a.dir.is_empty() { return true }
+    match what {
+        "find" => a.desk.find = arg.clone()
+        "sort" => {
+            a.desk.sort = arg.clone()
+            let _ = try { std.sys.Fs.make_dir_all(engines_dir())?; std.sys.Fs.write_atomic(desk_file(), std.bytes.of_str(arg))?; true } catch { _ => false }
+        }
+        "rename" => { let c = home_card(a.root, arg); if arg.is_empty() || !c.problem.is_empty() { return true }; a.desk.edit = arg.clone(); a.desk.name = c.name.clone(); a.stage.focus = true }
+        "title" => a.desk.name = arg.clone()
+        "cancel" => a.desk.edit = ""
+        "save" => {
+            if a.desk.edit.is_empty() || a.desk.name.trim().is_empty() { return true }
+            let dir = place_of(a.root, a.desk.edit)
+            let file = "$dir/project.json"
+            let same = exported_of(dir, home_stamp(file)) == "now"
+            let ok = try { let d = load_doc(dir)?; d.set("name", json_text(a.desk.name.trim()), 1); save_doc(dir, d)?; true } catch { _ => false }
+            if !ok { a.warn("The new name could not be saved. Check that the disk has room."); return true }
+            // Another name does not make the finished video an old one.
+            if same { keep_exported(dir, home_stamp(file)) }
+            a.say("Renamed to ${a.desk.name.trim()}. Its folder keeps the name ${side_leaf(dir)}.")
+            a.desk.edit = ""
+            a.home.listed = false
+        }
+        _ => return false
+    }
+    true
+}
+/// Under the heading: where new videos go, and the order.
+fn view_desk(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    v.row("place", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+        fact(k, mut v, "at", "New videos go in")
+        let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(k.chrome), color: .Some(k.ink), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), radius: 5.0, pad: ui.Insets.xy(5.0, 0.0) })
+        v.button_box("folder", side_short(side_leaf(a.root), 30), .Hug, .Fixed { pt: 24.0 }, st, act("home.reveal", a.root))
+        v.describe(0u8, "Show ${a.root} in Finder")
+        hint(a, mut v, "${place_said(a.root, a.home.me, 200)}. Press to show it in Finder.")
+        push_button(k, mut v, "where", "Change folder", .Ghost, act("place.videos", ""))
+        if !a.places.videos.is_empty() { push_button(k, mut v, "usual", "Use the usual folder", .Ghost, act("place.usual", "")) }
+        v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+        if a.home.cards.len() > 1 {
+            let at: u64 = 0
+            for i in 0..3 { if DESK_ORDER[i] == a.desk.sort { at = i } }
+            ui.kit.segments(mut v, "sort", ["Newest", "By name", "Waits for you"], at, 282.0, k.theme, |i: u64| -> Msg { act("desk.sort", DESK_ORDER[i]) })
+        }
+    }
+}
+fn view_find(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(if a.desk.find.is_empty() { k.soft } else { k.ink }), pad: ui.Insets.xy(9.0, 0.0) })
+    v.field("find", "Search your videos", a.desk.find, ui.FieldSpec { w: .Fixed { pt: 190.0 }, h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("desk.find", s) })
+    v.spacer("find-gap", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+}
+/// One line on a card: a dot in the colour of who is next, and what it is.
+fn view_waits(k: Look, mut v: ui.View<Msg>, c: Card) {
+    v.row("waits", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+        let dot = v.style(ui.Style { bg: .Some(match c.waits { "you" => k.accent, "done" => k.good, _ => k.soft }), radius: 3.5 })
+        v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot })
+        let ink = v.style(ui.Style { color: .Some(k.ink), font: ui.Font.sized(12.0, if c.waits == "you" { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }) })
+        v.text("t", c.state, ink)
+    }
+}
+/// Another name for a video, over the start screen.
+fn view_rename(a: App, mut v: ui.View<Msg>) {
+    let k = a.look.clone()
+    ui.kit.dialog(mut v, "rename", !a.desk.edit.is_empty(), "Rename the video", k.theme, act("desk.cancel", "")) { mut v =>
+        v.col("name", ui.Box { gap: 4.0 }) { mut v =>
+            fact(k, mut v, "l", "Name")
+            let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(k.ink), pad: ui.Insets.xy(9.0, 0.0) })
+            v.field("f", "Name of the video", a.desk.name, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { act("desk.title", s) })
+            v.key(.Enter, ui.Mods {}, act("desk.save", ""))
+        }
+        v.row("do", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+            ui.kit.button(mut v, "cancel", "Cancel", ui.kit.ButtonStyle { kind: .Secondary }, k.theme, act("desk.cancel", ""))
+            ui.kit.button(mut v, "save", "Rename", ui.kit.ButtonStyle { kind: .Primary, disabled: a.desk.name.trim().is_empty() }, k.theme, act("desk.save", ""))
+        }
+    }
+}
+
+// ---------- a new video
+
+/// A name made from what the video is about: its first words.
+fn name_from(about: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for w in about.trim().split_whitespace() { if n == 5 || place_long(out) + place_long(w) > 36 { break }; if n > 0 { out.push(" ") }; out.push(w); n += 1 }
+    while out.ends_with(",") || out.ends_with(".") || out.ends_with(":") || out.ends_with(";") { out = out[0..out.len() - 1].clone() }
+    out
+}
+/// One of the three ways to begin, as a small picture with its name.
+fn new_tile(k: Look, mut v: ui.View<Msg>, key: str, title: str, about: str, on: bool, msg: Msg, pic: |mut ui.View<Msg>| -> ()) {
+    let edge = v.style(ui.Style { bg: .Some(if on { k.tint } else { k.field }), border: .Some(if on { k.accent } else { k.line }), hover_border: .Some(if on { k.accent } else { k.soft }), border_w: if on { 2.0 } else { 1.0 }, radius: 8.0, clip_children: true })
+    v.stack(key, ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 104.0 }, style: edge }) { mut v =>
+        v.col("in", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 7.0 }) { mut v =>
+            v.decorative()
+            v.row("pic", ui.Box { w: .Hug, h: .Fixed { pt: 60.0 }, align: .Center, gap: 4.0 }) { mut v => pic(mut v) }
+            head(k, mut v, "t", title)
+        }
+        let clear = v.style(ui.Style { color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), hover_bg: .Some(k.ink.with_alpha(0.04)), pressed_bg: .Some(k.ink.with_alpha(0.09)) })
+        v.button_box("pick", "$title. $about", .Fill, .Fill, clear, msg.clone())
+        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+    }
+}
+/// A small sheet in a video's colours.
+fn new_paper(mut v: ui.View<Msg>, key: str, w: f32, h: f32, back: ui.Color, accent: ui.Color, ink: ui.Color) {
+    let st = v.style(ui.Style { bg: .Some(back), radius: 3.0, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.18 })
+    v.col(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, justify: .Center, gap: 4.0, pad: ui.Insets.all(5.0), style: st }) { mut v =>
+        let (bar, line) = (v.style(ui.Style { bg: .Some(accent), radius: 1.0 }), v.style(ui.Style { bg: .Some(ink), radius: 1.0 }))
+        v.rect("bar", ui.Box { w: .Fixed { pt: w * 0.3 }, h: .Fixed { pt: 2.0 }, style: bar })
+        v.rect("one", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: line })
+        v.rect("two", ui.Box { w: .Fixed { pt: w * 0.45 }, h: .Fixed { pt: 4.0 }, style: line })
+    }
+}
+/// Blank, a template, or a copy of a video.
+fn view_begin(a: App, mut v: ui.View<Msg>, from: str) {
+    let k = a.look.clone()
+    v.row("from", ui.Box { gap: 9.0 }) { mut v =>
+        new_tile(k, mut v, "blank", "Blank", "Start with no scenes. Claude or you make them.", from.is_empty(), act("home.from", "")) { mut v =>
+            let st = v.style(ui.Style { bg: .Some(k.panel), border: .Some(k.line), border_w: 1.0, radius: 3.0, color: .Some(k.soft) })
+            v.col("p", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 60.0 }, align: .Center, justify: .Center, style: st }) { mut v => v.icon("plus", "plus", ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { pt_size: 12.0, weight: 2u8 }) }
+        }
+        new_tile(k, mut v, "template", "Template", "Shows the templates, with what each one is for.", from.starts_with("template:"), act("temp.page", "")) { mut v =>
+            let (n, seen): (u64, Vec<str>) = (0, [])
+            for t in a.temps.all {
+                if n == 3 || t.format != "9:16" || side_has(seen, t.back) { continue }
+                seen.push(t.back.clone())
+                new_paper(mut v, "p$n", if n == 1 { 32.0 } else { 27.0 }, if n == 1 { 58.0 } else { 48.0 }, home_colour(t.back), home_colour(t.accent), home_colour(t.ink))
+                n += 1
+            }
+        }
+        if !a.home.cards.is_empty() {
+            let c = a.home.cards[0].clone()
+            new_tile(k, mut v, "copy", "Copy of a video", "Takes the scenes, files and voice of one you have.", from.starts_with("copy:"), act("home.from", "copy")) { mut v =>
+                let (fw, fh) = format_size(c.format)
+                let shape = if fw == 0u32 { 0.5625 } else { fw.to_f32() / fh.to_f32() }
+                let h = std.num.min<f32>(56.0, 50.0 / shape)
+                for i in 0..2 {
+                    let image = ui.ImageId.none()
+                    for p in a.home.pics { if p.dir == c.dir { image = p.image } }
+                    if image.is_none() { new_paper(mut v, "p$i", h * shape, h, home_colour(c.back), home_colour(c.accent), home_colour(c.ink)) }
+                    else { let st = v.style(ui.Style { radius: 3.0, shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.18 }); v.image_styled("p$i", ui.Size { w: h * shape, h }, image, st) }
+                }
+            }
+        }
+    }
+}
+/// One sentence about the video. It becomes the brief, which Claude reads first.
+fn view_about(a: App, mut v: ui.View<Msg>, go: Msg) {
+    let k = a.look.clone()
+    let now = a.doc.text("new/about")
+    v.col("about", ui.Box { gap: 4.0 }) { mut v =>
+        fact(k, mut v, "l", "What is it about?")
+        let st = v.style(ui.Style { bg: .Some(k.field), border: .Some(k.line), border_w: 1.0, radius: 6.0, color: .Some(if now.is_empty() { k.soft } else { k.ink }), pad: ui.Insets.xy(9.0, 0.0) })
+        v.field("f", "Such as: our new bakery opens on Friday", now, ui.FieldSpec { h: .Fixed { pt: 30.0 }, font: .Some(ui.Font.sized(13.0, ui.FACE_REGULAR)), style: st }, |move s: str| -> Msg { Msg.Text { path: "new/about", v: move s } })
+        v.key(.Enter, ui.Mods {}, go.clone())
+    }
+}
+/// Puts what the video is about in the brief of a project that was just made.
+fn about_in(dir: str, about: str) needs { std.sys.Fs } {
+    if about.trim().is_empty() { return }
+    let p = try { std.json.Value.parse(home_read("$dir/project.json"))? } catch { _ => return }
+    // What a template asked for stays under it. A copy is about something else now.
+    let old = if home_word(p, "template").is_empty() { "" } else { home_word(p, "brief").trim().clone() }
+    let _ = home_write("$dir/project.json", home_put(p, "brief", json_text(if old.is_empty() { about.trim().clone() } else { "${about.trim()}\n\n$old" })))
+}
+
+fn card_names(all: Vec<Card>) -> str { let out = ""; for c in all { out.push(c.dir); out.push(" ") }; out }
+test "cards: the list finds and orders videos" {
+    let all: Vec<Card> = [Card { dir: "b", name: "Tea shop" }, Card { dir: "a", name: "apples", waits: "done" }, Card { dir: "summer", name: "Sale", waits: "you" }]
+    assert card_names(cards_shown(all, "", "")) == "b a summer "
+    assert card_names(cards_shown(all, "", "name")) == "a summer b "
+    assert card_names(cards_shown(all, "", "you")) == "summer b a "
+    assert card_names(cards_shown(all, "SUMMER", "name")) == "summer "
+    assert cards_shown(all, "nothing like it", "").is_empty()
+}
+test "cards: a name from what the video is about" {
+    assert name_from("Our new bakery opens on Friday, come by") == "Our new bakery opens on"
+    assert name_from("  Tea. ") == "Tea"
+    assert name_from("") == ""
+}

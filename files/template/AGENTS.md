@@ -144,7 +144,7 @@ Text shrinks to fit, but short headlines look better: aim for 2 to 6 words.
 | `./studio template` | `list` and `show ID`; `use ID "Fact=words" ...` fills this video, with `--replace` when it has scenes; `new ID NAME "Fact=words" ...` makes another video from it; `save NAME --ask "words on screen=Fact"` keeps this video as a template, only when asked |
 | `./studio clip NAME`, `clip-check NAME f0,f30` | 3D shots |
 | `./studio brand` | the brands the person keeps for all videos. `brand use NAME` puts one on this video: colours, fonts, logo and caption style. `brand save NAME` keeps this one; only when asked |
-| `./studio export` | the finished video. `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores`, `--blur` or `--no-blur`. It is saved where the person chose; `--to FOLDER` is for another place, when they ask for it |
+| `./studio export` | the finished video. `--for tiktok`, `reels`, `shorts`, `youtube` or `client` sets everything for that place. Or `--size 720`, `1080`, `1440` or `4k`, `--codec h264`, `hevc` or `prores`, `--blur` or `--no-blur`. It is saved where the person chose; `--to FOLDER` is for another place, when they ask for it |
 | `./studio export --formats all --versions all` | a video for each format and each version, named such as `Summer sale 16x9 Hook price.mp4`. Or name them: `--formats 9:16,1:1 --versions hook,hook-price` |
 | `./studio export --continue` | goes on with an export that was stopped, without making finished parts again |
 | `./studio update` | gets the newest version of the app, only when the person asks. They press **Restart to update** in the app. `update look` only says whether there is one |

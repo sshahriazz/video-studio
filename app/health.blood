@@ -18,11 +18,11 @@ fn health_ended(mut a: App, j: Job) needs { ui.WindowHost, std.sys.Fs, std.sys.E
         start_check(mut a)
         return
     }
-    if j.data.is_empty() { if a.health.opened { a.warn("The system check did not finish. Press Check again.") }; return }
-    let c = try { std.json.decode<Check>(j.data)? } catch { _ => { a.warn("The system check gave an odd answer. Press Check again."); return } }
+    if j.data.is_empty() { if a.health.opened { a.warn("The system check did not finish.") }; return }
+    let c = try { std.json.decode<Check>(j.data)? } catch { _ => { a.warn("The system check gave an odd answer."); return } }
     let broken = ""
     for x in c.needs_of { if x.state == "broken" || (x.state == "missing" && x.id != "tools" && x.id != "bloodshot") { broken = x.name.clone() } }
-    if !broken.is_empty() && !a.health.told && !a.bad && !a.health.opened { a.health.told = true; a.warn("$broken needs attention. Press System to see what to do.") }
+    if !broken.is_empty() && !a.health.told && !a.bad && !a.health.opened { a.health.told = true; a.warn("$broken needs attention.") }
     a.health.seen = .Some(c)
 }
 
@@ -32,25 +32,56 @@ pub fn view_health(a: App, mut v: ui.View<Msg>) {
     view_mic(a, mut v)
     if !a.health.opened { return }
     over(a.look, mut v, "health", 660.0, "System", false, act("health.close", "")) { mut v =>
-        wrapped(a.look, mut v, "intro", "What Inhouse needs on this Mac, what each part is for and how much space it takes.", 618.0, false)
-        let h = std.num.max<f32>(std.num.min<f32>(a.h - 386.0, 780.0), 200.0)
+        let room = std.num.max<f32>(std.num.min<f32>(a.h - 334.0, 780.0), 200.0)
+        let h = room
         if a.health.seen is .Some(c) {
-            v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0 }) { mut v =>
-                for i in 0..c.needs_of.len() {
-                    if i > 0 { ui.kit.divider_h(mut v, "d$i", a.look.theme) }
-                    need_row(a, mut v, c.needs_of[i])
+            let waits: Vec<Need> = []
+            let rest: Vec<Need> = []
+            for x in c.needs_of { if need_waits(x) { waits.push(x.clone()) } else { rest.push(x.clone()) } }
+            let all: f32 = 8.0
+            for x in c.needs_of { all += need_tall(mut v, x) }
+            if !waits.is_empty() { all += 30.0 }
+            if !rest.is_empty() { all += 30.0 }
+            let more = all > room
+            if !more { h = all }
+            else {
+                // The last line on show is cut in its middle, so it is plain that the list goes on.
+                let (at, cut): (f32, f32) = (if waits.is_empty() { 30.0 } else { 30.0 }, room)
+                for i in 0..waits.len() + rest.len() {
+                    if i == waits.len() && i > 0 { at += 30.0 }
+                    let tall = need_tall(mut v, if i < waits.len() { waits[i] } else { rest[i - waits.len()] })
+                    if at < room && at + tall >= room { cut = if room - at < 28.0 { at - 24.0 } else if at + tall - room < 34.0 { at + tall - 36.0 } else { room } }
+                    at += tall
+                }
+                h = cut
+            }
+            v.row("intro", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                plain(a.look, mut v, "t", if waits.is_empty() { "Everything Inhouse needs is ready." } else if waits.len() == 1 { "1 part needs you." } else { "${waits.len()} parts need you." })
+                v.spacer("s", .Fill, .Fixed { pt: 1.0 })
+                if more { fact(a.look, mut v, "more", "${c.needs_of.len()} parts, scroll for the rest") }
+            }
+            let edge = v.style(ui.Style { bg: .Some(a.look.field), border: .Some(a.look.line), border_w: 1.0, radius: 8.0, clip_children: true })
+            v.scroll("list", ui.Box { w: .Fill, h: .Fixed { pt: h }, gap: 0.0, pad: ui.Insets.xy(12.0, 4.0), style: edge }) { mut v =>
+                for g in 0..2 {
+                    let part = if g == 0 { waits.clone() } else { rest.clone() }
+                    if part.is_empty() { continue }
+                    v.row("g$g", ui.Box { h: .Fixed { pt: 30.0 }, align: .End }) { mut v => small(a.look, mut v, "t", if g == 0 { "Needs you" } else { "Ready, and extras for when you want them" }) }
+                    for i in 0..part.len() {
+                        if i > 0 { ui.kit.divider_h(mut v, "d$g-$i", a.look.theme) }
+                        need_row(a, mut v, part[i])
+                    }
                 }
             }
         } else {
             v.row("wait", ui.Box { h: .Fixed { pt: h }, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
                 ui.kit.spinner(mut v, "s", 16.0, a.look.soft)
-                small(a.look, mut v, "t", "Looking at this Mac")
+                fact(a.look, mut v, "t", "Looking at this Mac")
             }
         }
         view_version(a, mut v)
         choice_of(a.look, mut v, "look", "Appearance", ["Same as this Mac", "Light", "Dark"], ["auto", "light", "dark"], a.look_pick, "", "health.look", "", 440.0)
         v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            if a.health.seen is .Some(c) { small(a.look, mut v, "sum", "Installed parts ${gb(c.used)}. Your videos ${gb(c.videos)}. ${gb(c.free)} free.") }
+            if a.health.seen is .Some(c) { fact(a.look, mut v, "sum", "Installed parts ${gb(c.used)}. Your videos ${gb(c.videos)}. ${gb(c.free)} free.") }
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             push_button(a.look, mut v, "folder", "Show folder", .Ghost, act("health.folder", ""))
             ui.kit.button(mut v, "again", if a.busy("probe") { "Checking" } else { "Check again" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: a.busy("probe") }, a.look.theme, act("health.check", ""))
@@ -58,21 +89,31 @@ pub fn view_health(a: App, mut v: ui.View<Msg>) {
         }
     }
 }
+const NEED_W: f32 = 430.0
+/// True when the person has to do something before all of the app works.
+fn need_waits(x: Need) -> bool { x.state != "ready" && x.state != "optional" }
+/// About how tall the line of a part is, for knowing where the list is cut.
+fn need_tall(mut v: ui.View<Msg>, x: Need) -> f32 {
+    let font = ui.Font.sized(12.0, ui.FACE_REGULAR)
+    let lines: f32 = 0.0
+    for t in [x.why.clone(), x.note.clone()] { if !t.is_empty() { lines += std.f32.ceil(v.measure_text(t, font) / (NEED_W - 14.0)) * 14.5 + 4.0 } }
+    22.0 + 18.0 + lines
+}
 fn need_row(a: App, mut v: ui.View<Msg>, x: Need) {
     let kind = "install:${x.id}"
     let busy = a.busy(kind)
     v.row(x.id, ui.Box { align: .Start, gap: 14.0, pad: ui.Insets.xy(2.0, 11.0) }) { mut v =>
-        v.col("words", ui.Box { w: .Fixed { pt: 438.0 }, gap: 4.0 }) { mut v =>
+        v.col("words", ui.Box { w: .Fixed { pt: NEED_W }, gap: 4.0 }) { mut v =>
             v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                 head(a.look, mut v, "name", x.name)
                 let (word, tone): (str, ui.kit.BadgeTone) = if busy { ("Installing", .Link) } else { match x.state { "ready" => ("Ready", .Ok), "optional" => ("Not installed", .Neutral), "missing" => ("Missing", .Warn), "old" => ("Update ready", .Link), _ => ("Needs attention", .Danger) } }
                 ui.kit.badge(mut v, "b", word, tone, a.look.theme)
             }
-            wrapped(a.look, mut v, "why", x.why, 438.0, false)
+            wrapped(a.look, mut v, "why", x.why, NEED_W, false)
             if busy {
-                if a.job(kind) is .Some(j) { wrapped(a.look, mut v, "note", j.line, 438.0, true); if j.part >= 0.0 { ui.kit.progress_bar(mut v, "bar", j.part.to_f32(), 300.0, a.look.theme) } }
-            } else if a.health.sure == x.id { wrapped(a.look, mut v, "note", if x.id == "history" { "This frees ${gb(x.size)}. Versions with a name, exported ones and the newest of each video stay." } else { "This frees ${gb(x.size)}. You can download it again later." }, 438.0, true) }
-            else if !x.note.is_empty() { wrapped(a.look, mut v, "note", x.note, 438.0, x.state != "ready") }
+                if a.job(kind) is .Some(j) { wrapped(a.look, mut v, "note", j.line, NEED_W, true); if j.part >= 0.0 { ui.kit.progress_bar(mut v, "bar", j.part.to_f32(), 300.0, a.look.theme) } }
+            } else if a.health.sure == x.id { wrapped(a.look, mut v, "note", if x.id == "history" { "This frees ${gb(x.size)}. Versions with a name, exported ones and the newest of each video stay." } else { "This frees ${gb(x.size)}. You can download it again later." }, NEED_W, true) }
+            else if !x.note.is_empty() { wrapped(a.look, mut v, "note", x.note, NEED_W, x.state != "ready") }
         }
         v.col("side", ui.Box { w: .Fill, gap: 6.0, align: .End }) { mut v =>
             if x.size > 0 { small(a.look, mut v, "size", gb(x.size)) } else if x.expect > 0 { small(a.look, mut v, "size", "needs ${gb(x.expect)}") }

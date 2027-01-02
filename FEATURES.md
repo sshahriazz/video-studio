@@ -42,13 +42,25 @@ Changes since v0.10.0:
 
 | Where | What |
 |---|---|
-| Top | **Videos** goes back to your videos. Then the video's name, **Undo**, **Redo**, **History**, **Shortcuts**, **System** and **Export** |
+| Top | **Videos** goes back to your videos. Then the video's name and whether it is **Saved**, the format, two arrows for undo and redo, the keyboard, **History**, **Claude**, **System** and **Export** |
 | Left | Five tabs: **Brief**, **Scene**, **Element**, **Brand**, **Sound** |
 | Middle | The picture, with the timeline under it |
-| Right | The terminal, where Claude Code works |
+| Right | Claude, in a terminal. It folds away and goes on working |
 | Bottom | What just happened, and what is being worked on |
 
 Your changes are saved by themselves, shortly after you make them. **Undo** and **Redo** cover changes by you and by Claude Code, also after you closed the video. Claude Code can do everything that you can do by hand, because both change the same file. Sliders have a **Reset** that appears once a value was changed.
+
+- **The arrows say what they do.** Hold the pointer still over one to read what would be undone or redone, such as “Undo: Headline”. An arrow is grey when there is **Nothing to undo** or **Nothing to redo**. The other pictures without words, such as **Keyboard shortcuts**, say their name in the same way.
+- **The next step is always on the screen.** In **Brief** and **Sound** a box says what comes next, with the button that does it.
+- **A problem comes with its way out.** A message that names one has a button beside it that puts it right or goes to the spot, such as **See why**, **Show it**, **Record voice** or **Try again**.
+- **The keyboard is enough.** Tab goes from one control to the next, and Space or Return presses it. VoiceOver reads the name of each, and whether a section is open or a choice is the one in use.
+- **Light and dark.** The whole window follows the look you choose in [System](#16-system), the terminal too.
+
+### Find a setting
+
+**Scene**, **Element**, **Brand** and **Sound** have a box, **Find a setting**. Type a word, such as blur, font or speed, and press the one you mean. The app goes to its tab and shows that setting alone. Other words for the same thing work too, such as “rotate” for **Turn**. **Show everything** brings the rest back, and the cross, **Clear the search**, empties the box.
+
+The settings are in sections. Press the name of one to open or close it. The app remembers which ones you opened. A section with nothing in it starts closed and says so beside its name.
 
 ### The history
 
@@ -73,7 +85,11 @@ In the terminal: `./studio history`, `./studio keep "NAME"` and `./studio back 1
 
 ## 2. Your videos
 
-The start screen has two pages: **Your videos**, the last changed first, and [**Templates**](#3-templates).
+The start screen has two pages: **Your videos** and [**Templates**](#3-templates).
+
+- **Every card says how far the video is:** “No scenes yet”, “Plan waits for you”, “Words to fill in”, how many lines there are to record, “Not exported yet”, “Changed since the export” or “Exported”.
+- **Search your videos** looks through their names and folders. **Newest**, **By name** or **Waits for you** puts them in order, and the app remembers which.
+- A click on the picture opens the video. **Rename** changes its name. The folder keeps the name it has, so nothing that points to it breaks.
 
 **Where your videos are:** new videos go in `~/Movies/Inhouse` until you choose another place. Before 0.8.2 the app was called Video Studio. If you have a `~/Movies/Video Studio` folder, the app goes on using it.
 
@@ -83,12 +99,15 @@ The start screen has two pages: **Your videos**, the last changed first, and [**
 - A video on a disk that is not connected is left out of the list until the disk is back. When the folder for new videos is not there, the app says so and uses the usual one meanwhile.
 - macOS may ask whether Inhouse may use your Desktop, Documents, Downloads or another disk. Press Allow. You can change that later in System Settings, Privacy & Security, Files and Folders.
 
-- **New video**: give it a **Name**, pick a **Format**, and choose what to start from. **Create** makes it, **Cancel** closes the window.
-  - Formats: 9:16 for Reels, TikTok and Shorts, 4:5 for Instagram and Facebook feed, 1:1 for square posts, 16:9 for YouTube and websites.
+- **New video** asks what to start from:
+  - **Blank** starts with no scenes. Say in **What is it about?** who it is for and what they should do. That becomes the brief, and the name of the video if you give none.
+  - **Template** opens the page with [templates](#3-templates), and takes along what you wrote.
+  - **Copy of a video** takes the scenes, files and voice of one you have. Pick it in the list. Finished videos stay with the original.
+  - **Format**: 9:16 for Reels, TikTok and Shorts, 4:5 for Instagram and Facebook feed, 1:1 for square posts, 16:9 for YouTube and websites.
   - **Brand**, when you have saved one: the colours, fonts, logo and caption style to start with.
-  - **Start from**: **Blank** (“Start with no scenes”), or a copy of one of your videos. **Choose a template** opens the page with templates.
   - **Keep it in** shows where the video goes. **Choose folder** picks another place for this video alone.
-- **Open** opens a video. **Copy** and then **Make a copy** makes a new one with the same scenes, files and voice. Finished videos stay with the original.
+  - **Create** makes it, **Cancel** closes the window.
+- **Copy** on a card, and then **Make a copy**, makes a new video from that one.
 - **Show in Finder** shows the video's folder.
 - **Restore** appears when a video cannot be opened because its `project.json` is damaged. It brings back the last version that worked and keeps the damaged file as `project-damaged.json`.
 
@@ -150,6 +169,23 @@ Claude Code can do the same: ask it, for example, to "make this video again as a
 
 Claude Code runs in the terminal on the right, in your video's folder, with your own account. You can type to it at any time.
 
+**The Claude panel.** Its top line says what Claude is doing: “Works” and its task, “Asks you something” when it waits for an answer, or “Ready”. Press the arrow there or Command J to fold it away and give the picture the room. Claude goes on working. **Claude** at the top of the window brings it back, and says **Claude works** or **Claude asks you** meanwhile.
+
+**What comes next.** The box under the brief looks at the video and offers the next step:
+
+| It says | When | Button |
+|---|---|---|
+| Say what the video is about, or Claude can start | There are no scenes | **Write it with Claude**, or **Add scene** to do it by hand |
+| Claude is working | Claude does something | **Watch it** |
+| Claude asks you something | Claude waits for an answer | **Answer** |
+| The plan waits for you | The scenes are written and nothing is made yet | **Build it** |
+| 1 line to record | Lines are new or changed | **Go to Sound** the first time, then **Record voice** |
+| The voice is being recorded | It is | **Show it** |
+| No music yet | The voice is done | **Go to Sound**, or **Export** |
+| Ready to export | Voice and music are there | **Export**, or **Review the video** |
+| This video is exported | Nothing changed since | **Review the video**, or **Export again** |
+| Changed since the export | You changed something | **Export** |
+
 - **Write the first draft:** in **Brief**, describe the video in a few plain sentences: who it is for, what they should do, what it must say. Add your pictures, videos, logo and sound with **Add files**. Then press **Write it with Claude**.
 - **See the plan first:** with **Show me the plan first** on, Claude writes the scenes and stops. You see what each scene shows and says before anything is recorded or drawn, and say yes or what should be different.
 - **Get a second opinion:** **Review the video** asks a second Claude that has not seen the work. It looks at every scene in movement and gives points for the opening, how well it reads, the pace, the variety, the look and how clear it is. It cannot hear, so judge the voice and the music yourself.
@@ -158,7 +194,7 @@ Claude Code runs in the terminal on the right, in your video's folder, with your
 - **Change one thing:** click it in the picture and press **Ask Claude**. Say what should change and press **Send to Claude**. Claude gets the exact scene, moment and element, and is told to leave the rest alone.
 - **Change one scene:** with nothing picked, press **Ask Claude** under the picture.
 - **Fix a problem:** when the picture, a 3D shot or a job fails, press **Ask Claude to fix it**.
-- **Files in this video** lists what you added. Click a file to show it in Finder.
+- **Your files:** **Brief** shows a few of them and says how many there are. **Show files** opens a page with all of them, by **Pictures**, **Videos** and **Sounds**. Press a file to show it in Finder.
 
 Files the app can take in: most pictures (also HEIC, WebP, AVIF and SVG), videos (MP4, MOV, M4V, WebM, MKV, AVI), sound (MP3, WAV, M4A, AAC, OGG, OPUS, FLAC, AIFF, CAF) and fonts (TTF, OTF). Videos the engine cannot step through frame by frame are converted once, and HDR becomes normal colour. Very large pictures are made smaller, still sharp enough for 4K. An SVG is kept as a drawing too, so it stays [sharp at any size](#9-objects-and-looks).
 
@@ -267,7 +303,7 @@ Pick a scene in the timeline and open the **Scene** tab.
 - **Words on screen:** the texts of this layout. Many layouts also have points: **Add a point**, change their order, or take one out. A point with more than one part is written with `|` between them, such as `March | 60` in a chart. The name above the field says what the parts are.
 - **Colours of this scene:** **On the background colour**, **On the accent colour** or **On the text colour**. The words change with it, so they stay readable.
 - **Picture before** is the first picture of a before and after.
-- **Picture or video:** pick one of your files, **Add files**, or **Take out** the one that is there. **Edit in 3D** appears when the clip is a 3D shot.
+- **Picture or video:** **Choose a file** opens the page with your files, and a click on one puts it in the scene. **Another file** takes its place, and **Take out** removes it. Add new ones with **Add files**. **Edit in 3D** appears when the clip is a 3D shot.
 - **Video**, for scenes with a video:
   - **Start at** skips the beginning of the file.
   - **Speed** goes from 0.25 to 4 times.
@@ -491,7 +527,7 @@ Hind Siliguri has Bangla and Hindi letters. Loud ones such as Monoton, Bangers a
 
 ## 11. Sound and voice
 
-Everything is mixed on your Mac. The **Sound** tab shows the finished sound and how loud it is.
+Everything is mixed on your Mac. The **Sound** tab starts with the next step: **Go to the brief** when there are **No scenes yet**, **Write the words** when **No scene says anything yet**, and **Record voice** when there are lines to record. Then it shows the finished sound and how loud it is.
 
 - **Tracks:** **Voice**, **Music**, **Video sound** and **Effects**. Each has a volume, a button to mute it (**M**) and one to hear only that track (**S**).
 - **Music:**
@@ -533,7 +569,8 @@ The same composer makes effects. In **Effects**, go to the moment where you want
 
 - **How it speaks:** **Fast** is clear and even and takes a second or two. **Expressive** performs each line with feeling, in every language of the list. It is a separate 3.2 GB download, takes about ten seconds a line on an M3 Pro, and longer the first time a voice is used.
 - **Tone** is there with **Expressive**: **Calm**, **Natural**, **Lively** or **Dramatic**.
-- **Voice:** open the list and press **Hear this voice** beside a name to listen first. That works before anything is installed.
+- **Voice:** open the list and press **Hear this voice** beside a name to listen first. That works before anything is installed. The voices that can read your words come first, the others under “Cannot read this video's words”.
+- **When the voice cannot read your language,** the tab says so and names one that can, with a button that takes it. **Use Expressive** keeps your voice and lets it speak in the other way, which reads more languages.
 - **Speed of speech** is for **Fast** only.
 
 | Language | Voices, with their name in `project.json` |
@@ -585,6 +622,16 @@ Words in such a layout stay editable in the **Scene** tab, and its elements can 
 
 Press **Export**. Finished videos go to the `exports` folder of your video, or to a folder you choose, and are never written over.
 
+**Where does it go?** Press one, and everything is set for it:
+
+| For | What you get | In the terminal |
+|---|---|---|
+| TikTok, Reels, Shorts | 9:16, 1080p, H.264, high quality | `--for tiktok`, `--for reels`, `--for shorts` |
+| YouTube | 16:9, 1080p, H.264, best quality | `--for youtube` |
+| Client file | The video's own format, 1080p, H.264, best quality | `--for client` |
+
+YouTube takes a Short of up to 3 minutes. The app says so when yours is longer. **More settings** opens all the choices below, and **Fewer settings** closes them. When you change one, the export has your own settings and none of the five is marked.
+
 | Setting | Choices |
 |---|---|
 | File name | Your own |
@@ -600,7 +647,7 @@ Press **Export**. Finished videos go to the `exports` folder of your video, or t
 
 - The window shows how many videos it makes, about how big they are together and how much space is free. The files are named after the format and the version, such as `Summer sale 16x9 Hook 2.mp4`.
 - **If an export is interrupted,** because the app or the Mac stopped, **Continue export** appears at the bottom of the window. It goes on where it was: finished videos stay, and of a half finished one only the missing parts are made. **Forget it** clears it away.
-- **Record voice first** appears when lines are missing or out of date (**Recording voice** while it runs).
+- What is in the way of a good export is listed in red, each with a button: **Record voice** for lines that are missing or out of date (**Recording voice** while it runs), and **Show it** for a file that is gone, template text that is left or a 3D shot that is only a draft.
 - **Worth a look before you export** lists what a viewer would have trouble with: words that are hard to read, run off the picture, lie over each other or under the buttons of phone apps, and more than 2.5 seconds without sound. **Show** takes you there. You can export all the same.
 - When the chosen folder is not there, because its disk is not connected, the app says so before it starts. If the disk goes away during the export, the video is saved in its own `exports` folder.
 - The button says **Exporting** while it works.
@@ -619,7 +666,7 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 
 ## 16. System
 
-**System** lists what the app needs, what each part is for, how much space it takes and whether it works.
+**System** lists what the app needs, what each part is for, how much space it takes and whether it works. What needs you comes first, under “Needs you”, and then what is ready and the extras. When there is more than fits, the line above the list says so.
 
 <!-- auto:parts -->
 | Part | What it is for | Space |
@@ -649,7 +696,7 @@ Work that needs a lot of memory takes turns. A waiting job says what it waits fo
 
 ## 17. Keyboard
 
-Press `?`, or **Shortcuts** at the top, to see this list in the app.
+Press `?`, or the keyboard at the top, to see this list in the app.
 
 <!-- auto:keys -->
 | Keys | What they do |
@@ -659,6 +706,7 @@ Press `?`, or **Shortcuts** at the top, to see this list in the app.
 | Command S | Keep the video as it is now in the history. Saving happens by itself |
 | Command Y | Open or close the history |
 | Command E | Export |
+| Command J | Show or hide Claude Code. It goes on working while it is hidden |
 | Command B | Split the scene at the playhead |
 | Command D | Duplicate the picked object, scene or effect |
 | Delete | Delete the picked object, scene or effect. What the layout drew is hidden |
@@ -728,7 +776,8 @@ Claude Code uses these in the terminal, and so can you. Run them in the video's 
 ./studio catalog [WORDS]            find things for 3D shots
 ./studio bloodshot ARGS             run Bloodshot itself
 ./studio update                     get the newest version of the app
-./studio export [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
+./studio export [--for tiktok|reels|shorts|youtube|client]   ready settings for where the video goes
+                [--size 720|1080|1440|4k] [--fps 24|30|60] [--codec h264|hevc|prores]
                 [--quality small|high|best] [--name NAME] [--blur | --no-blur]
                 [--to FOLDER]           save there and not in the chosen folder
                 [--formats 9:16,16:9]   a video in each format, or all

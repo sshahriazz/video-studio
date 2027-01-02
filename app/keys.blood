@@ -8,6 +8,7 @@ fn key_rows() -> Vec<KeyRow> { [
     KeyRow { keys: "Command S", what: "Keep the video as it is now in the history. Saving happens by itself" }
     KeyRow { keys: "Command Y", what: "Open or close the history" }
     KeyRow { keys: "Command E", what: "Export" }
+    KeyRow { keys: "Command J", what: "Show or hide Claude Code. It goes on working while it is hidden" }
     KeyRow { keys: "Command B", what: "Split the scene at the playhead" }
     KeyRow { keys: "Command D", what: "Duplicate the picked object, scene or effect" }
     KeyRow { keys: "Delete", what: "Delete the picked object, scene or effect. What the layout drew is hidden" }

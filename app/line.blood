@@ -49,7 +49,7 @@ fn line_row(a: App, i: u64) -> (f64, f64) {
     let y = 25.0 + main
     if i == 2 { (y, 30.0) } else if i == 3 { (y + 33.0, 30.0) } else if i == 4 { (y + 66.0, 22.0) } else if i == 5 { (y + 91.0, 22.0) } else { (y + 115.0, 8.0) }
 }
-fn line_width(a: App) -> f64 { (a.w - a.left_w - a.term_w - LINE_GUT).to_f64() }
+fn line_width(a: App) -> f64 { (a.w - a.left_w - a.term_w() - LINE_GUT).to_f64() }
 fn line_fit(a: App) -> f64 { (line_width(a) - 34.0) / std.num.max<f64>(a.line.dur, 1.0) }
 fn line_x(a: App, t: f64) -> f64 { (t - a.line.scroll) * a.line.pps }
 fn line_t(a: App, x: f64) -> f64 { a.line.scroll + x / std.num.max<f64>(a.line.pps, 0.001) }
@@ -363,7 +363,7 @@ fn line_menu_view(a: App, mut v: ui.View<Msg>) {
         v.row("more", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             if s.way == "cut" { small(a.look, mut v, "cut", "The picture changes at once.") } else {
                 let (path, long) = ("scenes/$id/transitionLen", a.doc.num("scenes/$id/transitionLen", 0.45))
-                small(a.look, mut v, "l", "Takes")
+                fact(a.look, mut v, "l", "Takes")
                 ui.kit.slider(mut v, "len", "How long it takes", long.to_f32(), ui.kit.SliderSpec { min: 0.1, max: 1.5, step: 0.05, width: 150.0 }, a.look.theme, |x: f32| -> Msg { Msg.Num { path: path.clone(), v: line_ms(x.to_f64()) } })
                 plain(a.look, mut v, "v", line_secs(long))
             }

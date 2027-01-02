@@ -146,7 +146,7 @@ fn view_picks(a: App, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(a.look.tint), radius: 8.0 })
     v.col("picks", ui.Box { gap: 4.0, pad: ui.Insets.xy(12.0, 10.0), style: st }) { mut v =>
         head(a.look, mut v, "n", if a.key.is_empty() { "$n scenes picked" } else { "$n elements picked" })
-        small(a.look, mut v, "t", "What you change here changes in all of them.")
+        fact(a.look, mut v, "t", "What you change here changes in all of them.")
         v.row("b", ui.Box { gap: 8.0 }) { mut v => push_button(a.look, mut v, "one", "Only this one", .Secondary, act("pick.one", "")); if a.picked_things().len() > 1 { push_button(a.look, mut v, "group", "Group", .Secondary, act("thing.group", "")) } }
     }
 }

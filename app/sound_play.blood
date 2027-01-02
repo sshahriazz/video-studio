@@ -143,7 +143,7 @@ fn sound_remove(path: str) needs { std.sys.Fs } { let _ = try { std.sys.Fs.remov
 /// Old mixes and copies nobody uses any more, left by earlier days.
 fn sound_tidy(a: App, folder: str) needs { std.sys.Fs } {
     let all = try { std.sys.Fs.list(folder)? } catch { _ => return }
-    for e in all { let path = "$folder/${e.name}"; if !a.sound.want.contains(e.name) && !path.starts_with(a.sound.file) && !e.name.ends_with(".none") { sound_remove(path) } }
+    for e in all { let path = "$folder/${e.name}"; if !a.sound.want.contains(e.name) && !path.starts_with(a.sound.file) && !e.name.ends_with(".silent") { sound_remove(path) } }
 }
 
 // ---------- the player

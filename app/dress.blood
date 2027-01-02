@@ -38,7 +38,7 @@ fn view_add(a: App, mut v: ui.View<Msg>) {
             "shape" => side_symbols(a, mut v, "shapes", thing_shapes(), "", "thing.add", "shape|")
             "icon" => side_symbols(a, mut v, "icons", thing_icons(), "", "thing.add", "icon|")
             "pieces" => side_symbols(a, mut v, "kinds", thing_pieces(), "", "thing.add", "pieces|")
-            "picture" => { side_files(a, mut v, "picture video", "", "thing.addfile"); v.row("files", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Add files", .Secondary, act("side.add", "")) } }
+            "picture" => { side_files(a, mut v, "picture video", "", "thing.addfile", 0); v.row("files", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Add files", .Secondary, act("side.add", "")) } }
             _ => {}
         }
     }
@@ -54,7 +54,7 @@ fn view_thing(a: App, mut v: ui.View<Msg>) {
             push_button(a.look, mut v, "drop", "Delete", .Secondary, act("thing.drop", ""))
         }
         v.row("order", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-            small(a.look, mut v, "l", "Layer")
+            fact(a.look, mut v, "l", "Layer")
             v.spacer("s", .Fill, .Fixed { pt: 1.0 })
             side_small_button(a.look, mut v, "back", "Send to the back", "square.3.layers.3d.bottom.filled", act("thing.order", "back"))
             side_small_button(a.look, mut v, "down", "One layer down", "arrow.down", act("thing.order", "down"))
@@ -69,7 +69,7 @@ fn view_thing(a: App, mut v: ui.View<Msg>) {
                 num_row(a, mut v, a.of_key("w"), "Widest line", 5.0, 180.0, 1.0, 84.0, "")
                 side_pick(a, mut v, a.of_key("face"), "Kind of letters", a.doc.text(a.of_key("face")), [SideChoice { value: "", name: "Headline" }, SideChoice { value: "body", name: "Other text" }, SideChoice { value: "bold", name: "Other text, bold" }])
                 v.row("lines", ui.Box { gap: 6.0, align: .Center }) { mut v =>
-                    small(a.look, mut v, "l", "Lines")
+                    fact(a.look, mut v, "l", "Lines")
                     v.spacer("s", .Fill, .Fixed { pt: 1.0 })
                     let all: [(str, str, str, f64); 3] = [("a0", "Lines start on the left", "text.alignleft", 0.0), ("a1", "Lines in the middle", "text.aligncenter", 0.5), ("a2", "Lines end on the right", "text.alignright", 1.0)]
                     for x in all.to_vec() { ui.kit.icon_button(mut v, x.0, x.1, x.2, .Sm, if a.doc.num(a.of_key("align"), 0.5) == x.3 { .Primary } else { .Ghost }, a.look.theme, Msg.Num { path: a.of_key("align"), v: x.3 }) }
@@ -100,7 +100,7 @@ fn view_thing(a: App, mut v: ui.View<Msg>) {
             "picture" | "drawing" => {
                 thing_size(a, mut v, 40.0)
                 if kind == "drawing" || !a.side_drawing().is_empty() { side_switch(a.look, mut v, "drawn", "Use the sharp drawing", kind == "drawing", act("thing.drawn", "")) }
-                side_files(a, mut v, "picture video", a.doc.text(a.of_key("file")), "thing.file")
+                file_row(a, mut v, a.doc.text(a.of_key("file")), "picture video", "thing.file", "", "Picture", .None)
             }
             "pieces" => { side_symbols(a, mut v, "kinds", thing_pieces(), a.doc.text(a.of_key("shape")), "thing.shape", ""); num_row(a, mut v, a.of_key("amount"), "How many", 1.0, 400.0, 1.0, 40.0, ""); num_row(a, mut v, a.of_key("size"), "Size of a piece", 1.0, 30.0, 0.5, 8.0, "") }
             _ => {}
@@ -117,7 +117,7 @@ fn thing_size(a: App, mut v: ui.View<Msg>, other: f64) { num_row(a, mut v, a.of_
 /// Lines elements up. Shown for anything that can be moved.
 fn view_align(a: App, mut v: ui.View<Msg>) {
     v.row("align", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-        small(a.look, mut v, "l", "Line up")
+        fact(a.look, mut v, "l", "Line up")
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
         for x in [("left", "Line up on the left", "align.horizontal.left"), ("middle", "Line up in the middle", "align.horizontal.center"), ("right", "Line up on the right", "align.horizontal.right"), ("top", "Line up at the top", "align.vertical.top"), ("centre", "Line up at half height", "align.vertical.center"), ("bottom", "Line up at the bottom", "align.vertical.bottom")] { side_small_button(a.look, mut v, x.0, x.1, x.2, act("thing.align", x.0)) }
         if a.pick_count() > 2 { side_small_button(a.look, mut v, "across", "Even gaps from left to right", "distribute.horizontal.center", act("thing.align", "across")); side_small_button(a.look, mut v, "down", "Even gaps from top to bottom", "distribute.vertical.center", act("thing.align", "down")) }
@@ -135,7 +135,7 @@ fn view_outline(a: App, mut v: ui.View<Msg>) {
                 num_row(a, mut v, "$path/$i/wide", "Outline width", 0.05, 8.0, 0.05, 1.0, "")
             } }
             v.row("rims", ui.Box { gap: 8.0 }) { mut v =>
-                if n < 6 { push_button(a.look, mut v, "more", if n == 0 { "Add an outline" } else { "Add another outline" }, .Secondary, act("dress.outline", "add")) }
+                if n < 6 && (a.side.found.is_empty() || a.side.found_whole) { push_button(a.look, mut v, "more", if n == 0 { "Add an outline" } else { "Add another outline" }, .Secondary, act("dress.outline", "add")) }
                 if n > 0 { push_button(a.look, mut v, "less", "Remove the last", .Ghost, act("dress.outline", "drop")) }
             }
             num_row(a, mut v, a.of_key("depth"), "Depth", 0.0, 20.0, 0.1, 0.0, "")

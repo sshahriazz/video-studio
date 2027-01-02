@@ -208,10 +208,10 @@ pub fn view_version(a: App, mut v: ui.View<Msg>) {
     v.row("version", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
         v.col("words", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
             head(a.look, mut v, "name", if u.mine.is_empty() { "Inhouse" } else { "Inhouse ${u.mine}" })
-            small(a.look, mut v, "said", if busy { "Looking for a new version" } else if !u.ready.is_empty() { "${u.ready} is ready. The app closes and opens again." } else if is_newer(u.newest, u.mine) { if u.failed == u.newest { "${u.newest} did not open on this Mac." } else { "${u.newest} is there." } } else if u.looked == 0 { "Not looked for a new version yet." } else { "This is the newest version." })
+            fact(a.look, mut v, "said", if busy { "Looking for a new version" } else if !u.ready.is_empty() { "${u.ready} is ready. The app closes and opens again." } else if is_newer(u.newest, u.mine) { if u.failed == u.newest { "${u.newest} did not open on this Mac." } else { "${u.newest} is there." } } else if u.looked == 0 { "Not looked for a new version yet." } else { "This is the newest version." })
         }
         v.spacer("s", .Fill, .Fixed { pt: 1.0 })
-        small(a.look, mut v, "by", "Get updates by itself")
+        fact(a.look, mut v, "by", "Get updates by itself")
         ui.kit.switch(mut v, "auto", "Get updates by itself", u.auto, act("update.auto", if u.auto { "off" } else { "on" }), a.look.theme)
         push_button(a.look, mut v, "notes", "What is new", .Ghost, act("update.notes", ""))
         if u.ready.is_empty() { ui.kit.button(mut v, "get", if is_newer(u.newest, u.mine) { "Get ${u.newest}" } else { "Look now" }, ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, disabled: busy }, a.look.theme, act("update.get", "")) }

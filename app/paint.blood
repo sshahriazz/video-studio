@@ -117,7 +117,7 @@ fn side_paint(a: App, mut v: ui.View<Msg>, path: str, label: str) {
             "linear" => num_row(a, mut v, "$path#n0", "Direction", 0.0, 360.0, 5.0, 180.0, "°")
             "stripes" => { num_row(a, mut v, "$path#n0", "Direction", 0.0, 180.0, 5.0, 45.0, "°"); num_row(a, mut v, "$path#n1", "Stripe width", 0.3, 20.0, 0.1, 3.0, "") }
             "dots" => num_row(a, mut v, "$path#n0", "Dot size", 0.8, 15.0, 0.1, 3.0, "")
-            "picture" => { let now = m.file.clone(); v.col("file", ui.Box { gap: 6.0 }) { mut v => side_files(a, mut v, "picture video", now, "paint.file"); v.row("add", ui.Box {}) { mut v => push_button(a.look, mut v, "b", "Add files", .Secondary, act("side.add", "$path#f")) } } }
+            "picture" => { let now = m.file.clone(); v.col("file", ui.Box { gap: 6.0 }) { mut v => file_row(a, mut v, now, "picture video", "paint.file", "$path#f", "Picture or video", .None) } }
             _ => {}
         }
         let (_, least, most) = mix_shape(m.kind)
